@@ -3,6 +3,7 @@
 #ifndef CHROME_BROWSER_UI_KRYPTON_UI_WORKSPACE_SESSION_H_
 #define CHROME_BROWSER_UI_KRYPTON_UI_WORKSPACE_SESSION_H_
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -20,6 +21,11 @@ struct SessionWindow;
 namespace krypton_ui {
 inline constexpr char kWorkspaceSessionKey[] = "krypton_ui.workspace";
 inline constexpr char kEssentialSessionKey[] = "krypton_ui.essential";
+inline constexpr char kTabTitleSessionKey[] = "krypton_ui.tab_title";
+inline constexpr size_t kMaxTabTitleBytes = 4096;
+std::string CustomTitleForTab(const content::WebContents* contents);
+void SetCustomTitleForTab(content::WebContents* contents,
+                          std::string_view title);
 inline constexpr char kTabIconSessionKey[] = "krypton_ui.tab_icon";
 inline constexpr char kPinnedHomeSessionKey[] = "krypton_ui.pinned_home";
 std::string PinnedHomeForTab(const content::WebContents* contents);
@@ -46,6 +52,8 @@ WorkspaceTabSessionState DecodeWorkspaceSessionData(
     const std::map<std::string, std::string>& extra_data);
 void EncodeWorkspaceSessionData(WorkspaceTabSessionState state,
                                 std::map<std::string, std::string>& extra_data);
+std::map<std::string, std::string> PinnedTabSessionData(
+    const content::WebContents* contents);
 void AddWorkspaceSessionData(const content::WebContents* contents,
                              std::map<std::string, std::string>& extra_data);
 std::string TabIconForTab(const content::WebContents* contents);

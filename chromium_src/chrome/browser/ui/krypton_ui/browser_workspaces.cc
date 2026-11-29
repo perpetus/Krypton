@@ -190,12 +190,15 @@ void BrowserAdapter::PublishWorkspaces() {
   if (!api) {
     return;
   }
+  const auto accent = view_->GetColorProvider()->GetColor(ui::kColorAccent);
+  published_workspace_fallback_accent_.reset();
   std::vector<KrSpace> spaces;
   spaces.reserve(workspaces_.spaces.size());
   for (const auto& space : workspaces_.spaces) {
-    const auto color =
-        space.color ? space.color
-                    : view_->GetColorProvider()->GetColor(ui::kColorAccent);
+    if (!space.color) {
+      published_workspace_fallback_accent_ = accent;
+    }
+    const auto color = space.color ? space.color : accent;
     spaces.push_back({sizeof(KrSpace),
                       space.id,
                       {space.name.data(), space.name.size()},
@@ -229,8 +232,12 @@ void BrowserAdapter::AssignWorkspace(tabs::TabInterface& tab, KrSpaceId space) {
   const auto catalog = CatalogKey();
   const bool catalog_changed =
       WorkspaceCatalogForTab(tab.GetContents()) != catalog;
+  const bool space_changed = WorkspaceForTab(tab.GetContents()) != space;
   SetWorkspaceForTab(tab.GetContents(), space);
   SetWorkspaceCatalogForTab(tab.GetContents(), catalog);
+  if (space_changed || catalog_changed) {
+    SavePinnedTabMetadata(tab);
+  }
   if (auto* service =
           SessionServiceFactory::GetForProfile(browser_->GetProfile())) {
     const auto id = sessions::SessionTabHelper::IdForTab(tab.GetContents());
@@ -340,6 +347,7 @@ void BrowserAdapter::SetEssential(tabs::TabInterface& tab, bool enabled) {
 
 void BrowserAdapter::OnEssentialsChanged() {
   if (closed_ || restoring_essentials_ ||
+      browser_->GetType() != BrowserWindowInterface::Type::TYPE_NORMAL ||
       browser_->GetProfile()->IsOffTheRecord() ||
       SessionRestore::IsRestoring(browser_->GetProfile())) {
     return;

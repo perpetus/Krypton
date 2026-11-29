@@ -72,12 +72,27 @@ void BrowserAdapter::RecordPinnedHome(tabs::TabInterface& tab) {
   if (url == previous || url.size() > 65536)
     return;
   SetPinnedHomeForTab(contents, url);
+  SavePinnedTabMetadata(tab);
   if (auto* service =
           SessionServiceFactory::GetForProfile(browser_->GetProfile()))
     service->AddTabExtraData(browser_->GetSessionID(),
                              sessions::SessionTabHelper::IdForTab(contents),
                              kPinnedHomeSessionKey, url);
 }
+void BrowserAdapter::ResetPinnedTab(KrTabId id) {
+  auto* tab = FindTab(id);
+  if (!tab || !tab->IsPinned()) {
+    return;
+  }
+  auto* contents = tab->GetContents();
+  const GURL home(PinnedHomeForTab(contents));
+  if (!home.SchemeIsHTTPOrHTTPS() || contents->GetLastCommittedURL() == home) {
+    return;
+  }
+  content::NavigationController::LoadURLParams params(home);
+  contents->GetController().LoadURLWithParams(params);
+}
+
 void BrowserAdapter::AppendExtraCommands(
     std::string_view query,
     std::vector<CommandBarEntry>& entries) {

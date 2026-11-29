@@ -1,15 +1,17 @@
 // Copyright 2026 The Krypton Authors
 // Use of this source code is governed by the GPL-3.0 license in LICENSE.
 #include "chrome/browser/ui/krypton_ui/workspace_session.h"
-#include "chrome/browser/ui/krypton_ui/live_folder_session.h"
-#include "chrome/browser/ui/krypton_ui/multi_page_session.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "base/files/file_path.h"
 #include "base/no_destructor.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/string_util.h"
 #include "chrome/browser/ui/krypton_ui/essential_prefs.h"
+#include "chrome/browser/ui/krypton_ui/live_folder_session.h"
+#include "chrome/browser/ui/krypton_ui/multi_page_session.h"
 #include "components/sessions/core/session_types.h"
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/web_contents.h"
@@ -23,6 +25,7 @@ class WorkspaceTabData : public content::WebContentsUserData<WorkspaceTabData> {
   uint64_t essential = 0;
   uint64_t folder = 0;
   std::string icon;
+  std::string custom_title;
   std::string pinned_home;
   std::string catalog;
 
@@ -41,6 +44,15 @@ std::string PinnedHomeForTab(const content::WebContents* contents) {
 void SetPinnedHomeForTab(content::WebContents* contents, std::string_view url) {
   WorkspaceTabData::CreateForWebContents(contents);
   WorkspaceTabData::FromWebContents(contents)->pinned_home = url;
+}
+std::string CustomTitleForTab(const content::WebContents* contents) {
+  const auto* data = WorkspaceTabData::FromWebContents(contents);
+  return data ? data->custom_title : std::string();
+}
+void SetCustomTitleForTab(content::WebContents* contents,
+                          std::string_view title) {
+  WorkspaceTabData::CreateForWebContents(contents);
+  WorkspaceTabData::FromWebContents(contents)->custom_title = title;
 }
 std::string TabIconForTab(const content::WebContents* contents) {
   const auto* data = WorkspaceTabData::FromWebContents(contents);
@@ -121,6 +133,25 @@ void EncodeWorkspaceSessionData(
   else
     extra_data[kWorkspaceCatalogSessionKey] = state.catalog;
 }
+std::map<std::string, std::string> PinnedTabSessionData(
+    const content::WebContents* contents) {
+  std::map<std::string, std::string> extra_data;
+  EncodeWorkspaceSessionData(
+      {WorkspaceForTab(contents), 0, FolderForTab(contents),
+       WorkspaceCatalogForTab(contents)},
+      extra_data);
+  extra_data.erase(kEssentialSessionKey);
+  for (auto [key, value] :
+       {std::pair{kTabTitleSessionKey, CustomTitleForTab(contents)},
+        std::pair{kTabIconSessionKey, TabIconForTab(contents)},
+        std::pair{kPinnedHomeSessionKey, PinnedHomeForTab(contents)}}) {
+    if (!value.empty()) {
+      extra_data.emplace(key, std::move(value));
+    }
+  }
+  return extra_data;
+}
+
 void AddWorkspaceSessionData(const content::WebContents* contents,
                              std::map<std::string, std::string>& extra_data) {
   AddMultiPageSessionData(contents, extra_data);
@@ -130,6 +161,12 @@ void AddWorkspaceSessionData(const content::WebContents* contents,
   else
     extra_data[kPinnedHomeSessionKey] = home;
   AddLiveFolderSessionData(contents, extra_data);
+  const auto title = CustomTitleForTab(contents);
+  if (title.empty()) {
+    extra_data.erase(kTabTitleSessionKey);
+  } else {
+    extra_data[kTabTitleSessionKey] = title;
+  }
   const auto icon = TabIconForTab(contents);
   if (icon.empty())
     extra_data.erase(kTabIconSessionKey);
@@ -150,6 +187,11 @@ void RestoreWorkspaceForTab(
   if (const auto found = extra_data.find(kTabIconSessionKey);
       found != extra_data.end() && found->second.size() <= 128)
     SetTabIconForTab(contents, found->second);
+  if (const auto found = extra_data.find(kTabTitleSessionKey);
+      found != extra_data.end() && found->second.size() <= kMaxTabTitleBytes &&
+      base::IsStringUTF8(found->second)) {
+    SetCustomTitleForTab(contents, found->second);
+  }
   auto state = DecodeWorkspaceSessionData(extra_data);
   if (state.catalog ==
       contents->GetBrowserContext()->GetPath().BaseName().AsUTF8Unsafe()) {

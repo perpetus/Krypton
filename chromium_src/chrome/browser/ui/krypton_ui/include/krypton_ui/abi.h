@@ -131,7 +131,8 @@ enum KrTabFlags {
   KR_TAB_CAPTURING = 1u << 7, /* screen or tab being shared */
   KR_TAB_ATTENTION = 1u << 8, /* wants attention, e.g. dialog */
   KR_TAB_SLEEPING = 1u << 9,  /* discarded or not loaded; do not wake preview */
-  KR_TAB_AGENT_WORKING = 1u << 10 /* active agent task bound to this tab */
+  KR_TAB_AGENT_WORKING = 1u << 10, /* active agent task bound to this tab */
+  KR_TAB_AWAY_FROM_PIN = 1u << 11 /* pinned tab navigated away from its pinned page */
 };
 
 typedef struct KrTab {
@@ -390,7 +391,8 @@ enum KrWindowFlags {
   KR_WINDOW_ACTIVE = 1u << 0,
   KR_WINDOW_MAXIMIZED = 1u << 1,
   KR_WINDOW_FULLSCREEN = 1u << 2,    /* browser full screen (F11) */
-  KR_WINDOW_TAB_FULLSCREEN = 1u << 3 /* a page went full screen */
+  KR_WINDOW_TAB_FULLSCREEN = 1u << 3, /* a page went full screen */
+  KR_WINDOW_QUICK = 1u << 4 /* quick window: slim bar only; fixed for the window's lifetime */
 };
 
 typedef struct KrWindowState {
@@ -432,6 +434,8 @@ enum KrLayoutFlags {
   /* With sleep_tab, middle-click sleeps pinned tabs and Essentials.
    * Zero preserves close on middle-click. */
   KR_LAYOUT_MIDDLE_CLICK_SLEEP = 1u << 17,
+  /* Links from other apps open in the main window. Zero uses the quick window. */
+  KR_LAYOUT_EXTERNAL_LINKS_IN_MAIN = 1u << 18,
 };
 
 typedef struct KrLayoutPrefs {
@@ -2176,6 +2180,18 @@ typedef struct KrBrowser {
   /* Idempotent and scoped to this UI attachment. The host must also clear
    * suspension when the attachment is destroyed. */
   void (*suspend_shortcuts)(void* self, bool suspended);
+  /* Optional. An empty title clears the custom name. On success the host
+   * publishes the effective title through tab_updated. */
+  KrResult (*rename_tab)(void* self, KrTabId tab, KrStr title);
+  /* Optional. Asks the host to open the rename editor; the host answers with
+   * show_tab_rename_editor carrying the current custom title. */
+  void (*request_tab_rename)(void* self, KrTabId tab);
+  /* Optional. Returns a pinned tab to its pinned page; the host clears
+   * KR_TAB_AWAY_FROM_PIN through tab_updated. */
+  void (*reset_pinned_tab)(void* self, KrTabId tab);
+  /* Optional. Moves the quick window's tab, with its history, into the current
+   * Space's main window, then closes the quick window. */
+  void (*promote_quick_window)(void* self);
 } KrBrowser;
 
 /* Module side. Filled by kr_ui_create, read by the host. */
@@ -2470,6 +2486,9 @@ typedef struct KrShellUI {
                             const KrShortcutCommand* commands,
                             size_t count,
                             size_t stride);
+  /* Optional. Opens the editor for tab, seeded with its current custom
+   * title. An empty title means there is no custom name. */
+  KrResult (*show_tab_rename_editor)(void* self, KrTabId tab, KrStr title);
 } KrShellUI;
 
 typedef struct KrCreateParams {

@@ -120,18 +120,12 @@ class SidebarMedia::Tab final
           session->NextTrack();
         break;
       case KR_MEDIA_TOGGLE_PICTURE_IN_PICTURE: {
-        const auto info = session->GetMediaSessionInfoSync();
-        const auto action =
-            info && info->picture_in_picture_state ==
-                        media_session::mojom::MediaPictureInPictureState::
-                            kInPictureInPicture
-                ? Action::kExitPictureInPicture
-                : Action::kEnterPictureInPicture;
-        if (HasAction(action)) {
-          if (action == Action::kExitPictureInPicture)
-            session->ExitPictureInPicture();
-          else
-            session->EnterPictureInPicture();
+        if (web_contents()->HasPictureInPictureVideo() ||
+            web_contents()->HasPictureInPictureDocument()) {
+          session->ExitPictureInPicture();
+        } else if (std::ranges::contains(session->GetMediaSessionActionsSync(),
+                                         Action::kEnterPictureInPicture)) {
+          session->EnterPictureInPicture();
         }
         break;
       }
@@ -277,6 +271,7 @@ class SidebarMedia::Tab final
     Update();
   }
   void DidUpdateAudioMutingState(bool) override { Update(); }
+  void MediaPictureInPictureChanged(bool) override { Update(); }
   void TitleWasSet(content::NavigationEntry*) override { Update(); }
   void WebContentsDestroyed() override {
     receiver_.reset();

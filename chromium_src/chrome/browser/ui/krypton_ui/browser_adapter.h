@@ -129,6 +129,8 @@ class BrowserAdapter final : public TabStripModelObserver {
   [[nodiscard]] base::expected<void, std::string> Attach();
   void Close();
   void SleepTab(KrTabId id);
+  bool CanShowTabRenameEditor() const;
+  void ShowTabRenameEditor(KrTabId id);
   bool ExecuteNativeShortcut(int command);
   void ShortcutsChanged();
   bool shortcuts_suspended() const { return shortcuts_suspended_; }
@@ -287,6 +289,10 @@ class BrowserAdapter final : public TabStripModelObserver {
   [[nodiscard]] base::OnceClosure CaptureCommand(int command, bool tab_scoped);
   void Activate(KrTabId id);
   void CloseTab(KrTabId id);
+  void RenameTab(KrTabId id, std::string title);
+  void ResetPinnedTab(KrTabId id);
+  void PromoteQuickWindow();
+  void SavePinnedTabMetadata(tabs::TabInterface& tab);
   void ClearTemporaryTabs(KrSpaceId space);
   void MoveTab(KrTabId id, KrSpaceId space, size_t index);
   void SetTabFlags(KrTabId id, uint32_t mask, uint32_t values);
@@ -389,6 +395,7 @@ class BrowserAdapter final : public TabStripModelObserver {
   base::CallbackListSubscription fullscreen_changed_;
   base::CallbackListSubscription agent_privacy_changed_;
   WorkspaceCatalog workspaces_;
+  std::optional<KrColor> published_workspace_fallback_accent_;
   FolderCatalog folders_;
   std::vector<TabFolder> published_folders_;
   KrFolderId new_folder_ = 0;

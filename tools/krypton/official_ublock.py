@@ -1,10 +1,11 @@
-"""Stage the pinned official release after upstream's component setup patches."""
+"""Stage the pinned release with Krypton's filter update and list defaults."""
 
 import configparser
 import hashlib
 import io
 import json
 from pathlib import Path, PurePosixPath
+import re
 import shutil
 import tempfile
 import urllib.request
@@ -67,6 +68,64 @@ _FILTER_UPDATE_GUARD = """    let scheduleRevision = 0;
     µb.scheduleAssetUpdater = async function(details = {}) {
         scheduleRevision += 1;"""
 
+_DEFAULT_FILTER_LISTS = (
+    'adguard-spyware-url',
+    'block-lan',
+    'curben-phishing',
+    'ublock-cookies-easylist',
+    'fanboy-cookiemonster',
+)
+
+_LOAD_SELECTED_LISTS = """\
+µb.loadSelectedFilterLists = async function() {
+    const bin = await vAPI.storage.get('selectedFilterLists');
+    if ( bin instanceof Object && Array.isArray(bin.selectedFilterLists) ) {
+        this.selectedFilterLists = bin.selectedFilterLists;
+        return;
+    }
+
+    // https://github.com/gorhill/uBlock/issues/747
+    //   Select default filter lists if first-time launch.
+    const lists = await io.metadata();
+    this.saveSelectedFilterLists(this.autoSelectRegionalFilterLists(lists));
+};
+
+µb.saveSelectedFilterLists = function(newKeys, append = false) {"""
+
+_LOAD_SELECTED_LISTS_WITH_DEFAULTS = """\
+const kryptonDefaultListsRevision = 1;
+
+µb.loadSelectedFilterLists = async function() {
+    const bin = await vAPI.storage.get([
+        'selectedFilterLists', 'kryptonDefaultListsRevision',
+    ]);
+    if ( bin instanceof Object && Array.isArray(bin.selectedFilterLists) ) {
+        this.selectedFilterLists = bin.selectedFilterLists;
+        if ( bin.kryptonDefaultListsRevision >= kryptonDefaultListsRevision ) {
+            return;
+        }
+        const added = [
+KRYPTON_LIST_KEYS
+        ].filter(key => this.selectedFilterLists.includes(key) === false);
+        if ( added.length !== 0 ) {
+            this.selfieManager.destroy();
+        }
+        await this.saveSelectedFilterLists(
+            this.selectedFilterLists.concat(added), false, kryptonDefaultListsRevision
+        );
+        return;
+    }
+
+    // https://github.com/gorhill/uBlock/issues/747
+    //   Select default filter lists if first-time launch.
+    const lists = await io.metadata();
+    await this.saveSelectedFilterLists(
+        this.autoSelectRegionalFilterLists(lists), false, kryptonDefaultListsRevision
+    );
+};
+
+µb.saveSelectedFilterLists = function(newKeys, append = false, defaultsRevision) {"""
+
 
 def configure_filter_update_policy(source):
     """Apply the bundled filter policy only to the pinned scheduler."""
@@ -76,6 +135,48 @@ def configure_filter_update_policy(source):
     if content.count(old) != 1:
         raise ValueError('The pinned filter update entry point changed')
     source.write_bytes(content.replace(old, new))
+
+
+def configure_default_filter_lists(assets, source):
+    """Enable only the chosen stock lists and preserve later user choices."""
+    content = assets.read_bytes()
+    expected = json.loads(content)
+    for key in _DEFAULT_FILTER_LISTS:
+        entry = expected.get(key)
+        if not entry or entry.get('content') != 'filters' or entry.get('off') is not True:
+            raise ValueError(f'The pinned list is missing or no longer off: {key}')
+        del entry['off']
+        # The published registry uses one tab for top-level entries and two
+        # for their fields. Remove just the verified list's default-off field.
+        pattern = (rb'(?m)^(\t"' + re.escape(key.encode()) +
+                   rb'": \{\r?\n(?:\t\t[^\r\n]*\r?\n)*?)\t\t"off": true,\r?\n')
+        content, count = re.subn(pattern, rb'\1', content)
+        if count != 1:
+            raise ValueError(f'The pinned asset entry layout changed: {key}')
+    if json.loads(content) != expected:
+        raise ValueError('The staged default lists changed unrelated asset metadata')
+
+    storage = source.read_bytes()
+    list_keys = '\n'.join(f'            {json.dumps(key)},'
+                          for key in _DEFAULT_FILTER_LISTS)
+    patched_load = _LOAD_SELECTED_LISTS_WITH_DEFAULTS.replace(
+        'KRYPTON_LIST_KEYS', list_keys)
+    for before, after in (
+        (_LOAD_SELECTED_LISTS, patched_load),
+        ('    return vAPI.storage.set({ selectedFilterLists: newKeys });',
+         """    const selection = { selectedFilterLists: newKeys };
+    // Persist the one-time revision together with the selected lists.
+    if ( defaultsRevision !== undefined ) {
+        selection.kryptonDefaultListsRevision = defaultsRevision;
+    }
+    return vAPI.storage.set(selection);"""),
+    ):
+        old = before.encode()
+        if storage.count(old) != 1:
+            raise ValueError('The pinned filter list selection entry point changed')
+        storage = storage.replace(old, after.encode())
+    assets.write_bytes(content)
+    source.write_bytes(storage)
 
 
 def stage(source_tree, download_cache):
@@ -120,6 +221,8 @@ def stage(source_tree, download_cache):
                 destination.write_bytes(bundle.read(member))
 
         configure_filter_update_policy(staged / 'js' / 'storage.js')
+        configure_default_filter_lists(staged / 'assets' / 'assets.json',
+                                       staged / 'js' / 'storage.js')
         manifest_path = staged / 'manifest.json'
         manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
         if manifest['version'] != release['version']:

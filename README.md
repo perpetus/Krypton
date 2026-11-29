@@ -31,7 +31,7 @@
 
 Krypton keeps every tab in a sidebar, opens pages side by side and blocks ads
 before they load. It's free, open source, and made for Windows. Krypton
-0.22.5.1 uses Chromium 158.0.8127.88.
+0.22.5.2 uses Chromium 158.0.8127.88.
 
 This repository holds the browser itself: Krypton's Chromium changes, privacy
 features and build tools. The interface lives in

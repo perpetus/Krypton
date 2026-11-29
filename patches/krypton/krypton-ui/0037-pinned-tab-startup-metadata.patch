@@ -1,0 +1,376 @@
+# Keep Space, folder, icon and title metadata when startup recreates pins.
+# Feed the saved state to tab creation before the first tab-strip notification.
+# Pins with durable ids carry them through startup and reconciliation.
+
+--- a/chrome/browser/ui/tabs/BUILD.gn
++++ b/chrome/browser/ui/tabs/BUILD.gn
+@@ -532,6 +532,8 @@
+   source_set("impl") {
+     public_deps = [
+       ":page_context_eligibility_helper",
++      "//chrome/browser/ui/krypton_ui:buildflags",
++      "//chrome/browser/ui/krypton_ui:workspace_session",
+       "//chrome/browser/loader",
+     ]
+ 
+--- a/chrome/browser/ui/tabs/helium_pins_list.h
++++ b/chrome/browser/ui/tabs/helium_pins_list.h
+@@ -6,6 +6,8 @@
+ #define CHROME_BROWSER_UI_TABS_HELIUM_PINS_LIST_H_
+ 
+ #include <stddef.h>
++
++#include <map>
+ 
+ #include <set>
+ #include <string>
+@@ -17,6 +19,11 @@
+ 
+ namespace helium_pins {
+ 
++std::map<std::string, std::string> ReadKryptonPinData(
++    const base::DictValue& entry);
++void WriteKryptonPinData(base::DictValue& entry,
++                        const std::map<std::string, std::string>& data);
++
+ // An entry of the pin list.
+ struct Pin {
+   std::string id;
+@@ -25,6 +32,7 @@
+   // The id of the first pin of the split that this pin is part of, if any.
+   std::string split;
+   split_tabs::SplitTabVisualData split_visual_data;
++  std::map<std::string, std::string> krypton_data;
+ };
+ 
+ // Returns a new, unique pin id.
+--- a/chrome/browser/ui/tabs/helium_pins_list.cc
++++ b/chrome/browser/ui/tabs/helium_pins_list.cc
+@@ -17,12 +17,38 @@
+ // PinnedTabCodec, which still reads the list to open pins at startup.
+ constexpr char kUrlKey[] = "url";
+ constexpr char kIdKey[] = "id";
++constexpr char kKryptonDataKey[] = "krypton_tab";
+ constexpr char kSplitKey[] = "split";
+ constexpr char kSplitLayoutKey[] = "split_layout";
+ constexpr char kSplitRatioKey[] = "split_ratio";
+ constexpr char kStackedLayout[] = "stacked";
+ 
+ }  // namespace
++
++std::map<std::string, std::string> ReadKryptonPinData(
++    const base::DictValue& entry) {
++  std::map<std::string, std::string> data;
++  if (const auto* saved = entry.FindDict(kKryptonDataKey)) {
++    for (auto [key, value] : *saved) {
++      if (const auto* text = value.GetIfString()) {
++        data.emplace(key, *text);
++      }
++    }
++  }
++  return data;
++}
++
++void WriteKryptonPinData(base::DictValue& entry,
++                        const std::map<std::string, std::string>& data) {
++  if (data.empty()) {
++    return;
++  }
++  base::DictValue saved;
++  for (const auto& [key, value] : data) {
++    saved.Set(key, value);
++  }
++  entry.Set(kKryptonDataKey, std::move(saved));
++}
+ 
+ std::string CreatePinId() {
+   return base::Uuid::GenerateRandomV4().AsLowercaseString();
+@@ -52,7 +78,8 @@
+ 
+     const std::string* const id = dict->FindString(kIdKey);
+     if (id && !id->empty() && list.Find(*id) == list.end()) {
+-      list.pins_.push_back({*id, pin_url});
++      list.pins_.push_back({.id = *id, .url = pin_url,
++                            .krypton_data = ReadKryptonPinData(*dict)});
+       if (const std::string* const split = dict->FindString(kSplitKey)) {
+         Pin& pin = list.pins_.back();
+         pin.split = *split;
+@@ -71,7 +98,8 @@
+     // window that pinned it, so all windows' pins are merged into one set.
+     if (!std::ranges::contains(list.pins_, pin_url, &Pin::url)) {
+       const std::string new_id = CreatePinId();
+-      list.pins_.push_back({new_id, pin_url});
++      list.pins_.push_back({.id = new_id, .url = pin_url,
++                            .krypton_data = ReadKryptonPinData(*dict)});
+       list.migrated_ids_.insert(new_id);
+     }
+   }
+@@ -94,6 +122,7 @@
+       entry.Set(kSplitRatioKey, pin.split_visual_data.split_ratio());
+     }
+ 
++    WriteKryptonPinData(entry, pin.krypton_data);
+     value.Append(std::move(entry));
+   }
+ 
+--- a/chrome/browser/ui/tabs/helium_pins_service.h
++++ b/chrome/browser/ui/tabs/helium_pins_service.h
+@@ -66,6 +66,7 @@
+ 
+   // Replaces the URL of the pin id in the pin list and in all its tabs.
+   void SetPinnedUrl(const std::string& id, const GURL& url);
++  void UpdateKryptonPinData(tabs::TabInterface& tab);
+ 
+  private:
+   // BrowserCollectionObserver:
+--- a/chrome/browser/ui/tabs/helium_pins_service.cc
++++ b/chrome/browser/ui/tabs/helium_pins_service.cc
+@@ -24,6 +24,7 @@
+ #include "chrome/browser/ui/browser_window/public/profile_browser_collection.h"
+ #include "chrome/browser/ui/tabs/helium_pins_drag_tracker.h"
+ #include "chrome/browser/ui/tabs/helium_pins_list.h"
++#include "chrome/browser/ui/krypton_ui/workspace_session.h"
+ #include "chrome/browser/ui/tabs/helium_pins_tab_controller.h"
+ #include "chrome/browser/ui/tabs/helium_pins_util.h"
+ #include "chrome/browser/ui/tabs/pinned_tab_service.h"
+@@ -238,6 +239,24 @@
+   weak_factory_.InvalidateWeakPtrs();
+ }
+ 
++void HeliumPinsService::UpdateKryptonPinData(tabs::TabInterface& tab) {
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  auto* controller = GetPersistentPinController(&tab);
++  if (!controller) {
++    return;
++  }
++  const auto pin = pins_.Find(controller->pin_id());
++  if (pin == pins_.end()) {
++    return;
++  }
++  auto metadata = krypton_ui::PinnedTabSessionData(tab.GetContents());
++  if (pin->krypton_data != metadata) {
++    pin->krypton_data = std::move(metadata);
++    SavePins();
++  }
++#endif
++}
++
+ void HeliumPinsService::SetPinnedUrl(const std::string& id, const GURL& url) {
+   const auto it = pins_.Find(id);
+   if (it == pins_.end() || it->url == url) {
+@@ -817,7 +836,10 @@
+     BrowserWindowInterface* browser,
+     HeliumPinsTabController* controller) {
+   tabs::TabInterface* const tab = &controller->tab();
+-  const Pin pin{CreatePinId(), GetNewPinUrl(tab->GetContents())};
++  Pin pin{.id = CreatePinId(), .url = GetNewPinUrl(tab->GetContents())};
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  pin.krypton_data = krypton_ui::PinnedTabSessionData(tab->GetContents());
++#endif
+   pins_.insert(pins_.begin() + GetNewPinPosition(browser, tab), pin);
+   controller->SetPin(pin.id, pin.url);
+ 
+@@ -978,7 +1000,18 @@
+ 
+   // Tabs restored with their window can have an outdated pinned URL.
+   for (const auto& [id, controller] : present) {
+-    UpdateCopyPinnedUrl(controller, pins_.Find(id)->url);
++    const auto pin = pins_.Find(id);
++    UpdateCopyPinnedUrl(controller, pin->url);
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++    if (pin->krypton_data.empty()) {
++      auto metadata =
++          krypton_ui::PinnedTabSessionData(controller->tab().GetContents());
++      if (!metadata.empty()) {
++        pin->krypton_data = std::move(metadata);
++        pins_changed = true;
++      }
++    }
++#endif
+   }
+ 
+   // Splits that the pin list no longer has are taken apart first, so that their
+@@ -1217,8 +1250,11 @@
+     }
+   }
+ 
++  auto extra_data = pin.krypton_data;
++  HeliumPinsTabController::AddRestoreIdentity(extra_data, pin.id, pin.url);
+   content::WebContents* const contents =
+-      chrome::AddDeferredTab(browser, pin.url, title, index, /*pin=*/true);
++      chrome::AddDeferredTab(browser, pin.url, title, index, /*pin=*/true,
++                             extra_data);
+   tabs::TabInterface* const tab = tabs::TabInterface::GetFromContents(contents);
+   HeliumPinsTabController::From(tab)->SetPin(pin.id, pin.url);
+ 
+--- a/chrome/browser/ui/tabs/helium_pins_tab_controller.h
++++ b/chrome/browser/ui/tabs/helium_pins_tab_controller.h
+@@ -40,6 +40,9 @@
+ 
+   // Holds the pin state from a restored tab's extra_data until the tab's
+   // controller is created.
++  static void AddRestoreIdentity(std::map<std::string, std::string>& extra_data,
++                                 const std::string& id,
++                                 const GURL& url);
+   static void StashRestoredState(
+       content::WebContents* contents,
+       const std::map<std::string, std::string>& extra_data);
+--- a/chrome/browser/ui/tabs/helium_pins_tab_controller.cc
++++ b/chrome/browser/ui/tabs/helium_pins_tab_controller.cc
+@@ -100,6 +100,15 @@
+ }
+ 
+ // static
++void HeliumPinsTabController::AddRestoreIdentity(
++    std::map<std::string, std::string>& extra_data,
++    const std::string& id,
++    const GURL& url) {
++  extra_data[kPinIdKey] = id;
++  extra_data[kPinnedUrlKey] = url.spec();
++}
++
++// static
+ void HeliumPinsTabController::StashRestoredState(
+     content::WebContents* contents,
+     const std::map<std::string, std::string>& extra_data) {
+--- a/chrome/browser/ui/startup/startup_tab.h
++++ b/chrome/browser/ui/startup/startup_tab.h
+@@ -5,6 +5,8 @@
+ #ifndef CHROME_BROWSER_UI_STARTUP_STARTUP_TAB_H_
+ #define CHROME_BROWSER_UI_STARTUP_STARTUP_TAB_H_
+ 
++#include <map>
++#include <string>
+ #include <vector>
+ 
+ #include "url/gurl.h"
+@@ -27,6 +29,7 @@
+   GURL url;
+ 
+   Type type = Type::kNormal;
++  std::map<std::string, std::string> pinned_extra_data;
+ 
+   // True if this tab was launched from an untrusted external custom protocol
+   // (e.g., google-chrome://) that was stripped on startup.
+--- a/chrome/browser/ui/tabs/pinned_tab_codec.cc
++++ b/chrome/browser/ui/tabs/pinned_tab_codec.cc
+@@ -14,6 +14,9 @@
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
++#include "chrome/browser/ui/krypton_ui/buildflags.h"
++#include "chrome/browser/ui/krypton_ui/workspace_session.h"
++#include "chrome/browser/ui/tabs/helium_pins_list.h"
+ #include "chrome/browser/ui/tabs/helium_pins_tab_controller.h"
+ #include "chrome/browser/ui/tabs/helium_pins_util.h"
+ #include "chrome/browser/ui/tabs/tab_strip_model.h"
+@@ -61,8 +64,12 @@
+     NavigationEntry* entry =
+         web_contents->GetController().GetLastCommittedEntry();
+     if (entry) {
+-      serialized_tabs.Append(
+-          EncodeTab(helium_pins::GetPinnableUrl(web_contents)));
++      auto encoded = EncodeTab(helium_pins::GetPinnableUrl(web_contents));
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++      helium_pins::WriteKryptonPinData(
++          encoded, krypton_ui::PinnedTabSessionData(web_contents));
++#endif
++      serialized_tabs.Append(std::move(encoded));
+     }
+   }
+ }
+@@ -71,9 +78,16 @@
+ // on success.
+ std::optional<StartupTab> DecodeTab(const base::DictValue& value) {
+   const std::string* const url_string = value.FindString(kURL);
+-  return url_string ? std::make_optional(StartupTab(GURL(*url_string),
+-                                                    StartupTab::Type::kPinned))
+-                    : std::nullopt;
++  if (!url_string) {
++    return std::nullopt;
++  }
++  StartupTab tab(GURL(*url_string), StartupTab::Type::kPinned);
++  tab.pinned_extra_data = helium_pins::ReadKryptonPinData(value);
++  if (const auto* id = value.FindString("id"); id && !id->empty()) {
++    helium_pins::HeliumPinsTabController::AddRestoreIdentity(
++        tab.pinned_extra_data, *id, tab.url);
++  }
++  return tab;
+ }
+ 
+ }  // namespace
+@@ -117,7 +131,9 @@
+   base::ListValue& values = update.Get();
+   values.clear();
+   for (const auto& tab : tabs) {
+-    values.Append(EncodeTab(tab.url));
++    auto encoded = EncodeTab(tab.url);
++    helium_pins::WriteKryptonPinData(encoded, tab.pinned_extra_data);
++    values.Append(std::move(encoded));
+   }
+ }
+ 
+--- a/chrome/browser/ui/browser_tabrestore.h
++++ b/chrome/browser/ui/browser_tabrestore.h
+@@ -77,8 +77,10 @@
+ content::WebContents* AddDeferredTab(BrowserWindowInterface* browser,
+                                      const GURL& url,
+                                      const std::u16string& title,
+-                                     int tab_index,
+-                                     bool pin);
++                                    int tab_index,
++                                    bool pin,
++                                    const std::map<std::string, std::string>& extra_data = {},
++                                    bool select = false);
+ 
+ // Replaces the state of the currently selected tab with the session
+ // history restored from the SessionRestore and TabRestoreService systems.
+--- a/chrome/browser/ui/browser_tabrestore.cc
++++ b/chrome/browser/ui/browser_tabrestore.cc
+@@ -325,7 +325,9 @@
+                             const GURL& url,
+                             const std::u16string& title,
+                             int tab_index,
+-                            bool pin) {
++                            bool pin,
++                            const std::map<std::string, std::string>& extra_data,
++                            bool select) {
+   SerializedNavigationEntry navigation;
+   navigation.set_index(0);
+   navigation.set_virtual_url(url);
+@@ -333,13 +335,14 @@
+   return AddRestoredTab(
+       browser, base::span_from_ref(navigation), tab_index,
+       /*selected_navigation=*/0, /*extension_app_id=*/std::string(),
+-      /*group=*/std::nullopt, /*select=*/false, pin,
++      /*group=*/std::nullopt, select, pin,
+       /*last_active_time_ticks=*/base::TimeTicks(),
+       /*last_active_time=*/base::Time(), /*storage_namespace=*/nullptr,
+       /*user_agent_override=*/sessions::SerializedUserAgentOverride(),
+-      /*extra_data=*/{}, /*from_session_restore=*/false,
++      extra_data, /*from_session_restore=*/false,
+       /*is_active_browser=*/std::nullopt,
+-      RestoredTabLoadPolicy::kDeferUntilActivation);
++      select ? RestoredTabLoadPolicy::kLoadIfVisible
++             : RestoredTabLoadPolicy::kDeferUntilActivation);
+ }
+ 
+ WebContents* ReplaceRestoredTab(
+--- a/chrome/browser/ui/startup/startup_browser_creator_impl.cc
++++ b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
+@@ -438,11 +438,13 @@
+ 
+     // Pinned tabs from the startup-tab provider do not pass through the session
+     // restore tab loader, so add background ones without loading them.
+-    if (!first_tab && tab.type == StartupTab::Type::kPinned) {
++    if (tab.type == StartupTab::Type::kPinned &&
++        (!first_tab || !tab.pinned_extra_data.empty())) {
+       chrome::AddDeferredTab(
+           browser, tab.url, /*title=*/std::u16string(),
+           browser->tab_strip_model()->IndexOfFirstNonPinnedTab(),
+-          /*pin=*/true);
++          /*pin=*/true, tab.pinned_extra_data, /*select=*/first_tab);
++      first_tab = false;
+       continue;
+     }
+ 

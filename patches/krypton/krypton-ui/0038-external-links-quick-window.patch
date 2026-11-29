@@ -1,0 +1,69 @@
+# Open external web links in an optional quick window.
+# Keep the regular startup path for first run, session restore, crash recovery,
+# and launches that request a particular window or tab.
+
+--- a/chrome/browser/ui/startup/startup_browser_creator_impl.cc
++++ b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
+@@ -5,6 +5,9 @@
+ #include "chrome/browser/ui/startup/startup_browser_creator_impl.h"
+ 
+ #include "chrome/browser/ui/krypton_ui/buildflags.h"
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++#include "chrome/browser/ui/krypton_ui/quick_window.h"
++#endif
+ 
+ #include <stddef.h>
+ 
+@@ -585,6 +588,40 @@
+       StartupBrowserCreator::GetSessionStartupPref(*command_line_, profile_),
+       behavior_options);
+ 
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  if (!is_post_crash_launch &&
++      is_first_run_ != chrome::startup::IsFirstRun::kYes &&
++      behavior != BrowserOpenBehavior::SYNCHRONOUS_RESTORE &&
++      !command_line_->HasSwitch(switches::kOpenInNewWindow) &&
++      !command_line_->HasSwitch(switches::kSameTab) &&
++      result.launch_result == LaunchResult::kWithGivenUrls &&
++      krypton_ui::OpensExternalLinksInQuickWindow(*profile_)) {
++    const auto links =
++        StartupTabProviderImpl().GetCommandLineTabs(*command_line_, cur_dir_,
++                                                    profile_);
++    if (!links.empty() && std::ranges::all_of(links, [](const StartupTab& tab) {
++          return tab.url.SchemeIsHTTPOrHTTPS() && !tab.is_untrusted_launch;
++        })) {
++      bool opened_all = true;
++      for (const auto& link : links) {
++        if (krypton_ui::OpenQuickWindow(*profile_, link.url)) {
++          const auto match = std::ranges::find_if(tabs, [&](const auto& tab) {
++            return tab.type == StartupTab::Type::kNormal && tab.url == link.url;
++          });
++          if (match != tabs.end()) {
++            tabs.erase(match);
++          }
++        } else {
++          opened_all = false;
++        }
++      }
++      if (opened_all) {
++        return;
++      }
++    }
++  }
++#endif
++
+   SessionRestore::BehaviorBitmask restore_options =
+       restore_tabbed_browser ? SessionRestore::RESTORE_BROWSER : 0;
+   if (behavior == BrowserOpenBehavior::SYNCHRONOUS_RESTORE) {
+--- a/chrome/browser/ui/startup/BUILD.gn
++++ b/chrome/browser/ui/startup/BUILD.gn
+@@ -388,6 +388,9 @@
+   deps += [
+     "//chrome/browser/ui/krypton_ui:buildflags",
+   ]
++  if (is_win) {
++    deps += [ "//chrome/browser/ui/krypton_ui:native_headers" ]
++  }
+ }
+ 
+ if (is_win) {

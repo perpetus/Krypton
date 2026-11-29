@@ -112,3 +112,7 @@ krypton/build/chrome-dll-automatic-link-workers.patch
 krypton/windows/archive-version-registration.patch
 krypton/krypton-ui/0032-tab-sleep-selection.patch
 krypton/krypton-ui/0033-customizable-browser-shortcuts.patch
+krypton/krypton-ui/0036-user-close-pins.patch
+krypton/privacy-features/0006-automatic-picture-in-picture.patch
+krypton/krypton-ui/0037-pinned-tab-startup-metadata.patch
+krypton/krypton-ui/0038-external-links-quick-window.patch

@@ -47,9 +47,28 @@ KrStr Borrow(std::string_view text) {
   return {text.data(), text.size()};
 }
 
-class ExtensionsMenu final : public ui::SimpleMenuModel {
+class ExtensionsMenu final : public ui::SimpleMenuModel,
+                             public ui::SimpleMenuModel::Delegate {
  public:
-  ExtensionsMenu() : ui::SimpleMenuModel(nullptr) {}
+  ExtensionsMenu() : ui::SimpleMenuModel(this) {}
+
+  ui::ImageModel GetIconAt(size_t index) const override {
+    return index < actions.size() ? actions[index]->GetIconAt(0)
+                                  : ui::SimpleMenuModel::GetIconAt(index);
+  }
+
+  bool IsCommandIdEnabled(int command) const override {
+    if (command != IDC_EXTENSIONS_SUBMENU_VISIT_CHROME_WEB_STORE &&
+        command != IDC_EXTENSIONS_SUBMENU_MANAGE_EXTENSIONS) {
+      return true;
+    }
+    return app->IsCommandIdEnabled(command);
+  }
+
+  void ExecuteCommand(int command, int event_flags) override {
+    app->ExecuteCommand(command, event_flags);
+  }
+
   std::vector<std::unique_ptr<ui::MenuModel>> actions;
   std::unique_ptr<AppMenuModel> app;
 };
@@ -79,6 +98,7 @@ NativeExtensions::NativeExtensions(
     MenuModelSnapshot::PublishImage images,
     base::RepeatingCallback<void(KrImageId)> release,
     base::RepeatingClosure changed,
+    base::RepeatingClosure refresh_menus,
     base::RepeatingClosure close_menus)
     : browser_(browser),
       host_(host),
@@ -87,6 +107,7 @@ NativeExtensions::NativeExtensions(
       images_(std::move(images)),
       release_(std::move(release)),
       changed_(std::move(changed)),
+      refresh_menus_(std::move(refresh_menus)),
       close_menus_(std::move(close_menus)) {
   menu_label_ = base::UTF16ToUTF8(
       l10n_util::GetStringUTF16(IDS_TOOLTIP_EXTENSIONS_BUTTON));
@@ -319,24 +340,26 @@ std::unique_ptr<ui::MenuModel> NativeExtensions::CreateMenu(KrActionId key,
     auto* context = action.source->GetContextMenu(Source::kToolbarAction);
     if (!context)
       continue;
-    const auto image = action.source->GetIcon(
-        contents, gfx::Size(kDefaultIconSizeChromeRefresh,
-                            kDefaultIconSizeChromeRefresh));
     auto label = action.source->GetActionName();
     base::ReplaceSubstringsAfterOffset(&label, 0, u"&", u"&&");
     auto menu = std::make_unique<ActionMenuModel>(
         *context,
         ActionMenuModel::Action{
-            action.source->GetActionTitle(contents), image,
+            action.source->GetActionTitle(contents),
+            {},
             base::BindRepeating(
                 [](base::WeakPtr<NativeExtensions> owner, KrActionId key) {
                   return owner && owner->CanInvoke(key);
                 },
                 weak_factory_.GetWeakPtr(), action.key),
             base::BindRepeating(&NativeExtensions::InvokeFromMenu,
-                                weak_factory_.GetWeakPtr(), action.key)});
+                                weak_factory_.GetWeakPtr(), action.key)},
+        base::BindRepeating(
+            [](base::WeakPtr<NativeExtensions> owner, KrActionId key) {
+              return owner ? owner->MenuIcon(key) : ui::ImageModel();
+            },
+            weak_factory_.GetWeakPtr(), action.key));
     root->AddActionableSubMenu(command, label, menu.get());
-    root->SetIcon(root->GetItemCount() - 1, image);
     root->actions.push_back(std::move(menu));
     ++command;
   }
@@ -349,13 +372,39 @@ std::unique_ptr<ui::MenuModel> NativeExtensions::CreateMenu(KrActionId key,
                                                   &parent, &index) &&
       parent->IsVisibleAt(index) && parent->IsEnabledAt(index)) {
     if (auto* child = parent->GetSubmenuModelAt(index)) {
-      if (root->GetItemCount() && !panel)
-        root->AddSeparator(ui::NORMAL_SEPARATOR);
-      root->AddSubMenu(panel ? SiteDataMenuModel::kManageExtensions : command,
-                       parent->GetLabelAt(index), child);
+      if (panel) {
+        root->AddSubMenu(SiteDataMenuModel::kManageExtensions,
+                         parent->GetLabelAt(index), child);
+      } else {
+        if (root->GetItemCount()) {
+          root->AddSeparator(ui::NORMAL_SEPARATOR);
+        }
+        for (const auto& [id, label] :
+             {std::pair{IDC_EXTENSIONS_SUBMENU_VISIT_CHROME_WEB_STORE,
+                        u"Add extensions"},
+              std::pair{IDC_EXTENSIONS_SUBMENU_MANAGE_EXTENSIONS,
+                        u"Manage extensions"}}) {
+          ui::MenuModel* source = child;
+          size_t row = 0;
+          if (ui::MenuModel::GetModelAndIndexForCommandId(id, &source, &row) &&
+              source->IsVisibleAt(row)) {
+            root->AddItem(id, label);
+          }
+        }
+      }
     }
   }
   return root;
+}
+
+ui::ImageModel NativeExtensions::MenuIcon(KrActionId id) const {
+  const auto* action = Find(id);
+  if (!action) {
+    return {};
+  }
+  return action->source->GetIcon(
+      browser_->GetTabStripModel()->GetActiveWebContents(),
+      gfx::Size(kDefaultIconSizeChromeRefresh, kDefaultIconSizeChromeRefresh));
 }
 void NativeExtensions::RequestMenu(KrActionId key) {
   if (const auto* api = session_->api()) {
@@ -417,9 +466,13 @@ void NativeExtensions::OnActionRemoved(const std::string& id) {
   changed_.Run();
 }
 void NativeExtensions::OnActionUpdated(const std::string& id) {
-  if (auto found = actions_.find(id); found != actions_.end())
-    found->second->dirty = true;
+  const auto found = actions_.find(id);
+  if (found == actions_.end()) {
+    return;
+  }
+  found->second->dirty = true;
   changed_.Run();
+  refresh_menus_.Run();
 }
 void NativeExtensions::OnPinnedActionsChanged() {
   close_menus_.Run();

@@ -67,6 +67,7 @@ class NativeMenus {
   void Closed(uint32_t request);
   void CloseAll();
   void RefreshTranslationMenus();
+  void ScheduleExtensionMenuRefresh();
   [[nodiscard]] bool HasOpenMenu() const {
     return !sources_.empty() || !page_menus_.empty();
   }
@@ -84,6 +85,7 @@ class NativeMenus {
   [[nodiscard]] base::expected<void, std::string>
   Publish(uint32_t request, Source& source, const ui::ColorProvider* colors);
   void Republish(uint32_t request);
+  void RefreshExtensionMenus();
   void Dismiss(uint32_t request);
   void Invalidated(uint32_t request);
   void CancelPageMenu(uint64_t target);
@@ -103,6 +105,7 @@ class NativeMenus {
   base::flat_map<uint32_t, std::unique_ptr<Source>> sources_;
   base::flat_map<uint64_t, base::WeakPtr<ui::MenuModel>> page_menus_;
   uint64_t next_page_menu_ = 0;
+  bool extension_menu_refresh_pending_ = false;
   base::WeakPtrFactory<NativeMenus> weak_factory_{this};
 };
 

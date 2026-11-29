@@ -10,9 +10,6 @@ from pathlib import Path
 RUNTIME_FILES = (
     Path('krypton_ui.dll'),
     Path('Microsoft.WindowsAppRuntime.Bootstrap.dll'),
-    *(Path('assets/settings') / name for name in (
-        'hr_classic.png', 'hr_compact.png', 'hr_dyn.png', 'vt_compact.png',
-        'vt_sidebar.png', 'vt_sidebar_title.png')),
 )
 
 
@@ -25,7 +22,7 @@ def verify_contract(vendored: Path, checkout: Path) -> None:
 
 
 def verify_runtime(directory: Path) -> dict[str, str]:
-    """Reject an incomplete staging directory, including missing UI assets."""
+    """Require both runtime DLLs and return their SHA-256 hashes."""
     hashes = {}
     for relative in RUNTIME_FILES:
         path = directory / relative

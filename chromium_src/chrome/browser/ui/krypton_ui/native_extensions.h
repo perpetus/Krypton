@@ -33,6 +33,7 @@ class NativeExtensions final : public ExtensionsToolbarViewModel::Delegate,
                    MenuModelSnapshot::PublishImage images,
                    base::RepeatingCallback<void(KrImageId)> release,
                    base::RepeatingClosure changed,
+                   base::RepeatingClosure refresh_menus,
                    base::RepeatingClosure close_menus);
   ~NativeExtensions() override;
   void Attach();
@@ -87,6 +88,7 @@ class NativeExtensions final : public ExtensionsToolbarViewModel::Delegate,
   void EnsureAction(const std::string& id);
   void AppendAction(const std::string& id, std::vector<KrAction>& actions);
   void UpdateBadge(Action& action, content::WebContents* contents);
+  ui::ImageModel MenuIcon(KrActionId id) const;
   bool CanInvoke(KrActionId id) const;
   void InvokeFromMenu(KrActionId id);
   Action* Find(KrActionId id) const;
@@ -98,6 +100,7 @@ class NativeExtensions final : public ExtensionsToolbarViewModel::Delegate,
   const MenuModelSnapshot::PublishImage images_;
   const base::RepeatingCallback<void(KrImageId)> release_;
   const base::RepeatingClosure changed_;
+  const base::RepeatingClosure refresh_menus_;
   const base::RepeatingClosure close_menus_;
   std::unique_ptr<ExtensionsToolbarViewModel> model_;
   std::optional<ui::ScopedUnownedUserData<ExtensionsContainer>> registration_;

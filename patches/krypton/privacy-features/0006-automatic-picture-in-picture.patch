@@ -1,0 +1,13 @@
+# Enable the engine's browser-initiated automatic picture-in-picture feature.
+# Site permissions and the existing eligibility checks still control entry.
+
+--- a/third_party/blink/renderer/platform/runtime_enabled_features.json5
++++ b/third_party/blink/renderer/platform/runtime_enabled_features.json5
+@@ -1020,6 +1020,7 @@
+       name: "BrowserInitiatedAutomaticPictureInPicture",
+       public: true,
+       status: "experimental",
++      base_feature_status: "enabled",
+     },
+     {
+       name: "BufferedBytesConsumerLimitSize",

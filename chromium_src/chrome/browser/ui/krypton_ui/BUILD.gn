@@ -386,23 +386,8 @@ if (krypton_ui_enabled) {
     outputs = [ "$root_out_dir/{{source_file_part}}" ]
   }
 
-  copy("settings_assets") {
-    sources = [
-      "$krypton_ui_runtime_dir/assets/settings/hr_classic.png",
-      "$krypton_ui_runtime_dir/assets/settings/hr_compact.png",
-      "$krypton_ui_runtime_dir/assets/settings/hr_dyn.png",
-      "$krypton_ui_runtime_dir/assets/settings/vt_compact.png",
-      "$krypton_ui_runtime_dir/assets/settings/vt_sidebar.png",
-      "$krypton_ui_runtime_dir/assets/settings/vt_sidebar_title.png",
-    ]
-    outputs = [ "$root_out_dir/assets/settings/{{source_file_part}}" ]
-  }
-
   group("runtime_data") {
-    public_deps = [
-      ":runtime_files",
-      ":settings_assets",
-    ]
+    public_deps = [ ":runtime_files" ]
   }
 }
 
@@ -423,6 +408,7 @@ source_set("native_headers") {
   if (krypton_ui_enabled) {
     public = [
       "browser_adapter.h",
+      "quick_window.h",
       "browser_services.h",
       "command_bar_entry.h",
       "contents_layout.h",
@@ -512,6 +498,7 @@ source_set("native_windows") {
       "browser_service_callbacks.cc",
       "browser_services.cc",
       "browser_space_hosts.cc",
+      "quick_window.cc",
       "browser_workspaces.cc",
       "command_bar_commands.cc",
       "command_bar_entry.h",

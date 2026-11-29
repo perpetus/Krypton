@@ -1,7 +1,7 @@
 Name: uBlock Origin
 Short Name: ublock
 URL: https://github.com/gorhill/uBlock
-Version: 1.76.6
+Version: 1.77.4
 License: GPL-3.0
 License File: LICENSE.txt
 Shipped: yes
@@ -12,6 +12,9 @@ Official uBlock Origin Chromium release from gorhill/uBlock.
 The exact archive and SHA-256 are pinned in Krypton's deps.ini.
 
 Local Modifications:
-Component build metadata and the manifest public key from the official signed
-Chromium release. Extension code, default settings and filter catalog are
-unchanged; uBlock Origin controls filter updates directly.
+Krypton adds component build metadata and the manifest public key from the
+official signed release. It defers automatic filter updates on battery saver
+and metered connections. Krypton enables these lists by default and adds them
+once to existing profiles through uBlock Origin's list selection:
+adguard-spyware-url, block-lan, curben-phishing, ublock-cookies-easylist and
+fanboy-cookiemonster. Later changes to list selections follow user preferences.

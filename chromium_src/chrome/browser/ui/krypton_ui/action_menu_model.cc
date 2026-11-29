@@ -6,9 +6,13 @@
 #include <utility>
 
 namespace krypton_ui {
-ActionMenuModel::ActionMenuModel(ui::MenuModel& source,
-                                 std::optional<Action> action)
-    : source_(source.AsWeakPtr()), action_(std::move(action)) {}
+ActionMenuModel::ActionMenuModel(
+    ui::MenuModel& source,
+    std::optional<Action> action,
+    base::RepeatingCallback<ui::ImageModel()> action_icon)
+    : source_(source.AsWeakPtr()),
+      action_(std::move(action)),
+      action_icon_(std::move(action_icon)) {}
 ActionMenuModel::ActionMenuModel(std::unique_ptr<ui::MenuModel> source,
                                  std::vector<Submenu> submenus)
     : owned_source_(std::move(source)),
@@ -95,6 +99,9 @@ int ActionMenuModel::GetGroupIdAt(size_t index) const {
   return IsSource(index) ? source_->GetGroupIdAt(index - Offset()) : -1;
 }
 ui::ImageModel ActionMenuModel::GetIconAt(size_t index) const {
+  if (action_ && index == 0 && action_icon_) {
+    return action_icon_.Run();
+  }
   return IsSource(index)
              ? source_->GetIconAt(index - Offset())
              : (action_ && index == 0 ? action_->icon : ui::ImageModel());

@@ -24,7 +24,9 @@ namespace krypton_ui {
 bool BrowserAdapter::CanFolders() const {
   // Folders belong to the catalog owner's profile; a host for another
   // profile does not offer them.
-  return !hosted_ && !browser_->GetProfile()->IsOffTheRecord();
+  return !hosted_ &&
+         browser_->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL &&
+         !browser_->GetProfile()->IsOffTheRecord();
 }
 void BrowserAdapter::PublishFolders() {
   const auto* api = session_.api();
@@ -134,6 +136,7 @@ void BrowserAdapter::AssignFolder(tabs::TabInterface& tab, KrFolderId id) {
     auto* model = browser_->GetTabStripModel();
     model->SetTabPinned(model->GetIndexOfTab(&tab), true);
   }
+  SavePinnedTabMetadata(tab);
   PublishTab(tab);
 }
 KrResult BrowserAdapter::FolderCommand(const KrFolderCommand& command) {

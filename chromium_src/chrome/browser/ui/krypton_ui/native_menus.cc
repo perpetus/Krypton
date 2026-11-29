@@ -64,6 +64,7 @@ namespace krypton_ui {
 namespace {
 constexpr int kChangeTabIcon = 0x6d620000;
 constexpr int kSleepTab = 0x6d630000;
+constexpr int kRenameTab = 0x6d630001;
 constexpr int kRoutingMenu = 0x6d620001;
 constexpr int kBoostMenu = 0x6d620002;
 constexpr int kWorkspacesMenu = 0x6d620003;
@@ -78,6 +79,10 @@ constexpr int kNewEasel = 0x6c100005;
 constexpr int kMoveToFolder = 0x6c200000;
 std::string_view ContextGlyph(int command) {
   switch (command) {
+    case kRenameTab:
+      return "\uE70F";
+    case kSleepTab:
+      return TabCommandGlyph(TabStripModel::CommandDiscard);
     case kNewFolder:
     case kNewFolderForTab:
       return "\uE8F4";
@@ -129,11 +134,9 @@ std::string_view TabContextGlyph(int command) {
   return ContextGlyph(command);
 }
 std::string_view MutedTabContextGlyph(int command) {
-  if (command == TabStripModel::CommandToggleSiteMuted ||
-      command == TabStripModel::CommandToggleTabMuted) {
-    return MutedTabCommandGlyph(command);
-  }
-  return TabContextGlyph(command);
+  return command == TabStripModel::CommandToggleTabMuted
+             ? MutedTabCommandGlyph(command)
+             : TabContextGlyph(command);
 }
 }  // namespace
 struct NativeMenus::Source final : public ui::SimpleMenuModel::Delegate {
@@ -251,6 +254,9 @@ struct NativeMenus::Source final : public ui::SimpleMenuModel::Delegate {
     if (command == kSleepTab) {
       return tab && adapter;
     }
+    if (command == kRenameTab) {
+      return tab && adapter && adapter->CanShowTabRenameEditor();
+    }
     if (command == kChangeTabIcon) {
       return tab && adapter && adapter->site_customization();
     }
@@ -366,6 +372,14 @@ struct NativeMenus::Source final : public ui::SimpleMenuModel::Delegate {
            provider->GetAcceleratorForCommandId(browser_command, accelerator);
   }
   void ExecuteCommand(int command, int event_flags) override {
+    if (command == kRenameTab) {
+      if (IsCommandIdEnabled(command)) {
+        auto* view = BrowserView::GetBrowserViewForBrowser(browser.get());
+        view->krypton_ui()->ShowTabRenameEditor(
+            base::checked_cast<KrTabId>(tab->GetHandle().raw_value()));
+      }
+      return;
+    }
     if (command == kSleepTab) {
       if (TargetValid() && tab) {
         if (auto* view = BrowserView::GetBrowserViewForBrowser(browser.get());
@@ -494,6 +508,7 @@ struct NativeMenus::Source final : public ui::SimpleMenuModel::Delegate {
   // How the menu was presented, so a structural edit can present it again.
   uint32_t kind = 0;
   bool translation_menu = false;
+  bool has_extension_grid = false;
   bool translation_panel = false;
   content::WeakDocumentPtr document;
   GURL page_url;
@@ -655,6 +670,9 @@ base::expected<void, std::string> NativeMenus::Present(
     glyphs = source->translation_panel ? &TranslationMenuGlyph : nullptr;
   } else if (kind == KR_MENU_ACTION && NativeExtensions::Handles(target)) {
     source->model = extension_menu_.Run(target);
+    if (target == NativeExtensions::kMenuAction) {
+      glyphs = &BrowserCommandGlyph;
+    }
     if (!source->model) {
       return base::unexpected("The extension action is unavailable.");
     }
@@ -730,10 +748,7 @@ base::expected<void, std::string> NativeMenus::Present(
                         source->multi_page_menu.get());
     }
     if (!browser_->GetProfile()->IsOffTheRecord()) {
-      // As in Zen, Essentials are added and removed beside Pin. An Essential
-      // offers neither Unpin nor Close tab: its pin state does not keep it in
-      // the grid, and closing its page hides a saved Essential only until the
-      // profile catalog reopens it, so neither removes it.
+      // Keep the Essentials action next to Pin.
       const bool essential = EssentialForTab(tab->GetContents()) != 0;
       const auto pin =
           model->GetIndexOfCommandId(TabStripModel::CommandTogglePinned);
@@ -742,29 +757,40 @@ base::expected<void, std::string> NativeMenus::Present(
           WorkspaceTabMenuModel::kEssential,
           essential ? u"Remove from Essentials" : u"Add to Essentials");
       if (essential) {
-        for (const int command : {TabStripModel::CommandTogglePinned,
-                                  TabStripModel::CommandCloseTab}) {
-          const auto index = model->GetIndexOfCommandId(command);
-          if (!index) {
-            continue;
-          }
-          model->RemoveItemAt(*index);
-          // Drop a separator left leading, trailing or doubled.
-          const auto separator = [&](size_t at) {
-            return model->GetTypeAt(at) == ui::MenuModel::TYPE_SEPARATOR;
-          };
-          if (*index < model->GetItemCount() && separator(*index) &&
-              (*index == 0 || *index + 1 == model->GetItemCount() ||
-               separator(*index - 1))) {
-            model->RemoveItemAt(*index);
-          } else if (*index > 0 && separator(*index - 1) &&
-                     *index == model->GetItemCount()) {
-            model->RemoveItemAt(*index - 1);
-          }
+        if (const auto item = model->GetIndexOfCommandId(
+                TabStripModel::CommandTogglePinned)) {
+          model->RemoveItemAt(*item);
         }
       }
     }
-    model->AddItemWithStringId(kSleepTab, IDS_KRYPTON_SHORTCUT_SLEEP_TAB);
+    if (const auto item =
+            model->GetIndexOfCommandId(TabStripModel::CommandToggleSiteMuted)) {
+      model->RemoveItemAt(*item);
+    }
+    if (const auto discard =
+            model->GetIndexOfCommandId(TabStripModel::CommandDiscard)) {
+      auto* strip = browser_->GetTabStripModel();
+      if (strip->IsTabInForeground(strip->GetIndexOfTab(tab))) {
+        model->SetLabel(*discard, u"Sleep other tabs");
+      } else {
+        model->RemoveItemAt(*discard);
+      }
+      model->InsertItemWithStringIdAt(*discard, kSleepTab,
+                                      IDS_KRYPTON_SHORTCUT_SLEEP_TAB);
+    } else {
+      model->AddItemWithStringId(kSleepTab, IDS_KRYPTON_SHORTCUT_SLEEP_TAB);
+    }
+    if (source->IsCommandIdEnabled(kRenameTab)) {
+      source->tab_organize->AddItem(kRenameTab, u"Rename tab…");
+    }
+    for (size_t i = model->GetItemCount(); i > 0; --i) {
+      const size_t item = i - 1;
+      if (model->GetTypeAt(item) == ui::MenuModel::TYPE_SEPARATOR &&
+          (item == 0 || item + 1 == model->GetItemCount() ||
+           model->GetTypeAt(item - 1) == ui::MenuModel::TYPE_SEPARATOR)) {
+        model->RemoveItemAt(item);
+      }
+    }
     source->tab_organize->AddItem(kChangeTabIcon, u"Change icon\u2026");
     model->AddSubMenu(kOrganizeTabMenu, u"Organize tab",
                       source->tab_organize.get());
@@ -870,6 +896,9 @@ base::expected<void, std::string> NativeMenus::Present(
     return base::unexpected("The menu is unavailable.");
   }
   source->kind = kind;
+  source->has_extension_grid =
+      kind == KR_MENU_SITE_DATA ||
+      (kind == KR_MENU_ACTION && target == NativeExtensions::kMenuAction);
   source->glyphs = glyphs;
   source->root_commands = root_commands;
   auto published = Publish(request, *source, colors);
@@ -989,8 +1018,33 @@ void NativeMenus::RefreshTranslationMenus() {
   }
 }
 
+void NativeMenus::ScheduleExtensionMenuRefresh() {
+  if (extension_menu_refresh_pending_ ||
+      std::ranges::none_of(sources_, [](const auto& item) {
+        return item.second->has_extension_grid;
+      })) {
+    return;
+  }
+  extension_menu_refresh_pending_ = session_->Defer(base::BindOnce(
+      &NativeMenus::RefreshExtensionMenus, weak_factory_.GetWeakPtr()));
+}
+
+void NativeMenus::RefreshExtensionMenus() {
+  extension_menu_refresh_pending_ = false;
+  std::vector<uint32_t> requests;
+  for (const auto& [request, source] : sources_) {
+    if (source->has_extension_grid) {
+      requests.push_back(request);
+    }
+  }
+  for (const auto request : requests) {
+    Republish(request);
+  }
+}
+
 void NativeMenus::CloseAll() {
   weak_factory_.InvalidateWeakPtrs();
+  extension_menu_refresh_pending_ = false;
   page_menus_.clear();
   while (!sources_.empty()) {
     Dismiss(sources_.begin()->first);

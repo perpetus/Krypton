@@ -18,4 +18,7 @@
   <message name="IDS_KRYPTON_SHORTCUT_NEW_EASEL" desc="Keyboard shortcut label for creating an easel.">
     New easel
   </message>
+  <message name="IDS_KRYPTON_SHORTCUT_QUICK_WINDOW" desc="Keyboard shortcut command to open a small browsing window.">
+    Quick window
+  </message>
 </grit-part>

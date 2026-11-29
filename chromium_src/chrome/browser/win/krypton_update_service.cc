@@ -243,8 +243,10 @@ class KryptonVersionUpdater final : public VersionUpdater {
 
  private:
   void OnStatus(Status status, int progress, const std::u16string& message) {
-    if (!callback_.is_null())
-      callback_.Run(status, progress, false, false, std::string{}, 0, message);
+    if (!callback_.is_null()) {
+      callback_.Run(status, status == UPDATING ? progress : 0, false, false,
+                    std::string{}, 0, message);
+    }
   }
   StatusCallback callback_;
   base::SequenceBound<UpdateStatusWatcher> watcher_;

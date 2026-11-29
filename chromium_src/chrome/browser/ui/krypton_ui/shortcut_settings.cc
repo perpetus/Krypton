@@ -50,6 +50,7 @@ constexpr NativeCommand kNativeCommands[] = {
     {kShortcutSleepTab, IDS_KRYPTON_SHORTCUT_SLEEP_TAB, ui::VKEY_UNKNOWN},
     {kShortcutNewNote, IDS_KRYPTON_SHORTCUT_NEW_NOTE, ui::VKEY_UNKNOWN},
     {kShortcutNewEasel, IDS_KRYPTON_SHORTCUT_NEW_EASEL, ui::VKEY_UNKNOWN},
+    {kShortcutQuickWindow, IDS_KRYPTON_SHORTCUT_QUICK_WINDOW, ui::VKEY_UNKNOWN},
 };
 
 constexpr KrShortcutEditResult kAccepted{KR_SHORTCUT_EDIT_OK, 0};

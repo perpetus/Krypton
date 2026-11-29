@@ -33,12 +33,14 @@
 #include "base/feature_list.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
+#include "base/location.h"
 #include "base/logging.h"
 #include "base/numerics/safe_conversions.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/bind_post_task.h"
+#include "base/task/sequenced_task_runner.h"
 #include "base/task/single_thread_task_runner.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/browser_process.h"
@@ -49,6 +51,8 @@
 #include "chrome/browser/search/search.h"
 #include "chrome/browser/sessions/exit_type_service.h"
 #include "chrome/browser/sessions/session_restore.h"
+#include "chrome/browser/sessions/session_service.h"
+#include "chrome/browser/sessions/session_service_factory.h"
 #include "chrome/browser/tab_list/tab_list_interface.h"
 #include "chrome/browser/themes/theme_service.h"
 #include "chrome/browser/themes/theme_service_factory.h"
@@ -78,6 +82,7 @@
 #include "chrome/browser/ui/krypton_ui/native_toolbar.h"
 #include "chrome/browser/ui/krypton_ui/page_capture.h"
 #include "chrome/browser/ui/krypton_ui/privacy_features_bridge.h"
+#include "chrome/browser/ui/krypton_ui/quick_window.h"
 #include "chrome/browser/ui/krypton_ui/shortcut_settings.h"
 #include "chrome/browser/ui/krypton_ui/sidebar_services.h"
 #include "chrome/browser/ui/krypton_ui/site_data_menu_model.h"
@@ -88,6 +93,8 @@
 #include "chrome/browser/ui/performance_controls/tab_resource_usage_tab_helper.h"
 #include "chrome/browser/ui/tab_ui_helper.h"
 #include "chrome/browser/ui/tabs/alert/tab_alert_controller.h"
+#include "chrome/browser/ui/tabs/helium_pins_service.h"
+#include "chrome/browser/ui/tabs/pinned_tab_service_factory.h"
 #include "chrome/browser/ui/tabs/tab_data.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
@@ -107,6 +114,7 @@
 #include "components/omnibox/browser/location_bar_model.h"
 #include "components/prefs/pref_service.h"
 #include "components/security_state/core/security_state.h"
+#include "components/sessions/content/session_tab_helper.h"
 #include "components/tabs/public/tab_interface.h"
 #include "components/viz/common/frame_sinks/copy_output_result.h"
 #include "components/zoom/zoom_controller.h"
@@ -179,6 +187,14 @@ public:
             base::BindRepeating(&Tab::Discard, base::Unretained(this)))) {}
   ~Tab() override { owner_->images_.Release(icon); }
   void Replaced(content::WebContents *contents) {
+    if (auto* previous = web_contents(); previous && previous != contents) {
+      if (CustomTitleForTab(contents).empty()) {
+        SetCustomTitleForTab(contents, CustomTitleForTab(previous));
+      }
+      if (PinnedHomeForTab(contents).empty()) {
+        SetPinnedHomeForTab(contents, PinnedHomeForTab(previous));
+      }
+    }
     SetEssentialForTab(contents, essential);
     SetTabIconForTab(contents, glyph);
     SetFolderForTab(contents, folder);
@@ -210,6 +226,8 @@ private:
     SetFolderForTab(next, folder);
     SetEssentialForTab(next, EssentialForTab(old));
     SetTabIconForTab(next, TabIconForTab(old));
+    SetCustomTitleForTab(next, CustomTitleForTab(old));
+    SetPinnedHomeForTab(next, PinnedHomeForTab(old));
     if (const auto split = SplitSessionForTab(old)) {
       SetSplitSessionForTab(next, split);
     }
@@ -267,6 +285,10 @@ private:
     }
     if (!handle->IsInPrimaryMainFrame()) {
       return;
+    }
+    if (tab_ && tab_->IsPinned() && handle->HasCommitted() &&
+        !handle->IsErrorPage() && PinnedHomeForTab(web_contents()).empty()) {
+      owner_->RecordPinnedHome(*tab_);
     }
     Changed();
     owner_->PublishNavigation();
@@ -471,7 +493,8 @@ struct BrowserAdapter::Action {
 };
 
 bool BrowserAdapter::IsEligible(const BrowserWindowInterface &browser) {
-  return browser.GetType() == BrowserWindowInterface::Type::TYPE_NORMAL;
+  return browser.GetType() == BrowserWindowInterface::Type::TYPE_NORMAL ||
+         IsQuickWindow(browser);
 }
 
 // Bounded, one-shot snapshots. Copy compressed background data into a detached
@@ -580,7 +603,9 @@ BrowserAdapter::BrowserAdapter(BrowserView &view)
       anchors_(view), images_(session_) {
   // Before BrowserWidget asks for its native widget: a Space host for another
   // profile becomes a child of its frame instead of a top-level window.
-  InitializeSpaceHost();
+  if (!IsQuickWindow(*browser_)) {
+    InitializeSpaceHost();
+  }
   auto backdrop = std::make_unique<NativeBackdrop>();
   backdrop_ = backdrop.get();
   view.SetBackground(std::move(backdrop));
@@ -665,7 +690,7 @@ void BrowserAdapter::InitializeServices() {
   extensions_ = std::make_unique<NativeExtensions>(
       *browser_, *toolbar_, session_, anchors_,
       base::BindRepeating(
-          [](base::WeakPtr<BrowserAdapter> owner, const ui::ImageModel &image)
+          [](base::WeakPtr<BrowserAdapter> owner, const ui::ImageModel& image)
               -> base::expected<KrImageId, std::string> {
             return owner ? owner->AcquireImage(image)
                          : base::unexpected("The browser window is closed.");
@@ -674,6 +699,13 @@ void BrowserAdapter::InitializeServices() {
       base::BindRepeating(&NativeImages::Release, images_.GetWeakPtr()),
       base::BindRepeating(&BrowserAdapter::ScheduleActions,
                           weak_factory_.GetWeakPtr()),
+      base::BindRepeating(
+          [](base::WeakPtr<BrowserAdapter> owner) {
+            if (owner) {
+              owner->menus_->ScheduleExtensionMenuRefresh();
+            }
+          },
+          weak_factory_.GetWeakPtr()),
       base::BindRepeating(
           [](base::WeakPtr<BrowserAdapter> owner) {
             if (owner) {
@@ -826,7 +858,7 @@ base::expected<void, std::string> BrowserAdapter::Attach() {
   }
   view_->InvalidateLayout();
   // A hosted shell is hidden until presented; the frame owns first run.
-  if (!hosted_) {
+  if (!hosted_ && !IsQuickWindow(*browser_)) {
     std::ignore = session_.Defer(
         base::BindOnce(&BrowserServices::MaybeShowFirstRun,
                        browser_services_->weak_factory_.GetWeakPtr()));
@@ -837,7 +869,9 @@ base::expected<void, std::string> BrowserAdapter::Attach() {
   if (CanFolders()) {
     live_folders_ = std::make_unique<LiveFolders>(*this);
   }
-  AttachSpaceHost();
+  if (!IsQuickWindow(*browser_)) {
+    AttachSpaceHost();
+  }
   return {};
 }
 
@@ -952,10 +986,21 @@ void BrowserAdapter::PublishTab(tabs::TabInterface &tab) {
   auto *contents = tab.GetContents();
   const auto space = WorkspaceForTab(contents);
   const auto url = contents->GetVisibleURL().spec();
-  const auto title = url == krypton_agent::kAgentNewTabUrl
-                         ? "Agent chat"
-                         : base::UTF16ToUTF8(tab.GetTitle());
+  auto title = CustomTitleForTab(contents);
+  if (title.empty()) {
+    title = url == krypton_agent::kAgentNewTabUrl
+                ? "Agent chat"
+                : base::UTF16ToUTF8(tab.GetTitle());
+  }
   uint32_t flags = tab.IsPinned() ? KR_TAB_PINNED : 0;
+  if (tab.IsPinned()) {
+    const GURL home(PinnedHomeForTab(contents));
+    const auto& committed = contents->GetLastCommittedURL();
+    if (home.SchemeIsHTTPOrHTTPS() && committed.is_valid() &&
+        committed != home) {
+      flags |= KR_TAB_AWAY_FROM_PIN;
+    }
+  }
   previous.essential = EssentialForTab(contents);
   if (previous.essential) {
     flags |= KR_TAB_FAVORITE;
@@ -1055,6 +1100,25 @@ void BrowserAdapter::OnTabStripModelChanged(
       }
       if (tab_preview_) {
         tab_preview_->Removed(id);
+      }
+      if (value.tab_detach_reason ==
+              tabs::TabInterface::DetachReason::kDelete &&
+          value.contents->GetClosedByUserGesture()) {
+        const auto essential = EssentialForTab(value.contents);
+        if (essential && !browser_->GetProfile()->IsOffTheRecord()) {
+          // Catalog changes can reconcile tabs. Defer until strip removal
+          // has finished delivering its notifications.
+          base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+              FROM_HERE,
+              base::BindOnce(
+                  [](base::WeakPtr<Profile> profile, uint64_t entry) {
+                    if (profile) {
+                      std::ignore =
+                          RemoveEssential(*profile->GetPrefs(), entry);
+                    }
+                  },
+                  browser_->GetProfile()->GetWeakPtr(), essential));
+        }
       }
       api->tab_removed(api->self, id);
       anchors_.Untrack({AnchorKind::kTab, id});
@@ -1588,6 +1652,53 @@ void BrowserAdapter::CloseTab(KrTabId id) {
         tab->GetContents(), TabCloseTypes::CLOSE_USER_GESTURE);
   }
 }
+bool BrowserAdapter::CanShowTabRenameEditor() const {
+  const auto* api = session_.api();
+  return api && KR_HAS_SLOT(api, KrShellUI, show_tab_rename_editor) &&
+         api->show_tab_rename_editor;
+}
+
+void BrowserAdapter::ShowTabRenameEditor(KrTabId id) {
+  auto* tab = FindTab(id);
+  if (!tab || !CanShowTabRenameEditor()) {
+    return;
+  }
+  const auto title = CustomTitleForTab(tab->GetContents());
+  const auto* api = session_.api();
+  std::ignore = api->show_tab_rename_editor(api->self, id, Borrow(title));
+}
+
+void BrowserAdapter::SavePinnedTabMetadata(tabs::TabInterface& tab) {
+  if (tab.IsPinned()) {
+    if (auto* service =
+            PinnedTabServiceFactory::GetForProfile(browser_->GetProfile())) {
+      service->UpdateKryptonPinData(tab);
+    }
+  }
+}
+
+void BrowserAdapter::RenameTab(KrTabId id, std::string title) {
+  auto* tab = FindTab(id);
+  if (!tab) {
+    return;
+  }
+  auto* contents = tab->GetContents();
+  if (CustomTitleForTab(contents) == title) {
+    return;
+  }
+  SetCustomTitleForTab(contents, title);
+  SavePinnedTabMetadata(*tab);
+  if (auto* service =
+          SessionServiceFactory::GetForProfile(browser_->GetProfile())) {
+    const auto tab_id = sessions::SessionTabHelper::IdForTab(contents);
+    if (tab_id.is_valid()) {
+      service->AddTabExtraData(browser_->GetSessionID(), tab_id,
+                               kTabTitleSessionKey, title);
+    }
+  }
+  PublishTab(*tab);
+}
+
 void BrowserAdapter::SleepTab(KrTabId id) {
   auto *tab = FindTab(id);
   auto *tab_list = TabListInterface::From(&*browser_);
@@ -1720,42 +1831,45 @@ void BrowserAdapter::TakeKeyboardFocus() {
 bool BrowserAdapter::ExecuteNativeShortcut(int command) {
   auto *tab = browser_->GetActiveTabInterface();
   switch (command) {
-  case kShortcutSleepTab:
-    if (tab) {
-      SleepTab(Identity(*tab));
-    }
-    return true;
-  case kShortcutNewNote:
-  case kShortcutNewEasel:
-    if (CanCreateDocument()) {
-      NewDocument(command == kShortcutNewNote ? DocumentKind::kNote
-                                              : DocumentKind::kEasel);
-    }
-    return true;
-  case kShortcutSplitGrid:
-  case kShortcutSplitColumns:
-  case kShortcutSplitRows:
-  case kShortcutUnsplit:
-    if (!MultiPageEnabled()) {
-      return false;
-    }
-    if (tab) {
-      auto *dialogs = web_modal::WebContentsModalDialogManager::FromWebContents(
-          tab->GetContents());
-      if (dialogs && dialogs->IsDialogActive()) {
+    case kShortcutQuickWindow:
+      return OpenQuickWindow(*browser_->GetProfile(), GURL());
+    case kShortcutSleepTab:
+      if (tab) {
+        SleepTab(Identity(*tab));
+      }
+      return true;
+    case kShortcutNewNote:
+    case kShortcutNewEasel:
+      if (CanCreateDocument()) {
+        NewDocument(command == kShortcutNewNote ? DocumentKind::kNote
+                                                : DocumentKind::kEasel);
+      }
+      return true;
+    case kShortcutSplitGrid:
+    case kShortcutSplitColumns:
+    case kShortcutSplitRows:
+    case kShortcutUnsplit:
+      if (!MultiPageEnabled()) {
         return false;
       }
-    }
-    if (!multi_page_) {
-      multi_page_ = std::make_unique<MultiPageController>(*this);
-    }
-    return multi_page_->ExecuteLayoutShortcut(
-        command == kShortcutSplitGrid   ? KR_SPLIT_GRID
-        : command == kShortcutSplitRows ? KR_SPLIT_ROWS
-                                        : KR_SPLIT_COLUMNS,
-        command == kShortcutUnsplit);
-  default:
-    return false;
+      if (tab) {
+        auto* dialogs =
+            web_modal::WebContentsModalDialogManager::FromWebContents(
+                tab->GetContents());
+        if (dialogs && dialogs->IsDialogActive()) {
+          return false;
+        }
+      }
+      if (!multi_page_) {
+        multi_page_ = std::make_unique<MultiPageController>(*this);
+      }
+      return multi_page_->ExecuteLayoutShortcut(
+          command == kShortcutSplitGrid   ? KR_SPLIT_GRID
+          : command == kShortcutSplitRows ? KR_SPLIT_ROWS
+                                          : KR_SPLIT_COLUMNS,
+          command == kShortcutUnsplit);
+    default:
+      return false;
   }
 }
 
@@ -1846,6 +1960,9 @@ bool BrowserAdapter::HandleUnhandledKey(const MSG &message) {
 uint32_t BrowserAdapter::WindowFlags() const {
   const auto *widget = view_->GetWidget();
   uint32_t flags = widget->IsActive() ? KR_WINDOW_ACTIVE : 0;
+  if (IsQuickWindow(*browser_)) {
+    flags |= KR_WINDOW_QUICK;
+  }
   if (widget->IsMaximized()) {
     flags |= KR_WINDOW_MAXIMIZED;
   }
@@ -1902,6 +2019,10 @@ void BrowserAdapter::PublishTheme() {
                           ui::ColorProviderKey::ForcedColors::kNone,
                       view_->GetColorProvider()->GetColor(ui::kColorAccent)};
   api->set_theme(api->self, &theme);
+  if (published_workspace_fallback_accent_ &&
+      *published_workspace_fallback_accent_ != theme.accent) {
+    PublishWorkspaces();
+  }
   if (agent_panel_) {
     agent_panel_->SetDark(theme.dark);
   }
@@ -2329,10 +2450,44 @@ KrBrowser BrowserAdapter::MakeBrowser() {
     std::ignore = owner.session_.Defer(base::BindOnce(
         &BrowserAdapter::Activate, owner.weak_factory_.GetWeakPtr(), id));
   };
-  host.close_tab = [](void *self, KrTabId id) noexcept {
+  host.close_tab = [](void* self, KrTabId id) noexcept {
     auto &owner = *static_cast<BrowserAdapter *>(self);
     std::ignore = owner.session_.Defer(base::BindOnce(
         &BrowserAdapter::CloseTab, owner.weak_factory_.GetWeakPtr(), id));
+  };
+  host.rename_tab = [](void* self, KrTabId id,
+                       KrStr title) noexcept -> KrResult {
+    auto& owner = *static_cast<BrowserAdapter*>(self);
+    if ((title.size && !title.data) || title.size > kMaxTabTitleBytes ||
+        !owner.FindTab(id)) {
+      return KR_ERR_INVALID_ARGUMENT;
+    }
+    std::string name(title.data ? std::string_view(title.data, title.size)
+                                : std::string_view());
+    if (!base::IsStringUTF8(name)) {
+      return KR_ERR_INVALID_ARGUMENT;
+    }
+    return owner.session_.Defer(base::BindOnce(&BrowserAdapter::RenameTab,
+                                               owner.weak_factory_.GetWeakPtr(),
+                                               id, std::move(name)))
+               ? KR_OK
+               : KR_ERR_PLATFORM;
+  };
+  host.request_tab_rename = [](void* self, KrTabId id) noexcept {
+    auto& owner = *static_cast<BrowserAdapter*>(self);
+    std::ignore = owner.session_.Defer(
+        base::BindOnce(&BrowserAdapter::ShowTabRenameEditor,
+                       owner.weak_factory_.GetWeakPtr(), id));
+  };
+  host.promote_quick_window = [](void* self) noexcept {
+    auto& owner = *static_cast<BrowserAdapter*>(self);
+    std::ignore = owner.session_.Defer(base::BindOnce(
+        &BrowserAdapter::PromoteQuickWindow, owner.weak_factory_.GetWeakPtr()));
+  };
+  host.reset_pinned_tab = [](void* self, KrTabId id) noexcept {
+    auto& owner = *static_cast<BrowserAdapter*>(self);
+    std::ignore = owner.session_.Defer(base::BindOnce(
+        &BrowserAdapter::ResetPinnedTab, owner.weak_factory_.GetWeakPtr(), id));
   };
   host.sleep_tab = [](void *self, KrTabId id) noexcept {
     auto &owner = *static_cast<BrowserAdapter *>(self);

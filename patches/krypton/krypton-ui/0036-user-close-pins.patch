@@ -1,0 +1,89 @@
+# Close linked pins when the user closes their tabs.
+# Only remove the durable pin after a successful close, so canceling
+# beforeunload and closing a window keep the saved pin.
+
+--- a/chrome/browser/ui/tabs/helium_pins_util.cc
++++ b/chrome/browser/ui/tabs/helium_pins_util.cc
+@@ -3,6 +3,8 @@
+ // the terms of the GPL-3.0 license that can be found in the LICENSE file.
+ 
+ #include "chrome/browser/ui/tabs/helium_pins_util.h"
++
++#include "chrome/browser/ui/krypton_ui/buildflags.h"
+ 
+ #include <algorithm>
+ #include <optional>
+@@ -345,7 +347,9 @@
+     }
+ 
+     closing.insert(tab);
++#if !BUILDFLAG(ENABLE_KRYPTON_UI)
+     if (IsPersistentPin(tab)) {
+       pins.merge(GetPinsToHibernate(model, tab));
+     }
++#endif
+   }
+--- a/chrome/browser/ui/tabs/helium_pins_service.h
++++ b/chrome/browser/ui/tabs/helium_pins_service.h
+@@ -9,6 +9,7 @@
+ #include <optional>
+ #include <set>
+ #include <string>
++#include <utility>
+ #include <vector>
+ 
+ #include "base/memory/raw_ptr.h"
+@@ -195,6 +196,7 @@
+ 
+     // Whether a pin is among the removed tabs.
+     bool removes_pin = false;
++    std::vector<std::pair<tabs::TabHandle, std::string>> user_closed_pins;
+   };
+   std::optional<PendingRemoval> pending_removal_;
+ 
+--- a/chrome/browser/ui/tabs/helium_pins_service.cc
++++ b/chrome/browser/ui/tabs/helium_pins_service.cc
+@@ -3,6 +3,8 @@
+ // the terms of the GPL-3.0 license that can be found in the LICENSE file.
+ 
+ #include "chrome/browser/ui/tabs/helium_pins_service.h"
++
++#include "chrome/browser/ui/krypton_ui/buildflags.h"
+ 
+ #include <algorithm>
+ #include <map>
+@@ -323,7 +325,16 @@
+         }
+       }
+ 
+-      // Closed or moved-away pins are replaced with a hibernated copy.
++      for (const auto& [handle, id] : removal.user_closed_pins) {
++        if (std::ranges::any_of(change.GetRemove()->contents, [&](const auto& tab) {
++              return tab.tab->GetHandle() == handle &&
++                     tab.tab_detach_reason == tabs::TabInterface::DetachReason::kDelete;
++            })) {
++          UnpinEverywhere(id, browser);
++        }
++      }
++
++      // Pins removed outside an explicit tab close retain their saved copy.
+       if (removed_pin) {
+         ScheduleReconcile(browser);
+       }
+@@ -387,8 +398,14 @@
+ 
+   // Closed tabs lose their controller before OnTabStripModelChanged() is
+   // called, so their pins are noted here.
+-  pending_removal_->removes_pin |=
+-      !HeliumPinsTabController::From(tab)->pin_id().empty();
++  const auto& id = HeliumPinsTabController::From(tab)->pin_id();
++  if (!id.empty()) {
++    pending_removal_->removes_pin = true;
++    if (BUILDFLAG(ENABLE_KRYPTON_UI) &&
++        tab->GetContents()->GetClosedByUserGesture()) {
++      pending_removal_->user_closed_pins.emplace_back(tab->GetHandle(), id);
++    }
++  }
+ }
+ 
+ void HeliumPinsService::OnTabPinnedStateChanged(tabs::TabInterface* tab,
