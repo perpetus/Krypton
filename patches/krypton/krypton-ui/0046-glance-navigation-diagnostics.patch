@@ -1,0 +1,363 @@
+diff --git a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+--- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
++++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+@@ -17,6 +17,7 @@
+ 
+ #include "base/check_deref.h"
+ #include "base/feature_list.h"
++#include "base/logging.h"
+ #include "base/metrics/histogram_macros.h"
+ #include "base/notimplemented.h"
+ #include "base/trace_event/trace_event.h"
+@@ -596,29 +597,53 @@
+     BrowserWindowInterface& browser,
+     content::WebContents* opener,
+     const GURL& destination) {
+-  if (!opener || !destination.SchemeIsHTTPOrHTTPS() ||
+-      krypton_ui::IsTransientGlance(opener) ||
+-      krypton_ui::IsQuickWindow(browser)) {
++  const bool http = destination.SchemeIsHTTPOrHTTPS();
++  const bool transient = opener && krypton_ui::IsTransientGlance(opener);
++  const bool quick = krypton_ui::IsQuickWindow(browser);
++  const bool sandboxed =
++      opener && opener->GetPrimaryMainFrame()->IsSandboxed(
++                    network::mojom::WebSandboxFlags::kPopups);
++  if (!opener || !http || transient || quick || sandboxed) {
++    VLOG(1) << "Glance eligibility rejected: source=" << !!opener
++            << " http=" << http << " transient=" << transient
++            << " quick=" << quick << " sandboxed=" << sandboxed;
+     return nullptr;
+   }
+   auto* tab = tabs::TabInterface::MaybeGetFromContents(opener);
+-  if (!tab || tab->GetBrowserWindowInterface() != &browser ||
+-      (!tab->IsPinned() && !krypton_ui::EssentialForTab(opener))) {
++  const bool in_window = tab && tab->GetBrowserWindowInterface() == &browser;
++  const bool pinned = tab && tab->IsPinned();
++  const bool essential = krypton_ui::EssentialForTab(opener) != 0;
++  if (!in_window || (!pinned && !essential)) {
++    VLOG(1) << "Glance eligibility rejected: tab=" << !!tab
++            << " in_window=" << in_window << " pinned=" << pinned
++            << " essential=" << essential;
+     return nullptr;
+   }
+   const auto& current_url = opener->GetLastCommittedURL();
+-  if (!current_url.SchemeIsHTTPOrHTTPS() ||
++  const bool current_http = current_url.SchemeIsHTTPOrHTTPS();
++  const bool same_site =
++      current_http &&
+       net::registry_controlled_domains::SameDomainOrHost(
+           current_url, destination,
+-          net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES)) {
++          net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES);
++  if (!current_http || same_site) {
++    VLOG(1) << "Glance eligibility rejected: current_http=" << current_http
++            << " same_site=" << same_site;
+     return nullptr;
+   }
+   auto* view = BrowserView::GetBrowserViewForBrowser(&browser);
+   auto* shell = view ? view->krypton_ui() : nullptr;
+-  if (!shell || !shell->MultiPageEnabled() ||
+-      (shell->LinkLayoutFlags() & KR_LAYOUT_GLANCE_CROSS_SITE_OFF)) {
++  const bool multi_page = shell && shell->MultiPageEnabled();
++  const bool cross_site_off =
++      shell && (shell->LinkLayoutFlags() & KR_LAYOUT_GLANCE_CROSS_SITE_OFF);
++  if (!multi_page || cross_site_off) {
++    VLOG(1) << "Glance eligibility rejected: view=" << !!view
++            << " shell=" << !!shell << " multi_page_enabled=" << multi_page
++            << " cross_site_off=" << cross_site_off;
+     return nullptr;
+   }
++  VLOG(1) << "Glance eligibility accepted: pinned=" << pinned
++          << " essential=" << essential;
+   return shell;
+ }
+ 
+@@ -627,16 +652,23 @@
+     const content::OpenURLParams& params) {
+   auto* tab = tabs::TabInterface::MaybeGetFromContents(&source);
+   auto* browser = tab ? tab->GetBrowserWindowInterface() : nullptr;
+-  auto* shell =
+-      browser ? AutomaticGlanceForLink(*browser, &source, params.url) : nullptr;
+-  if (!shell || source.GetPrimaryMainFrame()->IsSandboxed(
+-                    network::mojom::WebSandboxFlags::kPopups)) {
++  if (!browser || !params.user_gesture) {
++    VLOG(1) << "Glance throttle open rejected: tab=" << !!tab
++            << " browser=" << !!browser << " gesture=" << params.user_gesture;
++    return false;
++  }
++  auto* shell = AutomaticGlanceForLink(*browser, &source, params.url);
++  if (!shell) {
++    VLOG(1) << "Glance throttle open rejected: eligible=false";
+     return false;
+   }
+   NavigateParams glance_params(browser, params.url, params.transition);
+   glance_params.FillNavigateParamsFromOpenURLParams(params);
+   glance_params.source_contents = &source;
+-  return shell->OpenGlance(glance_params, {}, /*automatic=*/true) != nullptr;
++  const bool opened =
++      shell->OpenGlance(glance_params, {}, /*automatic=*/true) != nullptr;
++  VLOG(1) << "Glance throttle open: opened=" << opened;
++  return opened;
+ }
+ 
+ }  // namespace
+@@ -664,12 +696,17 @@
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
+   using LinkEvent = blink::mojom::TriggeringEventInfo;
+   const auto event = params.triggering_event_info;
+-  if (source && params.url.SchemeIsHTTPOrHTTPS() && params.user_gesture &&
+-      (event == LinkEvent::kFromTrustedGlanceLink ||
+-       event == LinkEvent::kFromTrustedPlainLink ||
+-       event == LinkEvent::kFromTrustedShiftLink ||
+-       event == LinkEvent::kFromTrustedAltLink ||
+-       event == LinkEvent::kFromTrustedControlAltLink)) {
++  const bool marked = event == LinkEvent::kFromTrustedGlanceLink ||
++                      event == LinkEvent::kFromTrustedPlainLink ||
++                      event == LinkEvent::kFromTrustedShiftLink ||
++                      event == LinkEvent::kFromTrustedAltLink ||
++                      event == LinkEvent::kFromTrustedControlAltLink;
++  const bool http = params.url.SchemeIsHTTPOrHTTPS();
++  VLOG(1) << "Glance OpenURL intake: source=" << !!source << " http=" << http
++          << " gesture=" << params.user_gesture << " marked=" << marked
++          << " plain=" << (event == LinkEvent::kFromTrustedPlainLink)
++          << " disposition=" << static_cast<int>(params.disposition);
++  if (source && http && params.user_gesture && marked) {
+     auto* view = BrowserView::GetBrowserViewForBrowser(&*browser_);
+     auto* shell = view ? view->krypton_ui() : nullptr;
+     auto* tab = tabs::TabInterface::MaybeGetFromContents(source);
+@@ -679,19 +716,31 @@
+     const bool allows_auxiliary = event == LinkEvent::kFromTrustedGlanceLink ||
+         (frame && frame->IsActive() &&
+          !frame->IsSandboxed(network::mojom::WebSandboxFlags::kPopups));
+-    if (shell && in_window && allows_auxiliary &&
+-        !krypton_ui::IsQuickWindow(*browser_)) {
++    const bool quick = krypton_ui::IsQuickWindow(*browser_);
++    VLOG(1) << "Glance OpenURL window: view=" << !!view << " shell=" << !!shell
++            << " in_window=" << in_window << " frame=" << !!frame
++            << " allows_auxiliary=" << allows_auxiliary << " quick=" << quick;
++    if (shell && in_window && allows_auxiliary && !quick) {
+       const auto flags = shell->LinkLayoutFlags();
++      const bool current_tab =
++          params.disposition == WindowOpenDisposition::kCurrentTab;
++      const bool primary = frame && frame == source->GetPrimaryMainFrame();
++      const bool origin_matches =
++          frame && frame->GetLastCommittedOrigin() == params.initiator_origin;
+       const bool auto_glance =
+-          event == LinkEvent::kFromTrustedPlainLink &&
+-          params.disposition == WindowOpenDisposition::kCurrentTab &&
+-          frame && frame == source->GetPrimaryMainFrame() &&
+-          frame->GetLastCommittedOrigin() == params.initiator_origin &&
++          event == LinkEvent::kFromTrustedPlainLink && current_tab && primary &&
++          origin_matches &&
+           AutomaticGlanceForLink(*browser_, source, params.url);
+-      if (shell->MultiPageEnabled() &&
++      const bool multi_page = shell->MultiPageEnabled();
++      const bool shift_off = flags & KR_LAYOUT_GLANCE_SHIFT_CLICK_OFF;
++      VLOG(1) << "Glance OpenURL decision: current_tab=" << current_tab
++              << " primary=" << primary << " origin_matches=" << origin_matches
++              << " automatic=" << auto_glance
++              << " multi_page_enabled=" << multi_page
++              << " shift_off=" << shift_off;
++      if (multi_page &&
+           (auto_glance || event == LinkEvent::kFromTrustedGlanceLink ||
+-           (event == LinkEvent::kFromTrustedShiftLink &&
+-            !(flags & KR_LAYOUT_GLANCE_SHIFT_CLICK_OFF)))) {
++           (event == LinkEvent::kFromTrustedShiftLink && !shift_off))) {
+         NavigateParams glance_params(&*browser_, params.url, params.transition);
+         glance_params.FillNavigateParamsFromOpenURLParams(params);
+         glance_params.source_contents = source;
+@@ -925,9 +974,18 @@
+       !window_features.has_x && !window_features.has_y &&
+       !window_features.has_width && !window_features.has_height &&
+       !window_features.always_on_top && !window_features.is_split;
+-  if (user_gesture && unsized_auxiliary && new_contents &&
+-      new_contents->HasLiveOriginalOpenerChain() &&
+-      new_contents->GetFirstWebContentsInLiveOriginalOpenerChain() == source) {
++  auto* original_opener =
++      new_contents
++          ? new_contents->GetFirstWebContentsInLiveOriginalOpenerChain()
++          : nullptr;
++  const bool opener_matches = original_opener && original_opener == source;
++  VLOG(1) << "Glance AddNewContents intake: gesture=" << user_gesture
++          << " unsized_auxiliary=" << unsized_auxiliary
++          << " contents=" << !!new_contents
++          << " live_original_opener=" << !!original_opener
++          << " opener_matches=" << opener_matches
++          << " disposition=" << static_cast<int>(disposition);
++  if (user_gesture && unsized_auxiliary && opener_matches) {
+     if (auto* shell = AutomaticGlanceForLink(*browser_, source, target_url)) {
+       NavigateParams params(&*browser_, std::move(new_contents));
+       params.source_contents = source;
+@@ -938,6 +996,8 @@
+       params.user_gesture = true;
+       params.original_user_gesture = true;
+       auto* glance = shell->OpenGlance(params, {}, /*automatic=*/true);
++      VLOG(1) << "Glance AddNewContents open: opened=" << !!glance
++              << " contents_retained=" << !!params.contents_to_insert;
+       if (glance || !params.contents_to_insert) {
+         return glance;
+       }
+diff --git a/chrome/browser/ui/tabs/helium_pins_navigation_throttle.cc b/chrome/browser/ui/tabs/helium_pins_navigation_throttle.cc
+--- a/chrome/browser/ui/tabs/helium_pins_navigation_throttle.cc
++++ b/chrome/browser/ui/tabs/helium_pins_navigation_throttle.cc
+@@ -12,6 +12,7 @@
+ #include "base/task/sequenced_task_runner.h"
+ #include "chrome/browser/ui/krypton_ui/buildflags.h"
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
++#include "base/logging.h"
+ #include "chrome/browser/ui/krypton_ui/multi_page_session.h"
+ #include "chrome/browser/ui/krypton_ui/workspace_session.h"
+ #include "content/public/browser/render_frame_host.h"
+@@ -56,34 +57,61 @@
+                           HeliumPinsTabController& controller) {
+   // POST requests can't be repeated in another tab.
+   if (handle.IsPost() || IsNavigationToExistingEntry(handle)) {
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++    VLOG(1) << "Glance pin open-outside skipped: post=" << handle.IsPost()
++            << " existing_entry=" << IsNavigationToExistingEntry(handle);
++#endif
+     return false;
+   }
+ 
+   // Without a user gesture, the new tab would be blocked as a popup, so e.g.
+   // script redirects stay in the pin.
+   if (!handle.HasUserGesture()) {
+-    return false;
+-  }
+-
+-  return IsOutsidePin(&controller.tab(), handle.GetURL());
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++    VLOG(1) << "Glance pin open-outside skipped: gesture=false";
++#endif
++    return false;
++  }
++
++  const bool outside = IsOutsidePin(&controller.tab(), handle.GetURL());
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  VLOG(1) << "Glance pin open-outside: outside_pin=" << outside;
++#endif
++  return outside;
+ }
+ 
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
+ bool IsAutomaticGlanceLink(content::NavigationHandle& handle) {
++  const bool existing = IsNavigationToExistingEntry(handle);
++  const bool link = ui::PageTransitionCoreTypeIs(handle.GetPageTransition(),
++                                                 ui::PAGE_TRANSITION_LINK);
++  const bool http = handle.GetURL().SchemeIsHTTPOrHTTPS();
+   if (!handle.IsRendererInitiated() || !handle.IsInPrimaryMainFrame() ||
+       !handle.HasUserGesture() || handle.IsPost() || handle.IsDownload() ||
+-      IsNavigationToExistingEntry(handle) ||
+-      !ui::PageTransitionCoreTypeIs(handle.GetPageTransition(),
+-                                    ui::PAGE_TRANSITION_LINK) ||
+-      !handle.GetURL().SchemeIsHTTPOrHTTPS()) {
++      handle.IsFormSubmission() || existing || !link || !http) {
++    VLOG(1) << "Glance pin link rejected: renderer="
++            << handle.IsRendererInitiated()
++            << " primary=" << handle.IsInPrimaryMainFrame()
++            << " gesture=" << handle.HasUserGesture()
++            << " post=" << handle.IsPost()
++            << " download=" << handle.IsDownload()
++            << " form=" << handle.IsFormSubmission()
++            << " existing_entry=" << existing << " link=" << link
++            << " http=" << http;
+     return false;
+   }
+   auto* frame = handle.GetWebContents()->GetPrimaryMainFrame();
+   const auto& initiator_token = handle.GetInitiatorFrameToken();
+-  return frame->GetLastCommittedOrigin() == handle.GetInitiatorOrigin() &&
+-         (!initiator_token ||
+-          (*initiator_token == frame->GetFrameToken() &&
+-           handle.GetInitiatorProcessId() == frame->GetProcess()->GetID()));
++  const bool origin_matches =
++      frame->GetLastCommittedOrigin() == handle.GetInitiatorOrigin();
++  const bool frame_matches =
++      !initiator_token ||
++      (*initiator_token == frame->GetFrameToken() &&
++       handle.GetInitiatorProcessId() == frame->GetProcess()->GetID());
++  VLOG(1) << "Glance pin link initiator: origin_matches=" << origin_matches
++          << " has_token=" << initiator_token.has_value()
++          << " frame_matches=" << frame_matches;
++  return origin_matches && frame_matches;
+ }
+ #endif
+ 
+@@ -127,12 +155,17 @@
+   content::NavigationHandle& handle = registry.GetNavigationHandle();
+   bool can_open_outside_pin = GetNavigatedPinController(handle) != nullptr;
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
+-  if (!can_open_outside_pin && handle.IsInPrimaryMainFrame()) {
+-    auto* tab = tabs::TabInterface::MaybeGetFromContents(handle.GetWebContents());
+-    can_open_outside_pin =
+-        tab && (tab->IsPinned() ||
+-                krypton_ui::EssentialForTab(handle.GetWebContents()));
+-  }
++  auto* tab = tabs::TabInterface::MaybeGetFromContents(handle.GetWebContents());
++  const bool pinned = tab && tab->IsPinned();
++  const bool essential =
++      tab && krypton_ui::EssentialForTab(handle.GetWebContents());
++  const bool primary = handle.IsInPrimaryMainFrame();
++  const bool prerender = handle.IsInPrerenderedMainFrame();
++  VLOG(1) << "Glance pin registration: tab=" << !!tab
++          << " persistent_pin=" << can_open_outside_pin << " pinned=" << pinned
++          << " essential=" << essential << " primary=" << primary
++          << " prerender=" << prerender;
++  can_open_outside_pin |= primary && (pinned || essential);
+ #endif
+   if (can_open_outside_pin &&
+       (handle.IsInPrimaryMainFrame() || handle.IsInPrerenderedMainFrame())) {
+@@ -171,7 +204,11 @@
+       controller && ShouldOpenOutsidePin(handle, *controller);
+   bool try_glance = false;
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
+-  try_glance = (outside_pin || !controller) && IsAutomaticGlanceLink(handle);
++  // Glance compares against the current page. The saved pin URL only
++  // determines whether the ordinary pin navigation opens outside the tab.
++  try_glance = IsAutomaticGlanceLink(handle);
++  VLOG(1) << "Glance pin decision: outside_pin=" << outside_pin
++          << " eligible_link=" << try_glance;
+ #endif
+   if (!outside_pin && !try_glance) {
+     return PROCEED;
+@@ -199,6 +236,9 @@
+   if (!outside_pin) {
+     return PROCEED;
+   }
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  VLOG(1) << "Glance pin fallback: open_foreground_tab=true";
++#endif
+   handle.GetWebContents()->OpenURL(std::move(params),
+                                    /*navigation_handle_callback=*/{});
+   return CANCEL_AND_IGNORE;
+diff --git a/content/renderer/render_frame_impl.cc b/content/renderer/render_frame_impl.cc
+--- a/content/renderer/render_frame_impl.cc
++++ b/content/renderer/render_frame_impl.cc
+@@ -5863,12 +5863,22 @@
+   // Preserve the original disposition for fallback in the browser.
+   using LinkEvent = blink::mojom::TriggeringEventInfo;
+   const auto link_event = info->triggering_event_info;
+-  if ((link_event == LinkEvent::kFromTrustedPlainLink ||
+-       link_event == LinkEvent::kFromTrustedShiftLink ||
+-       link_event == LinkEvent::kFromTrustedAltLink ||
+-       link_event == LinkEvent::kFromTrustedControlAltLink) &&
+-      base::CommandLine::ForCurrentProcess()->HasSwitch("krypton-glance") &&
+-      url.SchemeIsHTTPOrHTTPS()) {
++  const bool marked = link_event == LinkEvent::kFromTrustedPlainLink ||
++                      link_event == LinkEvent::kFromTrustedShiftLink ||
++                      link_event == LinkEvent::kFromTrustedAltLink ||
++                      link_event == LinkEvent::kFromTrustedControlAltLink;
++  const bool glance_switch =
++      base::CommandLine::ForCurrentProcess()->HasSwitch("krypton-glance");
++  const bool glance_http = url.SchemeIsHTTPOrHTTPS();
++  if (marked || (is_main_frame_ && glance_switch)) {
++    VLOG(1) << "Glance renderer fork: marked=" << marked
++            << " plain=" << (link_event == LinkEvent::kFromTrustedPlainLink)
++            << " switch=" << glance_switch << " http=" << glance_http
++            << " gesture=" << info->has_transient_user_activation
++            << " policy=" << static_cast<int>(info->navigation_policy)
++            << " use_open_url=" << (marked && glance_switch && glance_http);
++  }
++  if (marked && glance_switch && glance_http) {
+     OpenURL(std::move(info));
+     return;
+   }

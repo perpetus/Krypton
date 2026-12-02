@@ -1,8 +1,8 @@
-Subject: [Krypton] Require explicit Widevine consent before loading or updating
+Subject: [Krypton] Honor the Widevine preference before loading or updating
 
 Helium allows CRLSet and Widevine components. Krypton's older fallback used
 general services consent for the upstream component server. Require the new
-default-off Widevine startup choice for its component registration and every
+Widevine startup choice for its component registration and every
 CDM publication path, including a previously downloaded copy. Enabling it also
 authorizes upstream component requests without enabling other services.
 CRLSet and the existing services-consent path remain unchanged. This is the

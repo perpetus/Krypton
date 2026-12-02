@@ -14,7 +14,7 @@ namespace krypton::privacy {
 namespace {
 constexpr Feature kCatalog[]{
 #if BUILDFLAG(ENABLE_WIDEVINE_CDM_COMPONENT)
-    {Id::kWidevine, "widevine", 0, 2, true, true,
+    {Id::kWidevine, "widevine", 0, 2, true, false,
      IDS_KRYPTON_PRIVACY_WIDEVINE_TITLE, IDS_KRYPTON_PRIVACY_WIDEVINE_SUMMARY,
      IDS_KRYPTON_PRIVACY_WIDEVINE_SHARED, IDS_KRYPTON_PRIVACY_WIDEVINE_RISK,
      IDS_KRYPTON_PRIVACY_WIDEVINE_OFF, ""},

@@ -1,0 +1,139 @@
+Keep sidebar imports in Spaces and reserve the clean-link shortcut.
+Windows sends the selected profile sidebar to the native destination
+after standard import. Keep ordinary bookmarks in the importer and
+wait for the sidebar result before reporting completion.
+
+--- a/chrome/browser/importer/external_process_importer_host.h
++++ b/chrome/browser/importer/external_process_importer_host.h
+@@ -9,6 +9,7 @@
+ 
+ #include <memory>
+ 
++#include "base/functional/callback.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/scoped_refptr.h"
+ #include "base/memory/weak_ptr.h"
+@@ -44,6 +45,13 @@
+       delete;
+ 
+   void Cancel();
++
++  // Native browser windows install the destination for sidebar data. This
++  // keeps the shared importer independent of any window implementation.
++  using ArcSidebarImporter = void (*)(
++      Profile&, const base::FilePath&, gfx::NativeWindow,
++      base::OnceCallback<void(bool)>);
++  static void SetArcSidebarImporter(ArcSidebarImporter importer);
+ 
+   // Starts the process of importing the settings and data depending on what the
+   // user selected.
+@@ -126,6 +134,8 @@
+   // process starts, if bookmarks and/or search engines are among the items
+   // which are to be imported.
+   void CheckForLoadedModels(uint16_t items);
++  void OnArcSidebarImported(bool success);
++  void FinishImport();
+ 
+   // True if UI is not to be shown.
+   bool headless_;
+@@ -169,6 +179,7 @@
+ 
+   // True if the import process has been cancelled.
+   bool cancelled_;
++  bool arc_sidebar_pending_ = false;
+ 
+   // Vends weak pointers for the importer to call us back.
+   base::WeakPtrFactory<ExternalProcessImporterHost> weak_ptr_factory_{this};
+--- a/chrome/browser/importer/external_process_importer_host.cc
++++ b/chrome/browser/importer/external_process_importer_host.cc
+@@ -24,6 +24,16 @@
+ using bookmarks::BookmarkModel;
+ using content::BrowserThread;
+ 
++namespace {
++ExternalProcessImporterHost::ArcSidebarImporter g_arc_sidebar_importer =
++    nullptr;
++}  // namespace
++
++void ExternalProcessImporterHost::SetArcSidebarImporter(
++    ArcSidebarImporter importer) {
++  g_arc_sidebar_importer = importer;
++}
++
+ ExternalProcessImporterHost::ExternalProcessImporterHost()
+     : headless_(false),
+       parent_window_(gfx::NativeWindow()),
+@@ -79,12 +89,39 @@
+ 
+ void ExternalProcessImporterHost::NotifyImportItemEnded(
+     user_data_importer::ImportItem item) {
++  if (g_arc_sidebar_importer && !headless_ &&
++      source_profile_.importer_type == user_data_importer::TYPE_ARC &&
++      item == user_data_importer::FAVORITES) {
++    arc_sidebar_pending_ = true;
++    return;
++  }
+   if (observer_)
+     observer_->ImportItemEnded(item);
+ }
+ 
+ void ExternalProcessImporterHost::NotifyImportEnded() {
+   CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M161);
++  if (!cancelled_ && arc_sidebar_pending_) {
++    arc_sidebar_pending_ = false;
++    // The utility client releases itself when this notification returns.
++    client_ = nullptr;
++    g_arc_sidebar_importer(
++        *profile_, source_profile_.source_path, parent_window_,
++        base::BindOnce(&ExternalProcessImporterHost::OnArcSidebarImported,
++                       weak_ptr_factory_.GetWeakPtr()));
++    return;
++  }
++  FinishImport();
++}
++
++void ExternalProcessImporterHost::OnArcSidebarImported(bool success) {
++  if (success && observer_) {
++    observer_->ImportItemEnded(user_data_importer::FAVORITES);
++  }
++  FinishImport();
++}
++
++void ExternalProcessImporterHost::FinishImport() {
+   firefox_lock_.reset();
+   if (observer_)
+     observer_->ImportEnded();
+--- a/chrome/utility/importer/arc_sidebar_importer.cc
++++ b/chrome/utility/importer/arc_sidebar_importer.cc
+@@ -16,6 +16,7 @@
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/time/time.h"
+ #include "base/values.h"
++#include "build/build_config.h"
+ #include "chrome/common/importer/importer_bridge.h"
+ #include "chrome/grit/generated_resources.h"
+ #include "components/user_data_importer/common/imported_bookmark_entry.h"
+@@ -346,5 +347,7 @@
+   if (base::PathExists(bookmarks_path)) {
+     ChromeImporter::ImportBookmarks();
+   }
++#if !BUILDFLAG(IS_WIN)
+   ImportBookmarksImpl();
+-}
++#endif
++}
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -3615,7 +3615,11 @@
+   chrome::BrowserCommandController* controller =
+       chrome::BrowserCommandController::From(browser_);
+   // Executing the command may cause |this| object to be destroyed.
+-  if (controller->IsReservedCommandOrKey(id, event)) {
++  if (
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++      id == krypton_ui::kShortcutCopyCleanLink ||
++#endif
++      controller->IsReservedCommandOrKey(id, event)) {
+     UpdateAcceleratorMetrics(accelerator, id);
+     return focus_manager->ProcessAccelerator(accelerator)
+                ? content::KeyboardEventProcessingResult::HANDLED

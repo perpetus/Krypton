@@ -5,6 +5,7 @@
 
 #include <cmath>
 
+#include "base/logging.h"
 #include "base/memory/weak_ptr.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
@@ -14,6 +15,8 @@
 
 namespace krypton_ui {
 namespace {
+AutomaticGlanceOpener automatic_glance_opener = nullptr;
+
 class MultiPageTabData : public content::WebContentsUserData<MultiPageTabData> {
  public:
   bool transient = false;
@@ -37,7 +40,20 @@ bool Valid(const SplitSessionData& state) {
   }
   return true;
 }
-}  // namespace
+} // namespace
+
+void SetAutomaticGlanceOpener(AutomaticGlanceOpener opener) {
+  automatic_glance_opener = opener;
+}
+
+bool TryOpenAutomaticGlance(content::WebContents &source,
+                            const content::OpenURLParams &params) {
+  if (!automatic_glance_opener) {
+    VLOG(1) << "Glance throttle bridge rejected: opener_registered=false";
+    return false;
+  }
+  return automatic_glance_opener(source, params);
+}
 
 std::optional<SplitSessionData> DecodeSplitSessionData(
     std::string_view encoded) {
@@ -120,4 +136,4 @@ void RestoreMultiPageSessionData(
                                       ? std::nullopt
                                       : DecodeSplitSessionData(value->second));
 }
-}  // namespace krypton_ui
+} // namespace krypton_ui

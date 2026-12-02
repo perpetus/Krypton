@@ -16,6 +16,7 @@
 #include "base/check.h"
 #include "base/functional/bind.h"
 #include "base/i18n/rtl.h"
+#include "base/logging.h"
 #include "base/memory/ptr_util.h"
 #include "base/numerics/safe_conversions.h"
 #include "base/scoped_observation.h"
@@ -33,6 +34,7 @@
 #include "chrome/browser/ui/exclusive_access/exclusive_access_manager.h"
 #include "chrome/browser/ui/exclusive_access/fullscreen_controller.h"
 #include "chrome/browser/ui/krypton_ui/browser_adapter.h"
+#include "chrome/browser/ui/krypton_ui/layout_prefs.h"
 #include "chrome/browser/ui/krypton_ui/multi_page_menu.h"
 #include "chrome/browser/ui/krypton_ui/multi_page_protocol.h"
 #include "chrome/browser/ui/krypton_ui/multi_page_session.h"
@@ -45,6 +47,7 @@
 #include "chrome/browser/ui/views/frame/contents_container_view.h"
 #include "chrome/browser/ui/views/frame/contents_web_view.h"
 #include "chrome/browser/ui/views/frame/multi_contents_view.h"
+#include "components/prefs/pref_service.h"
 #include "components/sessions/content/session_tab_helper.h"
 #include "components/tabs/public/split_tab_data.h"
 #include "components/tabs/public/tab_interface.h"
@@ -117,14 +120,16 @@ bool BrowserAdapter::PrepareMultiPageSelection(content::WebContents* contents) {
 }
 content::WebContents* BrowserAdapter::OpenGlance(
     NavigateParams& params,
-    base::OnceCallback<void(content::NavigationHandle&)> callback) {
+    base::OnceCallback<void(content::NavigationHandle&)> callback,
+    bool automatic) {
   if (!MultiPageEnabled()) {
+    VLOG(1) << "Glance adapter rejected: multi_page_enabled=false";
     return nullptr;
   }
   if (!multi_page_) {
     multi_page_ = std::make_unique<MultiPageController>(*this);
   }
-  return multi_page_->OpenGlance(params, std::move(callback));
+  return multi_page_->OpenGlance(params, std::move(callback), automatic);
 }
 bool BrowserAdapter::JoinNativeSplit(KrTabId pivot,
                                      KrTabId other,
@@ -1901,6 +1906,9 @@ bool MultiPageController::PrepareSelection(content::WebContents* contents) {
     KrGlanceState next{.struct_size = sizeof(KrGlanceState)};
     CHECK_EQ(api->reduce_glance(api->self, &glance_, &edit, &next), KR_OK);
     glance_ = next;
+    glance_.prompt_due =
+        opening_automatic_ &&
+        !owner_->WindowPrefs().GetBoolean(kGlancePromptAnsweredPref);
     PublishGlance();
   }
   const auto parent = glance_.phase != KR_GLANCE_CLOSED && id == glance_.child
@@ -2094,6 +2102,7 @@ void MultiPageController::AppendLayout(gfx::Rect available,
   std::array<bool, 5> visible{};
   gfx::Rect toolbar_bounds, backdrop_bounds;
   bool show_toolbar = false;
+  KrRect prompt_bounds{};
   ContentsContainerView* glance_parent = nullptr;
   gfx::Size parent_size;
   for (size_t pane = 0; pane < geometry.pane_count; ++pane) {
@@ -2113,6 +2122,9 @@ void MultiPageController::AppendLayout(gfx::Rect available,
         glance_controls_ ? api->layout_glance_card : api->layout_glance;
     CHECK_EQ(glance_layout(api->self, parent, &glance_geometry), KR_OK);
     bounds[4] = Bounds(glance_geometry.page);
+    if (glance_.prompt_due && glance_controls_) {
+      prompt_bounds = glance_geometry.page;
+    }
     visible[4] = true;
     glance_split_button_->SetEnabled(glance_.phase == KR_GLANCE_OPEN &&
                                      (!visible_ || visible_->count < 4));
@@ -2136,6 +2148,14 @@ void MultiPageController::AppendLayout(gfx::Rect available,
     toolbar_bounds = Bounds(glance_geometry.toolbar);
     show_toolbar = true;
     glance_toolbar_->SetEnabled(glance_.phase == KR_GLANCE_OPEN);
+  }
+  const auto& previous_prompt = glance_.prompt_bounds;
+  if (previous_prompt.x != prompt_bounds.x ||
+      previous_prompt.y != prompt_bounds.y ||
+      previous_prompt.width != prompt_bounds.width ||
+      previous_prompt.height != prompt_bounds.height) {
+    glance_.prompt_bounds = prompt_bounds;
+    CHECK_EQ(api->set_glance(api->self, &glance_), KR_OK);
   }
   if (fullscreen) {
     desired_glance_parent_ = nullptr;
@@ -2386,6 +2406,35 @@ void MultiPageController::DropPane(KrTabId id,
   }
 }
 
+uint64_t MultiPageController::GlancePromptGeneration() const {
+  return glance_.phase == KR_GLANCE_OPEN && glance_.prompt_due
+             ? glance_.generation
+             : 0;
+}
+
+void MultiPageController::AnswerGlancePrompt(uint64_t generation, bool keep) {
+  if (!generation || generation != GlancePromptGeneration()) {
+    return;
+  }
+  auto& prefs = owner_->WindowPrefs();
+  prefs.SetBoolean(kGlancePromptAnsweredPref, true);
+  if (!keep) {
+    auto layout = ReadLayoutPrefs(prefs);
+    layout.flags |= KR_LAYOUT_GLANCE_CROSS_SITE_OFF;
+    WriteLayoutPrefs(prefs, layout);
+  }
+}
+
+void MultiPageController::ClearGlancePrompt() {
+  if (!glance_.prompt_due) {
+    return;
+  }
+  glance_.prompt_due = false;
+  glance_.prompt_bounds = {};
+  const auto* api = owner_->session_.api();
+  CHECK_EQ(api->set_glance(api->self, &glance_), KR_OK);
+}
+
 void MultiPageController::PublishGlance() {
   const auto* api = owner_->session_.api();
   CHECK_EQ(api->set_glance(api->self, &glance_), KR_OK);
@@ -2408,7 +2457,11 @@ void MultiPageController::RequestCloseGlance(KrTabId departure,
   if (api->reduce_glance(api->self, &glance_, &edit, &next) != KR_OK) {
     return;
   }
+  const bool answer = glance_.prompt_due;
   glance_ = next;
+  if (answer) {
+    owner_->WindowPrefs().SetBoolean(kGlancePromptAnsweredPref, true);
+  }
   close_parent_ = close_parent;
   PublishGlance();
   const auto identity = glance_;
@@ -2636,7 +2689,8 @@ void MultiPageController::Removed(KrTabId id) {
               self->owner_->Activate(target);
               if (self) {
                 (void)self->OpenGlance(*pending->params,
-                                       std::move(pending->callback));
+                                       std::move(pending->callback),
+                                       pending->automatic);
               }
               return;
             }
@@ -2675,16 +2729,29 @@ void MultiPageController::Replaced(KrTabId id) {
 }
 content::WebContents* MultiPageController::OpenGlance(
     NavigateParams& params,
-    base::OnceCallback<void(content::NavigationHandle&)> callback) {
+    base::OnceCallback<void(content::NavigationHandle&)> callback,
+    bool automatic) {
   auto* source = params.source_contents.get();
   auto* parent =
       source ? tabs::TabInterface::MaybeGetFromContents(source) : nullptr;
-  if (!parent || parent->GetBrowserWindowInterface() != &*owner_->browser_ ||
-      !params.url.SchemeIsHTTPOrHTTPS() || !params.user_gesture) {
+  const bool parent_in_window =
+      parent && parent->GetBrowserWindowInterface() == &*owner_->browser_;
+  const bool http = params.url.SchemeIsHTTPOrHTTPS();
+  if (!parent_in_window || !http || !params.user_gesture) {
+    VLOG(1) << "Glance controller rejected: source=" << !!source
+            << " parent=" << !!parent
+            << " parent_in_window=" << parent_in_window << " http=" << http
+            << " gesture=" << params.user_gesture << " automatic=" << automatic;
     return nullptr;
   }
   if (glance_.phase != KR_GLANCE_CLOSED) {
-    if (glance_.phase != KR_GLANCE_OPEN) {
+    // An auxiliary page already belongs to its open request. The caller
+    // retains it for normal insertion if this window already has a Glance.
+    if (params.contents_to_insert || glance_.phase != KR_GLANCE_OPEN) {
+      VLOG(1) << "Glance controller busy: phase="
+              << static_cast<int>(glance_.phase)
+              << " auxiliary=" << !!params.contents_to_insert
+              << " automatic=" << automatic;
       return nullptr;
     }
     const auto parent_id = BrowserAdapter::Identity(*parent);
@@ -2694,6 +2761,7 @@ content::WebContents* MultiPageController::OpenGlance(
       // original navigation metadata and validate both identities on resume.
       auto* child = Tab(glance_.child);
       if (!child) {
+        VLOG(1) << "Glance controller rejected: replacement_child=false";
         return nullptr;
       }
       pending_departure_ = std::make_unique<PendingDeparture>();
@@ -2703,26 +2771,37 @@ content::WebContents* MultiPageController::OpenGlance(
           std::make_unique<NavigateParams>(std::move(params));
       pending_departure_->params->source_contents = nullptr;
       pending_departure_->callback = std::move(callback);
+      pending_departure_->automatic = automatic;
       RequestCloseGlance(parent_id);
       return child->GetContents();
     }
+    auto* child = Tab(glance_.child);
+    if (!child) {
+      VLOG(1) << "Glance controller rejected: existing_child=false";
+      return nullptr;
+    }
     params.disposition = WindowOpenDisposition::kCurrentTab;
-    params.source_contents = Tab(glance_.child)->GetContents();
+    params.source_contents = child->GetContents();
     const auto weak = weak_factory_.GetWeakPtr();
     const auto handle = Navigate(&params);
     if (!weak) {
+      VLOG(1) << "Glance controller stopped: alive_after_navigation=false";
       return nullptr;
     }
     if (handle && callback) {
       std::move(callback).Run(*handle);
     }
     if (!weak) {
+      VLOG(1) << "Glance controller stopped: alive_after_callback=false";
       return nullptr;
     }
+    VLOG(1) << "Glance controller reuse: contents="
+            << !!params.navigated_or_inserted_contents;
     return params.navigated_or_inserted_contents;
   }
   const auto previous_opening =
       std::exchange(opening_parent_, BrowserAdapter::Identity(*parent));
+  const bool previous_automatic = std::exchange(opening_automatic_, automatic);
   glance_origin_ = display::Screen::Get()->GetCursorScreenPoint();
   views::View::ConvertPointFromScreen(view_, &glance_origin_);
   params.krypton_glance = true;
@@ -2730,6 +2809,7 @@ content::WebContents* MultiPageController::OpenGlance(
   const auto weak = weak_factory_.GetWeakPtr();
   const auto handle = Navigate(&params);
   if (!weak) {
+    VLOG(1) << "Glance controller stopped: alive_after_insertion=false";
     return nullptr;
   }
   if (params.navigated_or_inserted_contents) {
@@ -2738,12 +2818,18 @@ content::WebContents* MultiPageController::OpenGlance(
     PublishGlance();
   }
   opening_parent_ = previous_opening;
+  opening_automatic_ = previous_automatic;
   if (handle && callback) {
     std::move(callback).Run(*handle);
   }
   if (!weak) {
+    VLOG(1) << "Glance controller stopped: alive_after_callback=false";
     return nullptr;
   }
+  VLOG(1) << "Glance controller open: contents="
+          << !!params.navigated_or_inserted_contents
+          << " phase=" << static_cast<int>(glance_.phase)
+          << " automatic=" << automatic << " prompt_due=" << glance_.prompt_due;
   return params.navigated_or_inserted_contents;
 }
 void MultiPageController::PromoteGlance(bool split) {
@@ -2760,6 +2846,9 @@ void MultiPageController::PromoteGlance(bool split) {
     return;
   }
   const auto previous = glance_;
+  if (previous.prompt_due) {
+    owner_->WindowPrefs().SetBoolean(kGlancePromptAnsweredPref, true);
+  }
   const auto* api = owner_->session_.api();
   const KrGlanceEdit edit{
       sizeof(KrGlanceEdit),    split ? KR_GLANCE_SPLIT : KR_GLANCE_EXPAND,

@@ -43,6 +43,7 @@ class NavigationHandle;
 struct DropData;
 }  // namespace content
 namespace ui {
+class Accelerator;
 class ImageModel;
 class MenuModel;
 class OSExchangeData;
@@ -93,6 +94,7 @@ class BrowserAdapter final : public TabStripModelObserver {
     return multi_page_.get();
   }
   [[nodiscard]] bool MultiPageEnabled() const;
+  [[nodiscard]] uint32_t LinkLayoutFlags() const;
   [[nodiscard]] SiteCustomization* site_customization() {
     return site_customization_.get();
   }
@@ -116,7 +118,8 @@ class BrowserAdapter final : public TabStripModelObserver {
   [[nodiscard]] bool ShowSplitOptions(KrTabId tab);
   [[nodiscard]] content::WebContents* OpenGlance(
       NavigateParams& params,
-      base::OnceCallback<void(content::NavigationHandle&)> callback = {});
+      base::OnceCallback<void(content::NavigationHandle&)> callback = {},
+      bool automatic = false);
   static bool IsEligible(const BrowserWindowInterface& browser);
   explicit BrowserAdapter(BrowserView& view);
   ~BrowserAdapter() override;
@@ -132,6 +135,7 @@ class BrowserAdapter final : public TabStripModelObserver {
   bool CanShowTabRenameEditor() const;
   void ShowTabRenameEditor(KrTabId id);
   bool ExecuteNativeShortcut(int command);
+  bool HandleQuickWindowPageKey(const ui::Accelerator& accelerator);
   void ShortcutsChanged();
   bool shortcuts_suspended() const { return shortcuts_suspended_; }
   [[nodiscard]] bool ready() const { return session_.api() != nullptr; }
@@ -146,8 +150,9 @@ class BrowserAdapter final : public TabStripModelObserver {
       const gfx::Point& screen_point);
   void RefreshPageMenu(const ui::MenuModel& model);
   [[nodiscard]] uint32_t WindowFlags() const;
+  static void NotifyBackgroundTabOpened(BrowserWindowInterface& browser);
   void PublishTheme();
-  // Follows the module's frame request: opaque theme or DWM acrylic.
+  // Schedules the frame and backdrop update outside theme propagation.
   void UpdateFrameMaterial();
   void UpdatePageCornerOverlays();
   // Maps the module's Agent surface into the frame and refreshes its hole.
@@ -180,6 +185,9 @@ class BrowserAdapter final : public TabStripModelObserver {
   [[nodiscard]] bool hosted() const { return hosted_; }
   [[nodiscard]] BrowserAdapter* frame_adapter() const { return frame_.get(); }
   [[nodiscard]] bool presented() const { return presented_; }
+  [[nodiscard]] bool IsQuickWindowAddressOnly() const {
+    return quick_window_address_only_;
+  }
   [[nodiscard]] bool browser_initialized() const {
     return browser_initialized_;
   }
@@ -221,6 +229,7 @@ class BrowserAdapter final : public TabStripModelObserver {
   [[nodiscard]] bool CanCloseFrame();
 
  private:
+  void ApplyFrameMaterial(uint64_t generation);
   friend class MultiPageController;
   friend class SiteCustomization;
   friend class krypton_agent::Organization;
@@ -284,7 +293,7 @@ class BrowserAdapter final : public TabStripModelObserver {
   void TakeScreenshot(tabs::TabInterface* tab,
                       PageCaptureMode mode,
                       bool add_to_easel = false);
-  void CopyCurrentLink();
+  void CopyCurrentLink(bool strip_tracking = false);
   void Notify(std::string_view text);
   [[nodiscard]] base::OnceClosure CaptureCommand(int command, bool tab_scoped);
   void Activate(KrTabId id);
@@ -292,6 +301,26 @@ class BrowserAdapter final : public TabStripModelObserver {
   void RenameTab(KrTabId id, std::string title);
   void ResetPinnedTab(KrTabId id);
   void PromoteQuickWindow();
+  void PromoteQuickWindowToSpace(KrSpaceId space);
+  void PublishQuickWindowInfo();
+  void RefreshQuickWindowsForProfile();
+  void DismissQuickWindowNotice(KrDownloadId download);
+  void UpdateQuickWindowActivation();
+  bool CloseAddressOnlyQuickWindow();
+  void OnQuickWindowNavigationStarted();
+  void UpdateQuickWindowShortcut();
+  void ReleaseQuickWindowShortcut();
+  void ExpandQuickWindow();
+  [[nodiscard]] std::unique_ptr<ui::MenuModel> CreateQuickWindowMenu(
+      uint32_t kind,
+      tabs::TabInterface& tab);
+  bool quick_window_address_only_ = false;
+  bool quick_window_activated_ = false;
+  bool quick_window_navigating_ = false;
+  bool published_quick_destination_active_ = false;
+  uint32_t quick_window_menu_request_ = 0;
+  base::OnceClosure quick_window_menu_action_;
+  uint64_t quick_window_profile_request_ = 0;
   void SavePinnedTabMetadata(tabs::TabInterface& tab);
   void ClearTemporaryTabs(KrSpaceId space);
   void MoveTab(KrTabId id, KrSpaceId space, size_t index);
@@ -316,6 +345,8 @@ class BrowserAdapter final : public TabStripModelObserver {
   // Window-level preferences: appearance, layout and the Space catalog belong
   // to the frame's profile; Essentials and privacy settings to this profile.
   [[nodiscard]] PrefService& WindowPrefs() const;
+  void UpdateFrameCornerPreference(uint32_t window_flags,
+                                   uint32_t layout_flags);
   [[nodiscard]] Profile& CatalogProfile() const;
   // Session key of the catalog owner for this browser's tabs; empty when the
   // catalog belongs to this browser's own profile.
@@ -376,6 +407,7 @@ class BrowserAdapter final : public TabStripModelObserver {
   KrRect agent_surface_{};
   float agent_surface_radius_ = 0;
   std::unique_ptr<PageCornerOverlays> page_corner_overlays_;
+  std::optional<uint32_t> frame_corner_preference_;
   std::unique_ptr<NativeGlassBackdrop> glass_;
   std::unique_ptr<NativeLocationBar> location_;
   raw_ptr<NativeToolbar> toolbar_ = nullptr;  // Child of BrowserView.
@@ -389,11 +421,16 @@ class BrowserAdapter final : public TabStripModelObserver {
   std::unique_ptr<SiteCustomization> site_customization_;
   std::unique_ptr<LiveFolders> live_folders_;
   PrefChangeRegistrar layout_prefs_;
+  base::CallbackListSubscription browser_icon_changed_;
   bool shortcuts_suspended_ = false;
   bool shortcut_catalog_requested_ = false;
   base::CallbackListSubscription essential_restore_;
   base::CallbackListSubscription fullscreen_changed_;
   base::CallbackListSubscription agent_privacy_changed_;
+  base::CallbackListSubscription frame_settings_changed_;
+  uint64_t frame_material_generation_ = 0;
+  bool frame_material_update_pending_ = false;
+  std::optional<bool> native_frame_dark_;
   WorkspaceCatalog workspaces_;
   std::optional<KrColor> published_workspace_fallback_accent_;
   FolderCatalog folders_;

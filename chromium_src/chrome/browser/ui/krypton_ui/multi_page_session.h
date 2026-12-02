@@ -12,9 +12,18 @@
 #include <string_view>
 
 namespace content {
+struct OpenURLParams;
 class WebContents;
-}
+} // namespace content
 namespace krypton_ui {
+// The tab model supplies the navigation. The native browser delegate owns
+// the window and decides whether it can present Glance.
+using AutomaticGlanceOpener = bool (*)(content::WebContents &,
+                                       const content::OpenURLParams &);
+void SetAutomaticGlanceOpener(AutomaticGlanceOpener opener);
+[[nodiscard]] bool TryOpenAutomaticGlance(content::WebContents &source,
+                                          const content::OpenURLParams &params);
+
 inline constexpr char kSplitSessionKey[] = "krypton_ui.split";
 struct SplitSessionData {
   uint64_t group = 0;
@@ -43,5 +52,5 @@ void AddMultiPageSessionData(const content::WebContents* contents,
 void RestoreMultiPageSessionData(
     content::WebContents* contents,
     const std::map<std::string, std::string>& extra_data);
-}  // namespace krypton_ui
+} // namespace krypton_ui
 #endif

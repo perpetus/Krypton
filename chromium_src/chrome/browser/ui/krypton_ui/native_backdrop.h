@@ -31,6 +31,13 @@ class NativeBackdrop final : public views::Background {
   [[nodiscard]] KrColor pane_outline() const { return pane_outline_; }
   // The frame shows the platform's system backdrop instead of the theme.
   [[nodiscard]] bool transparent() const { return transparent_; }
+  [[nodiscard]] bool wants_native_material() const {
+    return wants_native_material_;
+  }
+  [[nodiscard]] bool native_material_active() const {
+    return native_material_active_;
+  }
+  [[nodiscard]] bool SetNativeMaterialActive(bool active);
   [[nodiscard]] KrColor base() const { return base_; }
   // The module's Agent panel, in BrowserView coordinates: this rounded area
   // stays transparent so the panel's backdrop behind the browser's content
@@ -67,6 +74,9 @@ class NativeBackdrop final : public views::Background {
   mutable gfx::Size cached_size_;
   mutable bool dirty_ = true;
   bool transparent_ = false;
+  bool wants_native_material_ = false;
+  bool native_material_active_ = false;
+  KrColor window_material_tint_ = 0;
   SkRRect hole_ = SkRRect::MakeEmpty();
 };
 

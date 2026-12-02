@@ -1,0 +1,112 @@
+Set Quick window frame geometry and route links after session restore
+
+Keep Quick window title and resize memory in the native frame. Defer external
+links on cold startup until the main window has finished synchronous restore.
+
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -3564,6 +3564,12 @@
+ 
+   ui::Accelerator accelerator =
+       ui::GetAcceleratorFromNativeWebKeyboardEvent(event);
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  if (krypton_ui_ && event.GetType() == blink::WebInputEvent::Type::kRawKeyDown &&
++      krypton_ui_->HandleQuickWindowPageKey(accelerator)) {
++    return content::KeyboardEventProcessingResult::HANDLED;
++  }
++#endif
+ 
+   // What we have to do here is as follows:
+   // - If the |browser_| is for an app, do nothing.
+@@ -4036,6 +4042,11 @@
+ }
+ 
+ std::u16string BrowserView::GetWindowTitle() const {
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  if (krypton_ui::IsQuickWindow(*browser_)) {
++    return krypton_ui::QuickWindowTitle(*browser_);
++  }
++#endif
+   std::u16string title =
+       WindowMetadataController::From(browser_.get())
+           ->GetWindowTitleForCurrentTab(true /* include_app_name */);
+@@ -4628,6 +4639,12 @@
+ 
+ void BrowserView::OnWindowEndUserBoundsChange() {
+   interactive_resize_in_progress_ = false;
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  if (krypton_ui::IsQuickWindow(*browser_)) {
++    krypton_ui::RememberQuickWindowSize(
++        *browser_, GetWidget()->GetWindowBoundsInScreen().size());
++  }
++#endif
+   TryNotifyWindowBoundsChanged(GetWidget()->GetWindowBoundsInScreen());
+ }
+ 
+@@ -5286,6 +5303,11 @@
+ }
+ 
+ gfx::Size BrowserView::GetMinimumSize() const {
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  if (krypton_ui::IsQuickWindow(*browser_)) {
++    return krypton_ui::QuickWindowMinimumSize(*browser_);
++  }
++#endif
+   auto* const layout = GetBrowserViewLayout();
+   return layout ? layout->GetMinimumSize(this) : gfx::Size();
+ }
+--- a/chrome/browser/ui/startup/startup_browser_creator_impl.cc
++++ b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
+@@ -591,22 +591,23 @@
+       behavior_options);
+ 
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
++  StartupTabs quick_links_after_restore;
+   if (!is_post_crash_launch &&
+       is_first_run_ != chrome::startup::IsFirstRun::kYes &&
+-      behavior != BrowserOpenBehavior::SYNCHRONOUS_RESTORE &&
+       !command_line_->HasSwitch(switches::kOpenInNewWindow) &&
+       !command_line_->HasSwitch(switches::kSameTab) &&
+       result.launch_result == LaunchResult::kWithGivenUrls &&
+       krypton_ui::OpensExternalLinksInQuickWindow(*profile_)) {
+-    const auto links =
++    auto links =
+         StartupTabProviderImpl().GetCommandLineTabs(*command_line_, cur_dir_,
+                                                     profile_);
+     if (!links.empty() && std::ranges::all_of(links, [](const StartupTab& tab) {
+           return tab.url.SchemeIsHTTPOrHTTPS() && !tab.is_untrusted_launch;
+         })) {
++      const bool restoring = behavior == BrowserOpenBehavior::SYNCHRONOUS_RESTORE;
+       bool opened_all = true;
+       for (const auto& link : links) {
+-        if (krypton_ui::OpenQuickWindow(*profile_, link.url)) {
++        if (restoring || krypton_ui::OpenQuickWindow(*profile_, link.url)) {
+           const auto match = std::ranges::find_if(tabs, [&](const auto& tab) {
+             return tab.type == StartupTab::Type::kNormal && tab.url == link.url;
+           });
+@@ -617,7 +618,9 @@
+           opened_all = false;
+         }
+       }
+-      if (opened_all) {
++      if (restoring) {
++        quick_links_after_restore = std::move(links);
++      } else if (opened_all) {
+         return;
+       }
+     }
+@@ -647,7 +650,13 @@
+ 
+   BrowserWindowInterface* browser = RestoreOrCreateBrowser(
+       tabs, behavior, restore_options, process_startup, is_post_crash_launch);
+-
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  for (const auto& link : quick_links_after_restore) {
++    if (!krypton_ui::OpenQuickWindow(*profile_, link.url) && browser) {
++      chrome::AddTabAt(browser, link.url, -1, /*foreground=*/true);
++    }
++  }
++#endif
+   tab_groups::MaybeShowSharedTabGroupVersionOutOfDateModal(browser);
+   tab_groups::MaybeShowSharedTabGroupVersionUpToDateToast(browser);
+ 

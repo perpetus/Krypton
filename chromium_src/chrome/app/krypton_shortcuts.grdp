@@ -21,4 +21,19 @@
   <message name="IDS_KRYPTON_SHORTCUT_QUICK_WINDOW" desc="Keyboard shortcut command to open a small browsing window.">
     Quick window
   </message>
+  <message name="IDS_KRYPTON_NEW_QUICK_WINDOW" desc="App menu command for opening the quick window.">
+    New quick window
+  </message>
+  <message name="IDS_KRYPTON_SHORTCUT_TOGGLE_TOP_BAR_PIN" desc="Keyboard shortcut label for pinning or unpinning the top bar in Frameless mode.">
+    Toggle top bar pin
+  </message>
+  <message name="IDS_KRYPTON_BACKGROUND_TAB_OPENED" desc="Confirmation after opening a background tab while the tab bar is hidden.">
+    Opened in background tab
+  </message>
+  <message name="IDS_KRYPTON_OPEN_LINK_IN_GLANCE" desc="Page context menu command that opens a link in Glance.">
+    Open link in Glance
+  </message>
+  <message name="IDS_KRYPTON_QUICK_DOWNLOAD_SOURCE" desc="Source of a completed download in a quick window.">
+    From <ph name="HOST">$1<ex>example.com</ex></ph>
+  </message>
 </grit-part>

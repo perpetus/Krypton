@@ -40,6 +40,7 @@ struct NativeCommand {
   int id;
   int label;
   ui::KeyboardCode key;
+  int modifiers = ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN;
 };
 
 constexpr NativeCommand kNativeCommands[] = {
@@ -50,7 +51,13 @@ constexpr NativeCommand kNativeCommands[] = {
     {kShortcutSleepTab, IDS_KRYPTON_SHORTCUT_SLEEP_TAB, ui::VKEY_UNKNOWN},
     {kShortcutNewNote, IDS_KRYPTON_SHORTCUT_NEW_NOTE, ui::VKEY_UNKNOWN},
     {kShortcutNewEasel, IDS_KRYPTON_SHORTCUT_NEW_EASEL, ui::VKEY_UNKNOWN},
-    {kShortcutQuickWindow, IDS_KRYPTON_SHORTCUT_QUICK_WINDOW, ui::VKEY_UNKNOWN},
+    {kShortcutQuickWindow, IDS_KRYPTON_SHORTCUT_QUICK_WINDOW, ui::VKEY_L,
+     ui::EF_ALT_DOWN},
+    {kShortcutCopyCleanLink, IDS_APP_MENU_COPY_LINK, ui::VKEY_C,
+     ui::EF_CONTROL_DOWN | ui::EF_SHIFT_DOWN},
+
+    {kShortcutToggleTopBarPin, IDS_KRYPTON_SHORTCUT_TOGGLE_TOP_BAR_PIN,
+     ui::VKEY_F8, ui::EF_CONTROL_DOWN | ui::EF_SHIFT_DOWN},
 };
 
 constexpr KrShortcutEditResult kAccepted{KR_SHORTCUT_EDIT_OK, 0};
@@ -96,12 +103,17 @@ Bindings BuildBindings(const std::vector<AcceleratorMapping> &mappings,
                               entry);
   }
   if (native) {
+    // A user override may free Ctrl+Shift+C without bringing back Inspect.
+    std::erase_if(bindings, [](const auto& item) {
+      return item.second.command_id == IDC_COPY_OR_INSPECT_SHORTCUT &&
+             item.first == ui::Accelerator(ui::VKEY_C, ui::EF_CONTROL_DOWN |
+                                                           ui::EF_SHIFT_DOWN);
+    });
     for (const auto &entry : kNativeCommands) {
       if (entry.key != ui::VKEY_UNKNOWN) {
-        constexpr int modifiers = ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN;
-        bindings.insert_or_assign(
-            ui::Accelerator(entry.key, modifiers),
-            AcceleratorMapping{entry.key, modifiers, entry.id, std::nullopt});
+        bindings.insert_or_assign(ui::Accelerator(entry.key, entry.modifiers),
+                                  AcceleratorMapping{entry.key, entry.modifiers,
+                                                     entry.id, std::nullopt});
       }
     }
   }
@@ -158,8 +170,9 @@ std::optional<ui::Accelerator> DecodeChord(KrShortcutChord chord) {
     return std::nullopt;
   }
   if (ctrl && !alt &&
-      (key == ui::VKEY_A || key == ui::VKEY_C || key == ui::VKEY_V ||
-       key == ui::VKEY_X || key == ui::VKEY_Y || key == ui::VKEY_Z)) {
+      (key == ui::VKEY_A || (key == ui::VKEY_C && !shift) ||
+       key == ui::VKEY_V || key == ui::VKEY_X || key == ui::VKEY_Y ||
+       key == ui::VKEY_Z)) {
     return std::nullopt;
   }
 

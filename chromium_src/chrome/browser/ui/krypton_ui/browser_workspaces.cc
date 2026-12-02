@@ -36,6 +36,7 @@
 #include "chrome/browser/ui/krypton_ui/native_extensions.h"
 #include "chrome/browser/ui/krypton_ui/native_menus.h"
 #include "chrome/browser/ui/krypton_ui/page_capture.h"
+#include "chrome/browser/ui/krypton_ui/quick_window.h"
 #include "chrome/browser/ui/krypton_ui/sidebar_menu_model.h"
 #include "chrome/browser/ui/krypton_ui/site_customization.h"
 #include "chrome/browser/ui/krypton_ui/site_data_menu_model.h"
@@ -186,6 +187,10 @@ void BrowserAdapter::PrepareWorkspaceCloseTarget(tabs::TabInterface& closing) {
   chrome::AddTabAt(&*browser_, GURL(), -1, /*foreground=*/false);
 }
 void BrowserAdapter::PublishWorkspaces() {
+  if (IsQuickWindow(*browser_)) {
+    PublishQuickWindowInfo();
+    return;
+  }
   const auto* api = session_.api();
   if (!api) {
     return;
@@ -207,6 +212,7 @@ void BrowserAdapter::PublishWorkspaces() {
   }
   api->set_spaces(api->self, spaces.data(), spaces.size(), sizeof(KrSpace),
                   active_space_);
+  RefreshQuickWindowsForProfile();
 }
 void BrowserAdapter::AssignWorkspace(tabs::TabInterface& tab, KrSpaceId space) {
   // A Space mapped to another profile never receives this browser's tabs.
@@ -391,6 +397,9 @@ void BrowserAdapter::OnEssentialsChanged() {
           (!multi_page_ || !multi_page_->Describe(Identity(*tab))) &&
           tab->GetContents()->GetVisibleURL() == url) {
         AssignEssential(*tab, entry.id);
+        if (!entry.custom_title.empty()) {
+          SetCustomTitleForTab(tab->GetContents(), entry.custom_title);
+        }
         PublishTab(*tab);
         adopted = true;
         break;
@@ -405,6 +414,13 @@ void BrowserAdapter::OnEssentialsChanged() {
     params.disposition = WindowOpenDisposition::kNewBackgroundTab;
     params.user_gesture = false;
     Navigate(&params);
+    if (auto* contents = params.navigated_or_inserted_contents.get();
+        contents && !entry.custom_title.empty()) {
+      SetCustomTitleForTab(contents, entry.custom_title);
+      if (auto* tab = tabs::TabInterface::MaybeGetFromContents(contents)) {
+        PublishTab(*tab);
+      }
+    }
   }
   // Apply the shared catalog order without selecting a tab or changing focus.
   // Chromium retains its pinned-tab boundaries and all ordinary-tab ordering.
@@ -619,6 +635,10 @@ std::unique_ptr<ui::MenuModel> BrowserAdapter::CreateContextMenu(
     uint64_t zone) {
   if (!target || target->GetBrowserWindowInterface() != &*browser_) {
     return nullptr;
+  }
+  if (kind == KR_MENU_QUICK_WINDOW_SPACES ||
+      kind == KR_MENU_QUICK_WINDOW_PROFILES) {
+    return CreateQuickWindowMenu(kind, *target);
   }
   auto tab = target->GetWeakPtr();
   auto owner = weak_factory_.GetWeakPtr();

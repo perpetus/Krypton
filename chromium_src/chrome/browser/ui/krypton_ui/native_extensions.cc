@@ -366,30 +366,39 @@ std::unique_ptr<ui::MenuModel> NativeExtensions::CreateMenu(KrActionId key,
   root->app = std::make_unique<AppMenuModel>(
       AcceleratorProviderForBrowser(&*browser_), &*browser_);
   root->app->Init();
+  if (panel) {
+    constexpr int store_command = IDC_EXTENSIONS_SUBMENU_VISIT_CHROME_WEB_STORE;
+    ui::MenuModel* source = root->app.get();
+    size_t row = 0;
+    const bool has_store_item = ui::MenuModel::GetModelAndIndexForCommandId(
+        store_command, &source, &row);
+    // The app menu can use a different extension entry depending on its
+    // configuration. The site's grid still offers the same store command.
+    if (has_store_item ? source->IsVisibleAt(row)
+                       : root->app->IsCommandIdEnabled(store_command)) {
+      root->AddItem(store_command, u"Add extensions");
+    }
+    return root;
+  }
   ui::MenuModel* parent = root->app.get();
   size_t index = 0;
   if (ui::MenuModel::GetModelAndIndexForCommandId(IDC_EXTENSIONS_SUBMENU,
                                                   &parent, &index) &&
       parent->IsVisibleAt(index) && parent->IsEnabledAt(index)) {
     if (auto* child = parent->GetSubmenuModelAt(index)) {
-      if (panel) {
-        root->AddSubMenu(SiteDataMenuModel::kManageExtensions,
-                         parent->GetLabelAt(index), child);
-      } else {
-        if (root->GetItemCount()) {
-          root->AddSeparator(ui::NORMAL_SEPARATOR);
-        }
-        for (const auto& [id, label] :
-             {std::pair{IDC_EXTENSIONS_SUBMENU_VISIT_CHROME_WEB_STORE,
-                        u"Add extensions"},
-              std::pair{IDC_EXTENSIONS_SUBMENU_MANAGE_EXTENSIONS,
-                        u"Manage extensions"}}) {
-          ui::MenuModel* source = child;
-          size_t row = 0;
-          if (ui::MenuModel::GetModelAndIndexForCommandId(id, &source, &row) &&
-              source->IsVisibleAt(row)) {
-            root->AddItem(id, label);
-          }
+      if (root->GetItemCount()) {
+        root->AddSeparator(ui::NORMAL_SEPARATOR);
+      }
+      for (const auto& [id, label] :
+           {std::pair{IDC_EXTENSIONS_SUBMENU_VISIT_CHROME_WEB_STORE,
+                      u"Add extensions"},
+            std::pair{IDC_EXTENSIONS_SUBMENU_MANAGE_EXTENSIONS,
+                      u"Manage extensions"}}) {
+        ui::MenuModel* source = child;
+        size_t row = 0;
+        if (ui::MenuModel::GetModelAndIndexForCommandId(id, &source, &row) &&
+            source->IsVisibleAt(row)) {
+          root->AddItem(id, label);
         }
       }
     }

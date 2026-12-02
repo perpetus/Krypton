@@ -134,9 +134,13 @@ class MultiPageController {
                                bool control,
                                bool alt,
                                bool shift);
+  uint64_t GlancePromptGeneration() const;
+  void AnswerGlancePrompt(uint64_t generation, bool keep);
+  void ClearGlancePrompt();
   [[nodiscard]] content::WebContents* OpenGlance(
       NavigateParams& params,
-      base::OnceCallback<void(content::NavigationHandle&)> callback = {});
+      base::OnceCallback<void(content::NavigationHandle&)> callback = {},
+      bool automatic = false);
   void RestoreGroups();
   void ScheduleRestore();
   [[nodiscard]] bool MoveGroup(KrTabId tab, KrSpaceId space);
@@ -165,6 +169,7 @@ class MultiPageController {
     std::unique_ptr<NavigateParams> params;
     base::OnceCallback<void(content::NavigationHandle&)> callback;
     base::OnceClosure action;
+    bool automatic = false;
   };
   [[nodiscard]] Group* GroupFor(KrTabId tab);
   [[nodiscard]] KrResult CreateGroup(std::span<const KrTabId> tabs,
@@ -226,6 +231,7 @@ class MultiPageController {
   std::array<gfx::Rect, 5> surface_bounds_{};
   std::array<KrPaneBounds, 4> pane_bounds_{};
   std::array<KrDividerBounds, 3> divider_bounds_{};
+  bool opening_automatic_ = false;
   KrGlanceState glance_{.struct_size = sizeof(KrGlanceState)};
   KrMultiPageMetrics metrics_{.struct_size = sizeof(KrMultiPageMetrics)};
   std::optional<Group> visible_;

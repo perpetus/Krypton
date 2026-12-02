@@ -15,6 +15,8 @@ constexpr uint32_t kCollapsedSidebar =
     KR_LAYOUT_TOOLBAR_COLLAPSED | KR_LAYOUT_SIDEBAR_ICON_ONLY;
 constexpr uint32_t kHideTargets =
     KR_LAYOUT_COMPACT_HIDE_SIDEBAR | KR_LAYOUT_COMPACT_HIDE_TOOLBAR;
+constexpr uint32_t kFramelessFlags =
+    KR_LAYOUT_COMPACT_MODE | KR_LAYOUT_FRAMELESS_MODE;
 
 // The menu rows follow the preview's layout menus and KryptonUI's appearance
 // settings, so either one leaves the flags in the same state.
@@ -96,7 +98,8 @@ bool IsLayoutCommandEnabled(uint32_t flags, int command) {
       return !(flags & KR_LAYOUT_TABS_COMPACT) &&
              !(layout.vertical && layout.single);
     case kPinTop:
-      return !(layout.vertical && layout.single);
+      return (flags & KR_LAYOUT_FRAMELESS_MODE) ||
+             !(layout.vertical && layout.single);
     default:
       return IsLayoutCommand(command);
   }
@@ -137,13 +140,20 @@ uint32_t ApplyLayoutCommand(uint32_t flags, int command) {
       flags ^= KR_LAYOUT_SQUARE_FRAME;
       break;
     case kCompactMode:
-      flags ^= KR_LAYOUT_COMPACT_MODE;
+      if (flags & KR_LAYOUT_COMPACT_MODE) {
+        flags &= ~kFramelessFlags;
+      } else {
+        if (!(flags & KR_LAYOUT_COMPACT_TARGETS_EXPLICIT)) {
+          flags |= kHideTargets | KR_LAYOUT_COMPACT_TARGETS_EXPLICIT;
+        }
+        flags |= kFramelessFlags;
+      }
       break;
     case kCompactHideSidebar:
     case kCompactHideToolbar:
     case kCompactHideBoth:
       flags &= ~kHideTargets;
-      flags |= KR_LAYOUT_COMPACT_MODE | KR_LAYOUT_COMPACT_TARGETS_EXPLICIT;
+      flags |= kFramelessFlags | KR_LAYOUT_COMPACT_TARGETS_EXPLICIT;
       if (command != kCompactHideToolbar) {
         flags |= KR_LAYOUT_COMPACT_HIDE_SIDEBAR;
       }

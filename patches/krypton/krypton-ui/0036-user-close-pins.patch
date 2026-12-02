@@ -13,7 +13,7 @@
  
  #include <algorithm>
  #include <optional>
-@@ -345,7 +347,9 @@
+@@ -345,9 +347,11 @@
      }
  
      closing.insert(tab);
@@ -23,6 +23,8 @@
      }
 +#endif
    }
+ 
+   closing.insert(pins.begin(), pins.end());
 --- a/chrome/browser/ui/tabs/helium_pins_service.h
 +++ b/chrome/browser/ui/tabs/helium_pins_service.h
 @@ -9,6 +9,7 @@

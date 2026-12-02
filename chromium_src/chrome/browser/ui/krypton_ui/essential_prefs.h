@@ -18,6 +18,7 @@ inline constexpr char kEssentialsPref[] = "krypton_ui.essentials";
 struct Essential {
   uint64_t id = 0;
   std::string url;
+  std::string custom_title;
 };
 struct EssentialCatalog {
   uint64_t next_id = 1;
@@ -25,9 +26,11 @@ struct EssentialCatalog {
 };
 void RegisterEssentialPrefs(user_prefs::PrefRegistrySyncable* registry);
 EssentialCatalog ReadEssentials(const PrefService& prefs);
-std::optional<uint64_t> SaveEssential(PrefService& prefs,
-                                      uint64_t id,
-                                      std::string url);
+std::optional<uint64_t> SaveEssential(
+    PrefService& prefs,
+    uint64_t id,
+    std::string url,
+    std::optional<std::string> custom_title = std::nullopt);
 bool RemoveEssential(PrefService& prefs, uint64_t id);
 bool ReorderEssentials(PrefService& prefs, std::span<const uint64_t> order);
 }  // namespace krypton_ui

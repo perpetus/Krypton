@@ -116,3 +116,16 @@ krypton/krypton-ui/0036-user-close-pins.patch
 krypton/privacy-features/0006-automatic-picture-in-picture.patch
 krypton/krypton-ui/0037-pinned-tab-startup-metadata.patch
 krypton/krypton-ui/0038-external-links-quick-window.patch
+krypton/krypton-ui/0039-quick-window-placement.patch
+krypton/krypton-ui/0040-arc-sidebar-import.patch
+krypton/krypton-ui/0041-quick-window-frame-and-restore.patch
+krypton/krypton-ui/0042-trusted-link-actions.patch
+krypton/krypton-ui/0043-automatic-glance-auxiliary-links.patch
+krypton/krypton-ui/0044-automatic-glance-pin-navigation.patch
+krypton/krypton-ui/0045-frameless-background-tab-feedback.patch
+krypton/krypton-ui/0046-glance-navigation-diagnostics.patch
+krypton/krypton-ui/0047-download-drag-result.patch
+krypton/krypton-ui/0048-native-window-material.patch
+krypton/krypton-ui/0049-selectable-browser-icons.patch
+krypton/krypton-ui/0050-refresh-browser-window-icons-on-selection.patch
+krypton/krypton-ui/0051-use-live-window-icons-for-taskbar.patch

@@ -22,6 +22,8 @@ enum ShortcutCommand {
   kShortcutNewNote = 0x4b520006,
   kShortcutNewEasel = 0x4b520007,
   kShortcutQuickWindow = 0x4b520008,
+  kShortcutCopyCleanLink = 0x4b520009,
+  kShortcutToggleTopBarPin = 0x4b52000a,
 };
 
 void ApplyShortcutOverrides(std::vector<AcceleratorMapping>& mappings,

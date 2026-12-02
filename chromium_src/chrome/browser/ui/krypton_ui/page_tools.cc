@@ -1,7 +1,5 @@
 // Copyright 2026 The Krypton Authors
 // Use of this source code is governed by the GPL-3.0 license in LICENSE.
-#include "chrome/browser/ui/krypton_ui/browser_adapter.h"
-
 #include <optional>
 #include <string>
 #include <utility>
@@ -21,9 +19,11 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/krypton_ui/browser_adapter.h"
 #include "chrome/browser/ui/krypton_ui/document_store.h"
 #include "chrome/browser/ui/krypton_ui/document_webui.h"
 #include "chrome/browser/ui/krypton_ui/page_capture.h"
+#include "chrome/browser/ui/krypton_ui/url_cleaning.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/sharing_hub/sharing_hub_window_controller.h"
@@ -34,9 +34,12 @@
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/download_manager.h"
 #include "content/public/browser/download_request_utils.h"
+#include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/weak_document_ptr.h"
 #include "content/public/browser/web_contents.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
 #include "third_party/skia/include/core/SkBitmap.h"
+#include "ui/base/clipboard/clipboard.h"
 #include "ui/base/clipboard/scoped_clipboard_writer.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/gfx/codec/png_codec.h"
@@ -190,12 +193,51 @@ bool BrowserAdapter::OpenCommandLauncher() {
   return true;
 }
 
-void BrowserAdapter::CopyCurrentLink() {
+void BrowserAdapter::CopyCurrentLink(bool strip_tracking) {
   auto* contents = browser_->GetTabStripModel()->GetActiveWebContents();
-  if (!contents || !chrome::CanCopyUrl(&*browser_))
+  if (!contents || !chrome::CanCopyUrl(&*browser_)) {
     return;
-  chrome::CopyURLs({contents});
-  Notify(l10n_util::GetStringUTF8(IDS_LINK_COPIED_TOAST_BODY));
+  }
+  const auto& url = contents->GetVisibleURL();
+  if (!strip_tracking || !url.SchemeIsHTTPOrHTTPS()) {
+    chrome::CopyURLs({contents});
+    Notify(l10n_util::GetStringUTF8(IDS_LINK_COPIED_TOAST_BODY));
+    return;
+  }
+  const auto document = contents->GetPrimaryMainFrame()->GetWeakDocumentPtr();
+  const auto clipboard_sequence =
+      ui::Clipboard::GetForCurrentThread()->GetSequenceNumber(
+          ui::ClipboardBuffer::kCopyPaste);
+  base::ThreadPool::PostTaskAndReplyWithResult(
+      FROM_HERE, {base::TaskPriority::USER_VISIBLE},
+      base::BindOnce(&CleanPageLink, url),
+      base::BindOnce(
+          [](base::WeakPtr<BrowserAdapter> owner,
+             content::WeakDocumentPtr document,
+             ui::ClipboardSequenceNumberToken clipboard_sequence,
+             GURL requested, const GURL& cleaned) {
+            if (!owner) {
+              return;
+            }
+            auto* active =
+                owner->browser_->GetTabStripModel()->GetActiveWebContents();
+            if (!active ||
+                active->GetPrimaryMainFrame() !=
+                    document.AsRenderFrameHostIfValid() ||
+                active->GetVisibleURL() != requested ||
+                !chrome::CanCopyUrl(&*owner->browser_) ||
+                ui::Clipboard::GetForCurrentThread()->GetSequenceNumber(
+                    ui::ClipboardBuffer::kCopyPaste) != clipboard_sequence) {
+              return;
+            }
+            {
+              ui::ScopedClipboardWriter clipboard(
+                  ui::ClipboardBuffer::kCopyPaste);
+              clipboard.WriteText(base::UTF8ToUTF16(cleaned.spec()));
+            }
+            owner->Notify(l10n_util::GetStringUTF8(IDS_LINK_COPIED_TOAST_BODY));
+          },
+          weak_factory_.GetWeakPtr(), document, clipboard_sequence, url));
 }
 
 bool BrowserAdapter::CanTakeScreenshot() const {

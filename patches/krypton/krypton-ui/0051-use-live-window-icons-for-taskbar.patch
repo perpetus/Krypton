@@ -1,0 +1,57 @@
+Krypton: Use live window icons for the taskbar
+
+diff --git a/chrome/browser/ui/views/frame/browser_window_property_manager_win.cc b/chrome/browser/ui/views/frame/browser_window_property_manager_win.cc
+--- a/chrome/browser/ui/views/frame/browser_window_property_manager_win.cc
++++ b/chrome/browser/ui/views/frame/browser_window_property_manager_win.cc
+@@ -6,7 +6,6 @@
+ 
+ #include "base/command_line.h"
+ #include "base/functional/bind.h"
+-#include "base/path_service.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/win/windows_version.h"
+ #include "chrome/browser/browser_process.h"
+@@ -19,7 +18,6 @@
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/web_applications/extensions/web_app_extension_shortcut.h"
+ #include "chrome/browser/web_applications/web_app_helpers.h"
+-#include "chrome/browser/win/app_icon.h"
+ #include "chrome/common/pref_names.h"
+ #include "components/prefs/pref_service.h"
+ #include "extensions/browser/extension_registry.h"
+@@ -106,15 +104,16 @@
+                                             &pinned_name, &icon_path);
+     command_line_string = command_line.GetCommandLineString();
+   }
+-  int icon_index = 0;
+-  if (icon_path.empty() && profile->IsRegularProfile() &&
++  // The running browser supplies its icon through WM_SETICON. A relaunch
++  // icon resource can take precedence over it for the taskbar group. Owned
++  // shortcuts carry their own icons for pinned groups.
++  if (profile->IsRegularProfile() &&
+       (browser->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL ||
+        browser->GetType() == BrowserWindowInterface::Type::TYPE_POPUP)) {
+-    base::PathService::Get(base::FILE_EXE, &icon_path);
+-    icon_index = GetKryptonAppIconIndex();
++    icon_path.clear();
+   }
+-  ui::win::SetAppDetailsForWindow(app_id, icon_path, icon_index,
+-                                  command_line_string, pinned_name, hwnd_);
++  ui::win::SetAppDetailsForWindow(app_id, icon_path, 0, command_line_string,
++                                  pinned_name, hwnd_);
+ }
+ 
+ // static
+diff --git a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc b/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
+--- a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
++++ b/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
+@@ -701,9 +701,6 @@
+   if (SetWindowIcon(HasProfileBadge())) {
+     ++update.icon_pairs_loaded;
+   }
+-  if (browser_window_property_manager_) {
+-    browser_window_property_manager_->UpdateWindowProperties();
+-  }
+ }
+ 
+ bool BrowserDesktopWindowTreeHostWin::SetWindowIcon(bool badged) {

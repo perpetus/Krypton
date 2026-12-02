@@ -64,6 +64,7 @@ class NativeLocationBar final : public LocationBar {
   void CancelQuery(uint32_t request);
   void SelectSuggestion(uint32_t request, uint64_t generation, size_t index);
   bool HandleKey(uint32_t key, uint32_t modifiers);
+  bool composing() const;
   // Capture before native dismissal cancels the query. Closures own Chromium's
   // input/result snapshot and revalidate the original tab before navigating.
   [[nodiscard]] base::OnceClosure CaptureSuggestion(

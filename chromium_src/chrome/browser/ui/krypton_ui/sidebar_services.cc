@@ -12,8 +12,9 @@ class SidebarServices::Impl {
  public:
   Impl(BrowserWindowInterface& browser,
        WindowSession& session,
+       NativeImages& images,
        TabIdentity identity)
-      : downloads(browser, session),
+      : downloads(browser, session, images),
         media(browser, session, std::move(identity)),
         library(browser, session, downloads) {}
   SidebarDownloads downloads;
@@ -23,8 +24,12 @@ class SidebarServices::Impl {
 };
 SidebarServices::SidebarServices(BrowserWindowInterface& browser,
                                  WindowSession& session,
+                                 NativeImages& images,
                                  TabIdentity identity)
-    : impl_(std::make_unique<Impl>(browser, session, std::move(identity))) {}
+    : impl_(std::make_unique<Impl>(browser,
+                                   session,
+                                   images,
+                                   std::move(identity))) {}
 SidebarServices::~SidebarServices() = default;
 void SidebarServices::Initialize() {
   if (impl_->initialized)
@@ -36,6 +41,12 @@ void SidebarServices::Initialize() {
 }
 void SidebarServices::DownloadCommand(KrDownloadId id, uint32_t command) {
   impl_->downloads.Command(id, command);
+}
+void SidebarServices::DismissQuickWindowDownload(KrDownloadId id) {
+  impl_->downloads.Dismiss(id);
+}
+void SidebarServices::UpdateDownloadImageScale(float scale) {
+  impl_->downloads.UpdateImageScale(scale);
 }
 void SidebarServices::MediaCommand(KrMediaId id, uint32_t command) {
   impl_->media.Command(id, command);

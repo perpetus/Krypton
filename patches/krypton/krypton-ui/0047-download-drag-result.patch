@@ -1,0 +1,41 @@
+diff --git a/chrome/browser/download/drag_download_item_aura.cc b/chrome/browser/download/drag_download_item_aura.cc
+--- a/chrome/browser/download/drag_download_item_aura.cc
++++ b/chrome/browser/download/drag_download_item_aura.cc
+@@ -5,6 +5,7 @@
+ #include <string>
+ 
+ #include "base/files/file_path.h"
++#include "base/logging.h"
+ #include "base/task/current_thread.h"
+ #include "build/build_config.h"
+ #include "chrome/browser/download/drag_download_item.h"
+@@ -32,8 +33,13 @@
+            base::NotFatalUntil::M161);
+ 
+   aura::Window* root_window = view->GetRootWindow();
+-  if (!root_window || !aura::client::GetDragDropClient(root_window))
++  auto* client = root_window ? aura::client::GetDragDropClient(root_window)
++                             : nullptr;
++  if (!client) {
++    VLOG(1) << "Download drag rejected: root=" << !!root_window
++            << " client=false";
+     return;
++  }
+ 
+   // Set up our OLE machinery.
+   auto data = std::make_unique<ui::OSExchangeData>();
+@@ -54,9 +60,9 @@
+   // WebContents).
+   base::CurrentThread::ScopedAllowApplicationTasksInNativeNestedLoop allow;
+   // TODO(varunjain): Properly determine and send DragEventSource below.
+-  aura::client::GetDragDropClient(root_window)
+-      ->StartDragAndDrop(
+-          std::move(data), root_window, view, location,
+-          ui::DragDropTypes::DRAG_COPY | ui::DragDropTypes::DRAG_LINK,
+-          ui::mojom::DragEventSource::kMouse);
++  const auto operation = client->StartDragAndDrop(
++      std::move(data), root_window, view, location,
++      ui::DragDropTypes::DRAG_COPY | ui::DragDropTypes::DRAG_LINK,
++      ui::mojom::DragEventSource::kMouse);
++  VLOG(1) << "Download drag operation: " << static_cast<int>(operation);
+ }

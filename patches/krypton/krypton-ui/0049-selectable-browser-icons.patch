@@ -1,0 +1,648 @@
+# Embed the permanent browser icon resource IDs after existing icons and apply the
+# Local State selection before windows are created. Keep Windows relaunch details,
+# profile-badged window icons and taskbar download progress in sync.
+
+diff --git a/chrome/app/chrome_exe.rc b/chrome/app/chrome_exe.rc
+--- a/chrome/app/chrome_exe.rc
++++ b/chrome/app/chrome_exe.rc
+@@ -2,6 +2,7 @@
+ //
+ #include "build/branding_buildflags.h"
+ #include "chrome_exe_resource.h"
++#include "krypton_icons/resource_ids.h"
+ 
+ #define APSTUDIO_READONLY_SYMBOLS
+ /////////////////////////////////////////////////////////////////////////////
+@@ -83,6 +84,17 @@
+ IDR_X009_OMNIBOX_EVERYWHERE ICON   "theme\\chromium\\win\\omnibox_everywhere.ico"
+ #endif
+ 
++// Append numeric groups after all existing named groups. Shortcuts use negative IDs.
++IDR_KRYPTON_ICON_CLASSIC_BLUE ICON "krypton_icons\\browser_icon_classic_blue.ico"
++IDR_KRYPTON_ICON_BLACK_GOLD ICON "krypton_icons\\browser_icon_black_gold.ico"
++IDR_KRYPTON_ICON_IRIDESCENT_PEARL ICON "krypton_icons\\browser_icon_iridescent_pearl.ico"
++IDR_KRYPTON_ICON_NEON_PURPLE ICON "krypton_icons\\browser_icon_neon_purple.ico"
++IDR_KRYPTON_ICON_EMERALD_TEAL ICON "krypton_icons\\browser_icon_emerald_teal.ico"
++IDR_KRYPTON_ICON_RUBY_RED ICON "krypton_icons\\browser_icon_ruby_red.ico"
++IDR_KRYPTON_ICON_SUNSET_ORANGE ICON "krypton_icons\\browser_icon_sunset_orange.ico"
++IDR_KRYPTON_ICON_ROSE_PINK ICON "krypton_icons\\browser_icon_rose_pink.ico"
++IDR_KRYPTON_ICON_ICY_CHROME ICON "krypton_icons\\browser_icon_icy_chrome.ico"
++IDR_KRYPTON_ICON_COSMIC_GALAXY ICON "krypton_icons\\browser_icon_cosmic_galaxy.ico"
+ 
+ /////////////////////////////////////////////////////////////////////////////
+ //
+diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
+--- a/chrome/BUILD.gn
++++ b/chrome/BUILD.gn
+@@ -159,6 +159,20 @@
+         "app/llvm_profile_util.h",
+         "app/main_dll_loader_win.cc",
+         "app/main_dll_loader_win.h",
++      ]
++
++      inputs = [
++        "app/krypton_icons/browser_icon_black_gold.ico",
++        "app/krypton_icons/browser_icon_classic_blue.ico",
++        "app/krypton_icons/browser_icon_cosmic_galaxy.ico",
++        "app/krypton_icons/browser_icon_emerald_teal.ico",
++        "app/krypton_icons/browser_icon_icy_chrome.ico",
++        "app/krypton_icons/browser_icon_iridescent_pearl.ico",
++        "app/krypton_icons/browser_icon_neon_purple.ico",
++        "app/krypton_icons/browser_icon_rose_pink.ico",
++        "app/krypton_icons/browser_icon_ruby_red.ico",
++        "app/krypton_icons/browser_icon_sunset_orange.ico",
++        "app/krypton_icons/resource_ids.h",
+       ]
+ 
+       deps += [
+diff --git a/chrome/browser/win/app_icon.h b/chrome/browser/win/app_icon.h
+--- a/chrome/browser/win/app_icon.h
++++ b/chrome/browser/win/app_icon.h
+@@ -7,13 +7,35 @@
+ 
+ #include "base/win/windows_types.h"
+ 
++#include <stdint.h>
++
+ #include <memory>
++
++#include "base/callback_list.h"
++#include "base/win/scoped_gdi_object.h"
+ 
+ namespace gfx {
+ class ImageFamily;
+ class Size;
+ }
+ 
++class PrefRegistrySimple;
++
++inline constexpr char kKryptonBrowserIconPref[] =
++    "krypton_ui.appearance.browser_icon";
++inline constexpr char kKryptonBrowserIconUserLinkPref[] =
++    "krypton_ui.appearance.browser_icon_user_link_created";
++
++void RegisterKryptonAppIconPrefs(PrefRegistrySimple* registry);
++bool CanCustomizeKryptonShortcuts();
++uint32_t GetKryptonAppIconSelection();
++void SetKryptonAppIcon(uint32_t selection);
++int GetKryptonAppIconIndex();
++base::CallbackListSubscription ObserveKryptonAppIcon(
++    base::RepeatingClosure on_change);
++
++base::win::ScopedGDIObject<HICON> LoadKryptonWindowIcon(bool incognito,
++                                                        const gfx::Size& size);
+ HICON GetAppIcon();
+ HICON GetSmallAppIcon();
+ 
+
+diff --git a/chrome/browser/win/app_icon.cc b/chrome/browser/win/app_icon.cc
+--- a/chrome/browser/win/app_icon.cc
++++ b/chrome/browser/win/app_icon.cc
+@@ -4,7 +4,18 @@
+ 
+ #include "chrome/browser/win/app_icon.h"
+ 
++#include <windows.h>
++
++#include <appmodel.h>
++
++#include <array>
++#include <atomic>
++#include <utility>
++
++#include "base/no_destructor.h"
++#include "chrome/app/krypton_icons/resource_ids.h"
+ #include "chrome/common/chrome_constants.h"
++#include "components/prefs/pref_registry_simple.h"
+ #include "chrome/install_static/install_details.h"
+ #include "third_party/skia/include/core/SkBitmap.h"
+ #include "ui/gfx/geometry/size.h"
+@@ -13,20 +24,94 @@
+ 
+ namespace {
+ 
++constexpr auto kIconResourceIds = std::to_array<int>({
++    0,
++    IDR_KRYPTON_ICON_CLASSIC_BLUE,
++    IDR_KRYPTON_ICON_BLACK_GOLD,
++    IDR_KRYPTON_ICON_IRIDESCENT_PEARL,
++    IDR_KRYPTON_ICON_NEON_PURPLE,
++    IDR_KRYPTON_ICON_EMERALD_TEAL,
++    IDR_KRYPTON_ICON_RUBY_RED,
++    IDR_KRYPTON_ICON_SUNSET_ORANGE,
++    IDR_KRYPTON_ICON_ROSE_PINK,
++    IDR_KRYPTON_ICON_ICY_CHROME,
++    IDR_KRYPTON_ICON_COSMIC_GALAXY,
++});
++std::atomic<uint32_t> selected_icon{0};
++
++base::RepeatingClosureList& IconChanges() {
++  static base::NoDestructor<base::RepeatingClosureList> changes;
++  return *changes;
++}
++
++HMODULE GetIconModule(int resource_id) {
++  if (resource_id >= IDR_KRYPTON_ICON_CLASSIC_BLUE) {
++    return GetModuleHandle(nullptr);
++  }
++  return GetModuleHandle(chrome::kBrowserResourcesDll);
++}
++
+ // Returns the resource id of the application icon.
+ int GetAppIconResourceId() {
+-  return install_static::InstallDetails::Get().app_icon_resource_id();
++  const int selected_resource = kIconResourceIds[GetKryptonAppIconSelection()];
++  return selected_resource
++             ? selected_resource
++             : install_static::InstallDetails::Get().app_icon_resource_id();
+ }
+ 
+ }  // namespace
++
++void RegisterKryptonAppIconPrefs(PrefRegistrySimple* registry) {
++  registry->RegisterIntegerPref(kKryptonBrowserIconPref, 0);
++  registry->RegisterBooleanPref(kKryptonBrowserIconUserLinkPref, false);
++}
++
++bool CanCustomizeKryptonShortcuts() {
++  UINT32 length = 0;
++  return GetCurrentPackageFullName(&length, nullptr) ==
++         APPMODEL_ERROR_NO_PACKAGE;
++}
++
++uint32_t GetKryptonAppIconSelection() {
++  return selected_icon.load(std::memory_order_relaxed);
++}
++
++void SetKryptonAppIcon(uint32_t selection) {
++  if (selection >= kIconResourceIds.size()) {
++    selection = 0;
++  }
++  if (selected_icon.exchange(selection, std::memory_order_relaxed) !=
++      selection) {
++    IconChanges().Notify();
++  }
++}
++
++int GetKryptonAppIconIndex() {
++  return -kIconResourceIds[GetKryptonAppIconSelection()];
++}
++
++base::CallbackListSubscription ObserveKryptonAppIcon(
++    base::RepeatingClosure on_change) {
++  return IconChanges().Add(std::move(on_change));
++}
++
++base::win::ScopedGDIObject<HICON> LoadKryptonWindowIcon(bool incognito,
++                                                        const gfx::Size& size) {
++  const int icon_id = GetAppIconResourceId();
++  const auto module =
++      incognito ? GetModuleHandle(nullptr) : GetIconModule(icon_id);
++  const auto name =
++      incognito ? L"IDR_X003_INCOGNITO" : MAKEINTRESOURCE(icon_id);
++  return base::win::ScopedGDIObject<HICON>(static_cast<HICON>(LoadImage(
++      module, name, IMAGE_ICON, size.width(), size.height(), LR_DEFAULTCOLOR)));
++}
+ 
+ HICON GetAppIcon() {
+   // TODO(mgiuca): Use GetAppIconImageFamily/CreateExact instead of LoadIcon, to
+   // get correct scaling. (See http://crbug.com/40443246)
+   const int icon_id = GetAppIconResourceId();
+   // HICON returned from LoadIcon do not leak and do not have to be destroyed.
+-  return LoadIcon(GetModuleHandle(chrome::kBrowserResourcesDll),
+-                  MAKEINTRESOURCE(icon_id));
++  return LoadIcon(GetIconModule(icon_id), MAKEINTRESOURCE(icon_id));
+ }
+ 
+ HICON GetSmallAppIcon() {
+@@ -35,9 +120,9 @@
+   const int icon_id = GetAppIconResourceId();
+   gfx::Size size = GetSmallAppIconSize();
+   // HICON returned from LoadImage must be released using DestroyIcon.
+-  return static_cast<HICON>(LoadImage(
+-      GetModuleHandle(chrome::kBrowserResourcesDll), MAKEINTRESOURCE(icon_id),
+-      IMAGE_ICON, size.width(), size.height(), LR_DEFAULTCOLOR | LR_SHARED));
++  return static_cast<HICON>(
++      LoadImage(GetIconModule(icon_id), MAKEINTRESOURCE(icon_id), IMAGE_ICON,
++                size.width(), size.height(), LR_DEFAULTCOLOR | LR_SHARED));
+ }
+ 
+ gfx::Size GetAppIconSize() {
+@@ -51,11 +136,9 @@
+ 
+ std::unique_ptr<gfx::ImageFamily> GetAppIconImageFamily() {
+   const int icon_id = GetAppIconResourceId();
+-  // Get the icon from chrome.dll (not chrome.exe, which has different resource
+-  // IDs). If chrome.dll is not loaded, we are probably in a unit test, so fall
+-  // back to getting the icon from the current module (assuming it is
+-  // unit_tests.exe, that has the same resource IDs as chrome.dll).
+-  HMODULE module = GetModuleHandle(chrome::kBrowserResourcesDll);
++  // The selected icon lives in the executable. The default uses the existing
++  // DLL resource, with the current-module fallback for alternate hosts.
++  HMODULE module = GetIconModule(icon_id);
+   if (!module)
+     module = GetModuleHandle(nullptr);
+   DCHECK(module);
+
+diff --git a/chrome/browser/win/BUILD.gn b/chrome/browser/win/BUILD.gn
+--- a/chrome/browser/win/BUILD.gn
++++ b/chrome/browser/win/BUILD.gn
+@@ -66,6 +66,7 @@
+ 
+ source_set("impl") {
+   sources = [
++    "//chrome/app/krypton_icons/resource_ids.h",
+     "app_icon.cc",
+     "browser_util.cc",
+     "chrome_elf_init.cc",
+diff --git a/chrome/browser/prefs/browser_prefs.cc b/chrome/browser/prefs/browser_prefs.cc
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -24,6 +24,9 @@
+ #include "build/android_buildflags.h"
+ #include "build/branding_buildflags.h"
+ #include "build/build_config.h"
++#if BUILDFLAG(IS_WIN)
++#include "chrome/browser/win/app_icon.h"
++#endif
+ #if BUILDFLAG(IS_WIN)
+ #include "chrome/browser/krypton_agent/history_prefs.h"
+ #endif
+@@ -1726,6 +1729,9 @@
+ }
+ 
+ void RegisterLocalState(PrefRegistrySimple* registry) {
++#if BUILDFLAG(IS_WIN)
++  RegisterKryptonAppIconPrefs(registry);
++#endif
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
+   krypton_ui::RegisterShortcutLocalState(registry);
+ #endif
+diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
+--- a/chrome/browser/chrome_browser_main.cc
++++ b/chrome/browser/chrome_browser_main.cc
+@@ -39,6 +39,9 @@
+ #include "base/values.h"
+ #include "build/branding_buildflags.h"
+ #include "build/build_config.h"
++#if BUILDFLAG(IS_WIN)
++#include "chrome/browser/win/app_icon.h"
++#endif
+ 
+ #if BUILDFLAG(IS_WIN)
+ #include "chrome/browser/krypton_agent/agent_session.h"
+@@ -1564,6 +1567,16 @@
+ void ChromeBrowserMainParts::PreProfileInit() {
+   TRACE_EVENT0("startup", "ChromeBrowserMainParts::PreProfileInit");
+ 
++#if BUILDFLAG(IS_WIN)
++  auto* icon_prefs = g_browser_process->local_state();
++  const int saved_icon = icon_prefs->GetInteger(kKryptonBrowserIconPref);
++  SetKryptonAppIcon(static_cast<uint32_t>(saved_icon));
++  if (saved_icon != static_cast<int>(GetKryptonAppIconSelection())) {
++    icon_prefs->SetInteger(kKryptonBrowserIconPref,
++                            static_cast<int>(GetKryptonAppIconSelection()));
++  }
++#endif
++
+   media::AudioManager::SetGlobalAppName(
+       l10n_util::GetStringUTF8(IDS_SHORT_PRODUCT_NAME));
+ 
+diff --git a/chrome/browser/ui/views/frame/browser_window_property_manager_win.h b/chrome/browser/ui/views/frame/browser_window_property_manager_win.h
+--- a/chrome/browser/ui/views/frame/browser_window_property_manager_win.h
++++ b/chrome/browser/ui/views/frame/browser_window_property_manager_win.h
+@@ -24,10 +24,10 @@
+   static std::unique_ptr<BrowserWindowPropertyManager>
+   CreateBrowserWindowPropertyManager(const BrowserView* view, HWND hwnd);
+ 
++  void UpdateWindowProperties();
++
+  private:
+   BrowserWindowPropertyManager(const BrowserView* view, HWND hwnd);
+-
+-  void UpdateWindowProperties();
+   void OnProfileIconVersionChange();
+ 
+   PrefChangeRegistrar profile_pref_registrar_;
+diff --git a/chrome/browser/ui/views/frame/browser_window_property_manager_win.cc b/chrome/browser/ui/views/frame/browser_window_property_manager_win.cc
+--- a/chrome/browser/ui/views/frame/browser_window_property_manager_win.cc
++++ b/chrome/browser/ui/views/frame/browser_window_property_manager_win.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "base/command_line.h"
+ #include "base/functional/bind.h"
++#include "base/path_service.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/win/windows_version.h"
+ #include "chrome/browser/browser_process.h"
+@@ -18,6 +19,7 @@
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #include "chrome/browser/web_applications/extensions/web_app_extension_shortcut.h"
+ #include "chrome/browser/web_applications/web_app_helpers.h"
++#include "chrome/browser/win/app_icon.h"
+ #include "chrome/common/pref_names.h"
+ #include "components/prefs/pref_service.h"
+ #include "extensions/browser/extension_registry.h"
+@@ -104,8 +106,15 @@
+                                             &pinned_name, &icon_path);
+     command_line_string = command_line.GetCommandLineString();
+   }
+-  ui::win::SetAppDetailsForWindow(app_id, icon_path, 0, command_line_string,
+-                                  pinned_name, hwnd_);
++  int icon_index = 0;
++  if (icon_path.empty() && profile->IsRegularProfile() &&
++      (browser->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL ||
++       browser->GetType() == BrowserWindowInterface::Type::TYPE_POPUP)) {
++    base::PathService::Get(base::FILE_EXE, &icon_path);
++    icon_index = GetKryptonAppIconIndex();
++  }
++  ui::win::SetAppDetailsForWindow(app_id, icon_path, icon_index,
++                                  command_line_string, pinned_name, hwnd_);
+ }
+ 
+ // static
+diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -1874,6 +1874,7 @@
+       "//chrome/browser/ui/views/frame:browser_view_header",
+       "//chrome/browser/web_applications",
+       "//chrome/browser/web_applications/extensions",
++      "//chrome/browser/win",
+       "//chrome/common:constants",
+       "//extensions/browser",
+       "//ui/base",
+diff --git a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.h b/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.h
+--- a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.h
++++ b/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.h
+@@ -12,6 +12,7 @@
+ #include <memory>
+ #include <string>
+ 
++#include "base/callback_list.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
+ #include "base/scoped_observation.h"
+@@ -66,6 +67,8 @@
+                            int frame_thickness) const override;
+   bool GetDwmFrameInsetsInPixels(gfx::Insets* insets) const override;
+   void HandleCreate() override;
++  void SetWindowIcons(const gfx::ImageSkia& window_icon,
++                      const gfx::ImageSkia& app_icon) override;
+   void HandleDestroying() override;
+   bool PreHandleMSG(UINT message,
+                     WPARAM w_param,
+@@ -88,6 +91,9 @@
+   // WindowTreeHost of its value.
+   void UpdateWorkspace();
+ 
++  bool UsesBrowserAppIcon() const;
++  bool HasProfileBadge() const;
++  void UpdateBrowserAppIcon();
+   void SetWindowIcon(bool badged);
+ 
+   // Shows the custom Views system menu at the default location (top left).
+@@ -108,9 +114,10 @@
+                           ProfileAttributesStorage::Observer>
+       profile_observation_{this};
+ 
+-  // The badged window icon, which this window created and owns. Empty while
+-  // the window shows the shared app icon, which must never be destroyed.
+-  base::win::ScopedGDIObject<HICON> badged_icon_;
++  // DPI-sized icons installed on this HWND through WM_SETICON.
++  base::win::ScopedGDIObject<HICON> small_app_icon_;
++  base::win::ScopedGDIObject<HICON> large_app_icon_;
++  base::CallbackListSubscription app_icon_changed_;
+ 
+   // This will be null pre Win10.
+   scoped_refptr<VirtualDesktopHelper> virtual_desktop_helper_;
+diff --git a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc b/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
+--- a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
++++ b/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
+@@ -20,11 +20,13 @@
+ #include "base/win/windows_version.h"
+ #include "chrome/browser/browser_process.h"
+ #include "chrome/browser/lifetime/application_lifetime_desktop.h"
++#include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/profiles/profile_avatar_icon_util.h"
+ #include "chrome/browser/profiles/profile_manager.h"
+ #include "chrome/browser/themes/theme_service.h"
+ #include "chrome/browser/themes/theme_service_factory.h"
+ #include "chrome/browser/ui/krypton_ui/frame_material.h"
++#include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+ #include "chrome/browser/ui/ui_features.h"
+ #include "chrome/browser/ui/views/frame/browser_frame_view.h"
+ #include "chrome/browser/ui/views/frame/browser_frame_view_win.h"
+@@ -413,14 +415,35 @@
+   // Use the profile icon as the browser window icon, if there is more
+   // than one profile. This makes alt-tab preview tabs show the profile-specific
+   // icon in the multi-profile case.
+-  if (g_browser_process->profile_manager()
+-          ->GetProfileAttributesStorage()
+-          .GetNumberOfProfiles() > 1) {
+-    SetWindowIcon(/*badged=*/true);
+-  }
++  if (UsesBrowserAppIcon()) {
++    app_icon_changed_ = ObserveKryptonAppIcon(base::BindRepeating(
++        &BrowserDesktopWindowTreeHostWin::UpdateBrowserAppIcon,
++        weak_factory_.GetWeakPtr()));
++  }
++  if (HasProfileBadge() ||
++      (UsesBrowserAppIcon() &&
++       (GetKryptonAppIconSelection() ||
++        browser_view_->browser()->GetProfile()->IsOffTheRecord()))) {
++    SetWindowIcon(HasProfileBadge());
++  }
++}
++
++void BrowserDesktopWindowTreeHostWin::SetWindowIcons(
++    const gfx::ImageSkia& window_icon,
++    const gfx::ImageSkia& app_icon) {
++  if (UsesBrowserAppIcon() &&
++      (GetKryptonAppIconSelection() ||
++       browser_view_->browser()->GetProfile()->IsOffTheRecord())) {
++    if (!small_app_icon_.is_valid() || !large_app_icon_.is_valid()) {
++      SetWindowIcon(HasProfileBadge());
++    }
++    return;
++  }
++  DesktopWindowTreeHostWin::SetWindowIcons(window_icon, app_icon);
+ }
+ 
+ void BrowserDesktopWindowTreeHostWin::HandleDestroying() {
++  app_icon_changed_ = {};
+   browser_window_property_manager_.reset();
+   DesktopWindowTreeHostWin::HandleDestroying();
+ }
+@@ -472,6 +495,14 @@
+   }
+ 
+   switch (message) {
++    case WM_DPICHANGED:
++      if (UsesBrowserAppIcon() &&
++          (GetKryptonAppIconSelection() ||
++           browser_view_->browser()->GetProfile()->IsIncognitoProfile() ||
++           HasProfileBadge())) {
++        SetWindowIcon(HasProfileBadge());
++      }
++      break;
+     case WM_SETFOCUS: {
+       UpdateWorkspace();
+       break;
+@@ -562,6 +593,7 @@
+ }
+ 
+ void BrowserDesktopWindowTreeHostWin::ClientDestroyedWidget() {
++  app_icon_changed_ = {};
+   profile_observation_.Reset();
+   system_menu_.reset();
+   browser_window_property_manager_.reset();
+@@ -647,23 +679,72 @@
+                                                    avatar_bitmap_2x);
+ }
+ 
++bool BrowserDesktopWindowTreeHostWin::UsesBrowserAppIcon() const {
++  if (!browser_view_ || !browser_view_->browser()) {
++    return false;
++  }
++  const auto type = browser_view_->browser()->GetType();
++  return type == BrowserWindowInterface::Type::TYPE_NORMAL ||
++         type == BrowserWindowInterface::Type::TYPE_POPUP;
++}
++
++bool BrowserDesktopWindowTreeHostWin::HasProfileBadge() const {
++  auto* manager = g_browser_process->profile_manager();
++  return manager &&
++         manager->GetProfileAttributesStorage().GetNumberOfProfiles() > 1;
++}
++
++void BrowserDesktopWindowTreeHostWin::UpdateBrowserAppIcon() {
++  if (browser_view_->browser()->GetProfile()->IsOffTheRecord()) {
++    return;
++  }
++  if (browser_window_property_manager_) {
++    browser_window_property_manager_->UpdateWindowProperties();
++  }
++  // The native host supplies shared/badged handles even when the delegate
++  // returns an empty image for a normal browser window.
++  browser_widget_->UpdateWindowIcon();
++  SetWindowIcon(HasProfileBadge());
++}
++
+ void BrowserDesktopWindowTreeHostWin::SetWindowIcon(bool badged) {
+-  // Keep the previous badged icon alive until the window has switched away
+-  // from it.
+-  base::win::ScopedGDIObject<HICON> previous_badged_icon =
+-      std::move(badged_icon_);
+-  HICON icon = nullptr;
+-  if (badged) {
++  const HWND hwnd = GetHWND();
++  const UINT dpi = GetDpiForWindow(hwnd);
++  if (!dpi) {
++    return;
++  }
++  const bool incognito =
++      UsesBrowserAppIcon() &&
++      browser_view_->browser()->GetProfile()->IsIncognitoProfile();
++  SkBitmap badge;
++  if (badged && !incognito) {
+     CHECK(browser_view_);
+-    badged_icon_ = IconUtil::CreateHICONFromSkBitmap(
+-        GetBadgedIconBitmapForProfile(browser_view_->browser()->GetProfile()));
+-    icon = badged_icon_.get();
+-  } else {
+-    icon = GetAppIcon();
+-  }
+-  SendMessage(GetHWND(), WM_SETICON, ICON_SMALL,
+-              reinterpret_cast<LPARAM>(icon));
+-  SendMessage(GetHWND(), WM_SETICON, ICON_BIG, reinterpret_cast<LPARAM>(icon));
++    badge =
++        GetBadgedIconBitmapForProfile(browser_view_->browser()->GetProfile());
++  }
++
++  const auto load = [&](int x_metric, int y_metric) {
++    const gfx::Size size(GetSystemMetricsForDpi(x_metric, dpi),
++                         GetSystemMetricsForDpi(y_metric, dpi));
++    if (!badge.isNull()) {
++      auto icon = IconUtil::CreateHICONFromSkBitmapSizedTo(badge, size.width(),
++                                                           size.height());
++      if (icon.is_valid()) {
++        return icon;
++      }
++    }
++    return LoadKryptonWindowIcon(incognito, size);
++  };
++  // WM_SETICON borrows these handles. Keep the old ones alive until both
++  // messages have installed the replacements.
++  auto previous_small = std::move(small_app_icon_);
++  auto previous_large = std::move(large_app_icon_);
++  small_app_icon_ = load(SM_CXSMICON, SM_CYSMICON);
++  large_app_icon_ = load(SM_CXICON, SM_CYICON);
++  SendMessage(hwnd, WM_SETICON, ICON_SMALL,
++              reinterpret_cast<LPARAM>(small_app_icon_.get()));
++  SendMessage(hwnd, WM_SETICON, ICON_BIG,
++              reinterpret_cast<LPARAM>(large_app_icon_.get()));
+ }
+ 
+ void BrowserDesktopWindowTreeHostWin::ShowViewsSystemMenuAtDefaultLocation() {
+diff --git a/chrome/browser/download/download_status_updater.h b/chrome/browser/download/download_status_updater.h
+--- a/chrome/browser/download/download_status_updater.h
++++ b/chrome/browser/download/download_status_updater.h
+@@ -7,6 +7,8 @@
+ 
+ #include <memory>
+ #include <set>
++
++#include "build/build_config.h"
+ 
+ #include "components/download/content/public/all_download_item_notifier.h"
+ #include "components/download/public/common/download_item.h"
+@@ -31,6 +33,9 @@
+   // with |*progress| set to the percentage complete of all in-progress
+   // downloads.  Otherwise, it returns false.
+   bool GetProgress(float* progress, int* download_count) const;
++#if BUILDFLAG(IS_WIN)
++  void RefreshTaskbarProgress();
++#endif
+ 
+   // Add the specified DownloadManager to the list of managers for which
+   // this object reports status.
+diff --git a/chrome/browser/download/download_status_updater_win.cc b/chrome/browser/download/download_status_updater_win.cc
+--- a/chrome/browser/download/download_status_updater_win.cc
++++ b/chrome/browser/download/download_status_updater_win.cc
+@@ -61,7 +61,10 @@
+ 
+ void DownloadStatusUpdater::UpdateAppIconDownloadProgress(
+     download::DownloadItem* download) {
+-  // Always update overall progress.
++  RefreshTaskbarProgress();
++}
++
++void DownloadStatusUpdater::RefreshTaskbarProgress() {
+   float progress = 0;
+   int download_count = 0;
+   bool progress_known = GetProgress(&progress, &download_count);
+diff --git a/chrome/browser/profiles/profile_shortcut_manager_win.cc b/chrome/browser/profiles/profile_shortcut_manager_win.cc
+--- a/chrome/browser/profiles/profile_shortcut_manager_win.cc
++++ b/chrome/browser/profiles/profile_shortcut_manager_win.cc
+@@ -18,6 +18,7 @@
+ #include "base/command_line.h"
+ #include "base/files/file_enumerator.h"
+ #include "base/files/file_util.h"
++#include "base/no_destructor.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/logging.h"
+@@ -1147,7 +1148,11 @@
+     params.profile_name = entry->GetName();
+     params.avatar_image_2x = profiles::GetWin2xAvatarImage(entry);
+   }
+-  base::ThreadPool::CreateCOMSTATaskRunner({base::MayBlock()})
++  // Serialize profile icon writes so a rapid browser icon change cannot
++  // leave an older badge on disk after a newer one has been generated.
++  static const base::NoDestructor<scoped_refptr<base::SingleThreadTaskRunner>>
++      icon_runner(base::ThreadPool::CreateCOMSTATaskRunner({base::MayBlock()}));
++  (*icon_runner)
+       ->PostTask(FROM_HERE,
+                  base::BindOnce(
+                      &CreateOrUpdateDesktopShortcutsAndIconForProfile, params));

@@ -9,6 +9,7 @@
 #include <cstring>
 #include <limits>
 #include <numbers>
+#include <utility>
 
 #include "base/memory/raw_ref.h"
 #include "base/numerics/safe_conversions.h"
@@ -306,8 +307,15 @@ bool NativeBackdrop::Set(const KrWindowBackdrop& backdrop) {
       KR_HAS_FIELD(&backdrop, KrWindowBackdrop, glance_button_shadow)
           ? backdrop.glance_button_shadow
           : 0;
-  transparent_ = KR_HAS_FIELD(&backdrop, KrWindowBackdrop, flags) &&
-                 (backdrop.flags & KR_WINDOW_BACKDROP_TRANSPARENT);
+  const uint32_t flags =
+      KR_HAS_FIELD(&backdrop, KrWindowBackdrop, flags) ? backdrop.flags : 0;
+  wants_native_material_ = flags & KR_WINDOW_BACKDROP_NATIVE_MATERIAL;
+  transparent_ =
+      !wants_native_material_ && (flags & KR_WINDOW_BACKDROP_TRANSPARENT);
+  window_material_tint_ =
+      KR_HAS_FIELD(&backdrop, KrWindowBackdrop, window_material_tint)
+          ? backdrop.window_material_tint
+          : 0;
   layers_ = std::move(layers);
   grain_ = std::move(grain);
   dirty_ = true;
@@ -366,6 +374,10 @@ void NativeBackdrop::Rebuild(gfx::Size size) const {
 void NativeBackdrop::Paint(gfx::Canvas* canvas, views::View* view) const {
   if (view->size().IsEmpty())
     return;
+  if (native_material_active_) {
+    canvas->DrawColor(window_material_tint_, SkBlendMode::kSrc);
+    return;
+  }
   // Quality glass: leave the frame unpainted over the DWM system backdrop.
   // Fullscreen windows stay opaque, so keep painting the theme there.
   if (transparent_ &&
@@ -392,6 +404,9 @@ void NativeBackdrop::Paint(gfx::Canvas* canvas, views::View* view) const {
     clear.setBlendMode(SkBlendMode::kClear);
     canvas->sk_canvas()->drawRRect(hole_, clear);
   }
+}
+bool NativeBackdrop::SetNativeMaterialActive(bool active) {
+  return std::exchange(native_material_active_, active) != active;
 }
 
 bool NativeBackdrop::SetHole(const gfx::RectF& rect, float radius) {

@@ -436,6 +436,15 @@ enum KrLayoutFlags {
   KR_LAYOUT_MIDDLE_CLICK_SLEEP = 1u << 17,
   /* Links from other apps open in the main window. Zero uses the quick window. */
   KR_LAYOUT_EXTERNAL_LINKS_IN_MAIN = 1u << 18,
+  KR_LAYOUT_GLANCE_SHIFT_CLICK_OFF = 1u << 19,
+  KR_LAYOUT_GLANCE_CROSS_SITE_OFF = 1u << 20,
+  KR_LAYOUT_QUICK_WINDOW_GLOBAL_SHORTCUT_OFF = 1u << 21,
+  KR_LAYOUT_NARROW_SIDEBAR_RAIL = 1u << 22,
+  KR_LAYOUT_COMPACT_PAGE_BORDERS = 1u << 23,
+  /* Supplies edge-to-edge geometry for the existing compact reveal flags. */
+  KR_LAYOUT_FRAMELESS_MODE = 1u << 24,
+  /* Selects minimal page margins, taking precedence over compact borders. */
+  KR_LAYOUT_MINIMAL_MARGINS = 1u << 25,
 };
 
 typedef struct KrLayoutPrefs {
@@ -685,7 +694,9 @@ typedef enum KrMenuKind {
   KR_MENU_SIDEBAR_LAYOUT = 15,
   KR_MENU_SECURITY = 16,
   KR_MENU_DOWNLOAD = 17,    /* target: KrDownloadId */
-  KR_MENU_LIBRARY_ITEM = 18 /* target: KrLibraryItemId */
+  KR_MENU_LIBRARY_ITEM = 18, /* target: KrLibraryItemId */
+  KR_MENU_QUICK_WINDOW_SPACES = 19, /* target: zero */
+  KR_MENU_QUICK_WINDOW_PROFILES = 20 /* target: zero */
 } KrMenuKind;
 
 /* Context of an empty-space sidebar menu. Existing tab/folder menus take
@@ -733,7 +744,9 @@ enum KrSettingsSection {
   KR_SETTINGS_ABOUT = 7,
   KR_SETTINGS_WORKSPACES = 8,
   KR_SETTINGS_CURRENT = 9, /* show_settings only: restore retained section */
-  KR_SETTINGS_KEYBOARD_SHORTCUTS = 10
+  KR_SETTINGS_KEYBOARD_SHORTCUTS = 10,
+  KR_SETTINGS_LINKS = 11,
+  KR_SETTINGS_BROWSER_ICON = 12
 };
 enum KrColorScheme {
   KR_COLOR_SYSTEM = 0,
@@ -752,6 +765,26 @@ enum KrGlassMode {
   KR_GLASS_PERFORMANCE = 1,
   KR_GLASS_QUALITY = 2
 };
+enum KrWindowMaterial {
+  KR_WINDOW_MATERIAL_SOLID = 0,
+  KR_WINDOW_MATERIAL_MICA = 1,
+  KR_WINDOW_MATERIAL_MICA_ALT = 2,
+  KR_WINDOW_MATERIAL_ACRYLIC = 3
+};
+/* Persistent values. Never renumber or reuse a value. */
+enum KrBrowserIcon {
+  KR_BROWSER_ICON_DEFAULT = 0,
+  KR_BROWSER_ICON_CLASSIC_BLUE = 1,
+  KR_BROWSER_ICON_BLACK_GOLD = 2,
+  KR_BROWSER_ICON_IRIDESCENT_PEARL = 3,
+  KR_BROWSER_ICON_NEON_PURPLE = 4,
+  KR_BROWSER_ICON_EMERALD_TEAL = 5,
+  KR_BROWSER_ICON_RUBY_RED = 6,
+  KR_BROWSER_ICON_SUNSET_ORANGE = 7,
+  KR_BROWSER_ICON_ROSE_PINK = 8,
+  KR_BROWSER_ICON_ICY_CHROME = 9,
+  KR_BROWSER_ICON_COSMIC_GALAXY = 10
+};
 enum KrAppearanceFlags {
   KR_APPEARANCE_HIDE_HOVER_IMAGES = 1u << 0,
   KR_APPEARANCE_HIDE_HOVER_MEMORY = 1u << 1,
@@ -766,7 +799,10 @@ enum KrAppearanceFlags {
   KR_APPEARANCE_HIDE_SHADOWS = 1u << 8,
   KR_APPEARANCE_NEW_TAB_AGENT_CHAT = 1u << 9,
   /* Set by the host while AI is enabled. */
-  KR_APPEARANCE_AGENT_CHAT_AVAILABLE = 1u << 10
+  KR_APPEARANCE_AGENT_CHAT_AVAILABLE = 1u << 10,
+  KR_APPEARANCE_HIDE_ADDRESS_GLOW = 1u << 11,
+  /* Set by the host when this installation supports custom app icons. */
+  KR_APPEARANCE_BROWSER_ICON_AVAILABLE = 1u << 12
 };
 /* Chrome icon set. Records without icon_pack mean FLUENT. */
 enum KrIconPack {
@@ -842,6 +878,9 @@ typedef struct KrAppearancePrefs {
   /* Starts after the legacy record's tail padding (24 bytes on x64). */
   uint64_t icon_pack;  /* KrIconPack; optional tail */
   uint64_t glass_mode; /* KrGlassMode; optional; absent means Off. */
+  uint32_t window_material; /* KrWindowMaterial; absent means Solid. */
+  uint32_t browser_icon_reserved; /* Legacy x64 tail padding; ignored. */
+  uint32_t browser_icon; /* KrBrowserIcon; absent means Default. */
 } KrAppearancePrefs;
 
 /* Live glass: BGRA8 premultiplied NT shared D3D11 texture, no CPU pixels.
@@ -972,8 +1011,14 @@ typedef struct KrWindowBackdrop {
    * over the platform's system backdrop (Windows: DWM acrylic) and keep
    * the page opaque. Absent means zero. */
   uint32_t flags;
+  uint32_t reserved_window_material; /* zero; preserves the legacy tail padding */
+  KrColor window_material_tint; /* optional straight ARGB; zero means untinted */
 } KrWindowBackdrop;
-enum KrWindowBackdropFlags { KR_WINDOW_BACKDROP_TRANSPARENT = 1u << 0 };
+enum KrWindowBackdropFlags {
+  KR_WINDOW_BACKDROP_TRANSPARENT = 1u << 0,
+  /* Apply the selected native frame material and its uniform tint. */
+  KR_WINDOW_BACKDROP_NATIVE_MATERIAL = 1u << 1
+};
 typedef struct KrShellMetrics {
   size_t struct_size;
   float minimum_client_width; /* DIPs; host adds its native frame insets */
@@ -1128,6 +1173,8 @@ typedef struct KrDownload {
   KrStr file_name;
   KrStr status;   /* localized: transfer and speed, or size, site and date */
   KrImageId icon; /* file icon, or a finished picture's preview; 0: none */
+  KrStr file_path; /* Full path of a finished file that is still present and
+                      is neither dangerous nor insecure. Empty otherwise. */
 } KrDownload;
 typedef enum KrDownloadCommand {
   /* Finished: open. In progress: toggle open-when-done. Failed: retry when
@@ -1464,6 +1511,10 @@ typedef struct KrGlanceState {
   uint64_t generation;
   KrGlancePhase phase;
   KrTabId departure;
+  /* Optional presentation data, published with set_glance. The bounds are
+   * the current Glance page in client DIPs, as returned by layout_glance_card. */
+  bool prompt_due;
+  KrRect prompt_bounds;
 } KrGlanceState;
 typedef enum KrGlanceEditKind {
   KR_GLANCE_CREATE = 0,
@@ -1942,6 +1993,21 @@ typedef struct KrShortcutEditResult {
   uint32_t conflicting_id;  /* Display name comes from the snapshot. */
 } KrShortcutEditResult;
 
+/* Presentation for a quick window. Strings are borrowed for the call.
+ * The active Space and its full name come from set_spaces. */
+typedef struct KrQuickWindowInfo {
+  size_t struct_size;
+  KrSpaceId space; /* active destination, also published through set_spaces */
+  KrStr space_short_name; /* at most 16 graphemes, using a middle ellipsis */
+  KrStr promote_shortcut; /* formatted current binding, or empty */
+  KrStr close_shortcut; /* formatted current binding, or empty */
+  bool show_intro; /* based on the profile's persistent dismissal */
+  /* Optional alignment fields. An empty profile_name hides the pill. */
+  KrStr profile_name;  /* localized name of the current browser profile */
+  KrStr profile_glyph; /* optional Segoe Fluent glyph or emoji */
+  bool address_only; /* address field without page or caption controls */
+} KrQuickWindowInfo;
+
 typedef struct KrBrowser {
   size_t struct_size;
   void* self;
@@ -2192,6 +2258,13 @@ typedef struct KrBrowser {
   /* Optional. Moves the quick window's tab, with its history, into the current
    * Space's main window, then closes the quick window. */
   void (*promote_quick_window)(void* self);
+  /* Reserved legacy download drag slot. The module no longer uses it. */
+  void (*begin_download_drag)(void* self, KrDownloadId id);
+  /* Optional. Zero dismisses the intro for the profile. A nonzero download
+   * hides only that card in this quick window, leaving the download intact. */
+  void (*dismiss_quick_window_notice)(void* self, KrDownloadId download);
+  /* Optional. Answers the current Glance prompt. Dismissal counts as keep. */
+  void (*answer_glance_prompt)(void* self, bool keep);
 } KrBrowser;
 
 /* Module side. Filled by kr_ui_create, read by the host. */
@@ -2489,6 +2562,8 @@ typedef struct KrShellUI {
   /* Optional. Opens the editor for tab, seeded with its current custom
    * title. An empty title means there is no custom name. */
   KrResult (*show_tab_rename_editor)(void* self, KrTabId tab, KrStr title);
+  /* Optional. Enables the Space chooser and publishes quick-window metadata. */
+  KrResult (*set_quick_window_info)(void* self, const KrQuickWindowInfo* info);
 } KrShellUI;
 
 typedef struct KrCreateParams {

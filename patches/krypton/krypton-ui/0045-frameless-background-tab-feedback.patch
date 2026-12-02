@@ -1,0 +1,46 @@
+Publish Frameless mode feedback from browser navigation
+
+Confirm background tab insertion through the native shell and use the
+same Frameless name in the native layout menu.
+
+--- a/chrome/browser/ui/navigator/browser_navigator.cc
++++ b/chrome/browser/ui/navigator/browser_navigator.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "chrome/browser/ui/krypton_ui/buildflags.h"
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
++#include "chrome/browser/ui/krypton_ui/browser_adapter.h"
+ #include "chrome/browser/ui/krypton_ui/multi_page_commands.h"
+ #include "chrome/browser/ui/krypton_ui/multi_page_session.h"
+ #endif
+@@ -1117,6 +1118,11 @@
+     params->browser->GetTabStripModel()->AddTab(
+         std::move(tab_to_insert), params->tabstrip_index, params->transition,
+         params->tabstrip_add_types, group);
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++    if (params->disposition == WindowOpenDisposition::kNewBackgroundTab) {
++      krypton_ui::BrowserAdapter::NotifyBackgroundTabOpened(*params->browser);
++    }
++#endif
+ 
+     // For NEW_SPLIT_VIEW, pair the new tab with the active tab. The
+     // "already split" case is handled in
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -4632,11 +4632,11 @@
+       <message name="IDS_KRYPTON_LAYOUT_ROUNDED_FRAME" desc="Check item that rounds the corners of the page area.">
+         Rounded frame
+       </message>
+-      <message name="IDS_KRYPTON_COMPACT_MENU" desc="Menu item that opens the compact mode choices, which hide browser bars until the pointer reaches them.">
+-        Compact mode
+-      </message>
+-      <message name="IDS_KRYPTON_COMPACT_MODE" desc="Check item that turns compact mode on or off.">
+-        Enable compact mode
++      <message name="IDS_KRYPTON_COMPACT_MENU" desc="Menu item for Frameless mode and its pin controls.">
++        Frameless mode
++      </message>
++      <message name="IDS_KRYPTON_COMPACT_MODE" desc="Check item that turns Frameless mode on or off.">
++        Enable Frameless mode
+       </message>
+       <message name="IDS_KRYPTON_COMPACT_HIDE_SIDEBAR" desc="Compact mode choice that hides the tab bar.">
+         Hide tab bar

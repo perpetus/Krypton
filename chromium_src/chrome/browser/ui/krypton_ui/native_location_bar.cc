@@ -837,6 +837,10 @@ void NativeLocationBar::PublishSelection() {
   }
 }
 
+bool NativeLocationBar::composing() const {
+  return editor_ && editor_->composing();
+}
+
 bool NativeLocationBar::HandleKey(uint32_t key, uint32_t modifiers) {
   if (!open_ || !focused_ || !controller_ || editor_->composing()) {
     return false;

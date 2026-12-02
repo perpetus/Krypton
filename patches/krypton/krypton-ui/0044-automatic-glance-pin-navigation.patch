@@ -1,0 +1,239 @@
+Route eligible pinned and Essential links through Glance
+
+Reuse the existing outside-pin navigation and preserve its request.
+Check resolved link targets before sending the trusted marker.
+
+--- a/chrome/browser/ui/tabs/helium_pins_navigation_throttle.cc
++++ b/chrome/browser/ui/tabs/helium_pins_navigation_throttle.cc
+@@ -10,6 +10,14 @@
+ #include "base/functional/bind.h"
+ #include "base/location.h"
+ #include "base/task/sequenced_task_runner.h"
++#include "chrome/browser/ui/krypton_ui/buildflags.h"
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++#include "chrome/browser/ui/krypton_ui/multi_page_session.h"
++#include "chrome/browser/ui/krypton_ui/workspace_session.h"
++#include "content/public/browser/render_frame_host.h"
++#include "content/public/browser/render_process_host.h"
++#include "ui/base/page_transition_types.h"
++#endif
+ #include "chrome/browser/ui/tabs/helium_pins_tab_controller.h"
+ #include "chrome/browser/ui/tabs/helium_pins_util.h"
+ #include "components/tabs/public/tab_interface.h"
+@@ -60,6 +68,25 @@
+   return IsOutsidePin(&controller.tab(), handle.GetURL());
+ }
+ 
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++bool IsAutomaticGlanceLink(content::NavigationHandle& handle) {
++  if (!handle.IsRendererInitiated() || !handle.IsInPrimaryMainFrame() ||
++      !handle.HasUserGesture() || handle.IsPost() || handle.IsDownload() ||
++      IsNavigationToExistingEntry(handle) ||
++      !ui::PageTransitionCoreTypeIs(handle.GetPageTransition(),
++                                    ui::PAGE_TRANSITION_LINK) ||
++      !handle.GetURL().SchemeIsHTTPOrHTTPS()) {
++    return false;
++  }
++  auto* frame = handle.GetWebContents()->GetPrimaryMainFrame();
++  const auto& initiator_token = handle.GetInitiatorFrameToken();
++  return frame->GetLastCommittedOrigin() == handle.GetInitiatorOrigin() &&
++         (!initiator_token ||
++          (*initiator_token == frame->GetFrameToken() &&
++           handle.GetInitiatorProcessId() == frame->GetProcess()->GetID()));
++}
++#endif
++
+ void ReturnTabToPinnedUrl(tabs::TabHandle handle) {
+   if (HeliumPinsTabController* controller =
+           HeliumPinsTabController::From(handle.Get())) {
+@@ -98,8 +125,17 @@
+ void HeliumPinsNavigationThrottle::MaybeCreateAndAdd(
+     content::NavigationThrottleRegistry& registry) {
+   content::NavigationHandle& handle = registry.GetNavigationHandle();
+-  if ((handle.IsInPrimaryMainFrame() || handle.IsInPrerenderedMainFrame()) &&
+-      GetNavigatedPinController(handle)) {
++  bool can_open_outside_pin = GetNavigatedPinController(handle) != nullptr;
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  if (!can_open_outside_pin && handle.IsInPrimaryMainFrame()) {
++    auto* tab = tabs::TabInterface::MaybeGetFromContents(handle.GetWebContents());
++    can_open_outside_pin =
++        tab && (tab->IsPinned() ||
++                krypton_ui::EssentialForTab(handle.GetWebContents()));
++  }
++#endif
++  if (can_open_outside_pin &&
++      (handle.IsInPrimaryMainFrame() || handle.IsInPrerenderedMainFrame())) {
+     registry.AddThrottle(
+         std::make_unique<HeliumPinsNavigationThrottle>(registry));
+   }
+@@ -114,22 +150,30 @@
+ content::NavigationThrottle::ThrottleCheckResult
+ HeliumPinsNavigationThrottle::WillStartRequest() {
+   content::NavigationHandle& handle = *navigation_handle();
+-  HeliumPinsTabController* const controller = GetNavigatedPinController(handle);
+-  if (!controller || !controller->pinned_url().is_valid()) {
+-    return PROCEED;
++  auto* controller = GetNavigatedPinController(handle);
++  if (controller && !controller->pinned_url().is_valid()) {
++    controller = nullptr;
+   }
+ 
+   // Prerendered pages are shown without running throttles again, so pages that
+   // would open outside the pin aren't prerendered in it.
+   if (handle.IsInPrerenderedMainFrame()) {
+-    return IsOutsidePin(&controller->tab(), handle.GetURL()) ? CANCEL : PROCEED;
+-  }
+-
+-  if (ReplaceReloadWithReturn(handle, *controller)) {
++    return controller && IsOutsidePin(&controller->tab(), handle.GetURL())
++               ? CANCEL
++               : PROCEED;
++  }
++
++  if (controller && ReplaceReloadWithReturn(handle, *controller)) {
+     return CANCEL_AND_IGNORE;
+   }
+ 
+-  if (!ShouldOpenOutsidePin(handle, *controller)) {
++  const bool outside_pin =
++      controller && ShouldOpenOutsidePin(handle, *controller);
++  bool try_glance = false;
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  try_glance = (outside_pin || !controller) && IsAutomaticGlanceLink(handle);
++#endif
++  if (!outside_pin && !try_glance) {
+     return PROCEED;
+   }
+ 
+@@ -140,6 +184,21 @@
+   params.url = GetPinnableUrlForNavigation(handle);
+   params.frame_tree_node_id = content::FrameTreeNodeId();
+   params.disposition = WindowOpenDisposition::kNewForegroundTab;
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  if (try_glance) {
++    auto glance_params = params;
++    glance_params.initiator_frame_token = handle.GetInitiatorFrameToken();
++    glance_params.initiator_process_id =
++        handle.GetInitiatorProcessId().GetUnsafeValue();
++    if (krypton_ui::TryOpenAutomaticGlance(*handle.GetWebContents(),
++                                         glance_params)) {
++      return CANCEL_AND_IGNORE;
++    }
++  }
++#endif
++  if (!outside_pin) {
++    return PROCEED;
++  }
+   handle.GetWebContents()->OpenURL(std::move(params),
+                                    /*navigation_handle_callback=*/{});
+   return CANCEL_AND_IGNORE;
+--- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
++++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+@@ -317,6 +317,16 @@
+ 
+ }  // namespace
+ 
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++namespace {
++
++bool OpenAutomaticGlanceFromNavigation(
++    content::WebContents& source,
++    const content::OpenURLParams& params);
++
++}  // namespace
++#endif
++
+ BrowserWebContentsDelegate::BrowserWebContentsDelegate(
+     BrowserWindowInterface* browser,
+     ExclusiveAccessManager& exclusive_access_manager,
+@@ -334,7 +344,11 @@
+       capabilities_(capabilities),
+       browser_ui_controller_(browser_ui_controller),
+       browser_(*browser),
+-      scoped_data_holder_(browser->GetUnownedUserDataHost(), *this) {}
++      scoped_data_holder_(browser->GetUnownedUserDataHost(), *this) {
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  krypton_ui::SetAutomaticGlanceOpener(&OpenAutomaticGlanceFromNavigation);
++#endif
++}
+ 
+ BrowserWebContentsDelegate* BrowserWebContentsDelegate::From(
+     BrowserWindowInterface* browser) {
+@@ -606,6 +620,23 @@
+     return nullptr;
+   }
+   return shell;
++}
++
++bool OpenAutomaticGlanceFromNavigation(
++    content::WebContents& source,
++    const content::OpenURLParams& params) {
++  auto* tab = tabs::TabInterface::MaybeGetFromContents(&source);
++  auto* browser = tab ? tab->GetBrowserWindowInterface() : nullptr;
++  auto* shell =
++      browser ? AutomaticGlanceForLink(*browser, &source, params.url) : nullptr;
++  if (!shell || source.GetPrimaryMainFrame()->IsSandboxed(
++                    network::mojom::WebSandboxFlags::kPopups)) {
++    return false;
++  }
++  NavigateParams glance_params(browser, params.url, params.transition);
++  glance_params.FillNavigateParamsFromOpenURLParams(params);
++  glance_params.source_contents = &source;
++  return shell->OpenGlance(glance_params, {}, /*automatic=*/true) != nullptr;
+ }
+ 
+ }  // namespace
+--- a/third_party/blink/renderer/core/html/html_anchor_element.cc
++++ b/third_party/blink/renderer/core/html/html_anchor_element.cc
+@@ -426,11 +426,17 @@
+   AnchorElementUtils::EnforceBlobUrlNoopenerIfNeeded(frame_request,
+                                                      completed_url, *window);
+ 
+-  frame_request.SetTriggeringEventInfo(event_info);
++  using EventInfo = mojom::blink::TriggeringEventInfo;
++  const bool plain_link = event_info == EventInfo::kFromTrustedPlainLink;
++  frame_request.SetTriggeringEventInfo(plain_link ? EventInfo::kFromTrustedEvent
++                                                 : event_info);
+   frame_request.SetInputStartTime(platform_time_stamp);
+ 
+   Frame* target_frame =
+       frame->Tree().FindOrCreateFrameForNavigation(frame_request, target).frame;
++  if (plain_link && target_frame == frame) {
++    frame_request.SetTriggeringEventInfo(EventInfo::kFromTrustedPlainLink);
++  }
+ 
+   // If hrefTranslate is enabled and set restrict processing it
+   // to same frame or navigations with noopener set.
+@@ -536,7 +542,6 @@
+   }
+ 
+   using EventInfo = mojom::blink::TriggeringEventInfo;
+-  const auto& target = GetEffectiveTarget();
+   auto event_info = event.isTrusted() ? EventInfo::kFromTrustedEvent
+                                      : EventInfo::kFromUntrustedEvent;
+   const auto* origin = window->GetSecurityOrigin();
+@@ -556,9 +561,8 @@
+     } else if (!event.ctrlKey() && !event.shiftKey() && !event.altKey() &&
+                frame->IsOutermostMainFrame() &&
+                navigation_policy == kNavigationPolicyCurrentTab &&
+-               (GetEffectiveTarget().empty() ||
+-                EqualIgnoringAsciiCase(GetEffectiveTarget(), "_self")) &&
+-               !origin->IsSameSiteWith(SecurityOrigin::Create(completed_url).get())) {
++               !origin->IsSameSiteWith(
++                   SecurityOrigin::Create(completed_url).get())) {
+       event_info = EventInfo::kFromTrustedPlainLink;
+     }
+   }
+--- a/third_party/blink/renderer/core/loader/frame_loader.cc
++++ b/third_party/blink/renderer/core/loader/frame_loader.cc
+@@ -941,7 +941,9 @@
+     if ((request.GetTriggeringEventInfo() ==
+              mojom::blink::TriggeringEventInfo::kFromTrustedEvent ||
+          request.GetTriggeringEventInfo() ==
+-             mojom::blink::TriggeringEventInfo::kFromTrustedGlanceLink)) {
++             mojom::blink::TriggeringEventInfo::kFromTrustedGlanceLink ||
++         request.GetTriggeringEventInfo() ==
++             mojom::blink::TriggeringEventInfo::kFromTrustedPlainLink)) {
+       params->involvement = UserNavigationInvolvement::kActivation;
+     }
+     if (frame_->DomWindow()->navigation()->DispatchNavigateEvent(params) !=

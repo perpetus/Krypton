@@ -81,6 +81,7 @@ class BrowserServices : public TemplateURLServiceObserver,
   void PublishDefault();
   bool DefaultManaged() const;
   void DiscoverSources();
+  static void RegisterArcSidebarImporter();
   void SourcesLoaded();
   KrResult StartImport(KrImportSourceId id, uint32_t items);
   void RunImport(KrImportSourceId id, uint32_t items);

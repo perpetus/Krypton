@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "base/strings/string_util.h"
+#include "chrome/app/chrome_command_ids.h"
 #include "ui/base/accelerators/accelerator.h"
 
 namespace krypton_ui {
@@ -216,7 +217,7 @@ std::string_view SiteDataMenuModel::Glyph(int command) {
       return "\uE713";
     case kMore:
       return "\uE712";
-    case kManageExtensions:
+    case IDC_EXTENSIONS_SUBMENU_VISIT_CHROME_WEB_STORE:
       return "\uE710";
     default:
       return {};

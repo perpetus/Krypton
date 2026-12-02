@@ -26,6 +26,9 @@ void Write(PrefService& prefs, const EssentialCatalog& catalog) {
     base::DictValue value;
     value.Set("id", base::NumberToString(item.id));
     value.Set("url", item.url);
+    if (!item.custom_title.empty()) {
+      value.Set("custom_title", item.custom_title);
+    }
     items.Append(std::move(value));
   }
   data.Set("items", std::move(items));
@@ -55,7 +58,10 @@ EssentialCatalog ReadEssentials(const PrefService& prefs) {
     if (id && url && GURL(*url).is_valid() &&
         std::ranges::none_of(catalog.items,
                              [id](const auto& item) { return item.id == id; }))
-      catalog.items.push_back({id, *url});
+      catalog.items.push_back({id, *url,
+                               row->FindString("custom_title")
+                                   ? *row->FindString("custom_title")
+                                   : std::string()});
   }
   if (highest == std::numeric_limits<uint64_t>::max())
     catalog.next_id = 0;
@@ -65,7 +71,8 @@ EssentialCatalog ReadEssentials(const PrefService& prefs) {
 }
 std::optional<uint64_t> SaveEssential(PrefService& prefs,
                                       uint64_t id,
-                                      std::string url) {
+                                      std::string url,
+                                      std::optional<std::string> custom_title) {
   if (!GURL(url).is_valid())
     return std::nullopt;
   auto catalog = ReadEssentials(prefs);
@@ -73,15 +80,21 @@ std::optional<uint64_t> SaveEssential(PrefService& prefs,
     const auto found = std::ranges::find(catalog.items, id, &Essential::id);
     if (found == catalog.items.end())
       return std::nullopt;
-    if (found->url == url)
+    if (found->url == url &&
+        (!custom_title || found->custom_title == *custom_title)) {
       return id;
+    }
     found->url = std::move(url);
+    if (custom_title) {
+      found->custom_title = std::move(*custom_title);
+    }
   } else {
     id = catalog.next_id;
     if (!id)
       return std::nullopt;
     catalog.next_id = id == std::numeric_limits<uint64_t>::max() ? 0 : id + 1;
-    catalog.items.push_back({id, std::move(url)});
+    catalog.items.push_back(
+        {id, std::move(url), std::move(custom_title).value_or(std::string())});
   }
   Write(prefs, catalog);
   return id;

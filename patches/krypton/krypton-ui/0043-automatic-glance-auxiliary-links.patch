@@ -1,0 +1,125 @@
+Open user-activated cross-site auxiliary links in Glance
+
+Use the browser's verified window-creation path and keep the created page's
+opener and navigation state. Share pinned and Essential eligibility with the
+same-tab link path.
+
+--- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
++++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+@@ -9,8 +9,9 @@
+ #include "chrome/browser/ui/krypton_ui/browser_adapter.h"
+ #include "chrome/browser/ui/krypton_ui/quick_window.h"
+ #include "chrome/browser/ui/krypton_ui/workspace_session.h"
+-#include "net/base/schemeful_site.h"
++#include "net/base/registry_controlled_domains/registry_controlled_domain.h"
+ #include "chrome/browser/ui/krypton_ui/multi_page_controller.h"
++#include "chrome/browser/ui/krypton_ui/multi_page_session.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #endif
+ 
+@@ -574,6 +575,42 @@
+ #endif  // BUILDFLAG(IS_CHROMEOS)
+ }
+ 
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++namespace {
++
++krypton_ui::BrowserAdapter* AutomaticGlanceForLink(
++    BrowserWindowInterface& browser,
++    content::WebContents* opener,
++    const GURL& destination) {
++  if (!opener || !destination.SchemeIsHTTPOrHTTPS() ||
++      krypton_ui::IsTransientGlance(opener) ||
++      krypton_ui::IsQuickWindow(browser)) {
++    return nullptr;
++  }
++  auto* tab = tabs::TabInterface::MaybeGetFromContents(opener);
++  if (!tab || tab->GetBrowserWindowInterface() != &browser ||
++      (!tab->IsPinned() && !krypton_ui::EssentialForTab(opener))) {
++    return nullptr;
++  }
++  const auto& current_url = opener->GetLastCommittedURL();
++  if (!current_url.SchemeIsHTTPOrHTTPS() ||
++      net::registry_controlled_domains::SameDomainOrHost(
++          current_url, destination,
++          net::registry_controlled_domains::INCLUDE_PRIVATE_REGISTRIES)) {
++    return nullptr;
++  }
++  auto* view = BrowserView::GetBrowserViewForBrowser(&browser);
++  auto* shell = view ? view->krypton_ui() : nullptr;
++  if (!shell || !shell->MultiPageEnabled() ||
++      (shell->LinkLayoutFlags() & KR_LAYOUT_GLANCE_CROSS_SITE_OFF)) {
++    return nullptr;
++  }
++  return shell;
++}
++
++}  // namespace
++#endif
++
+ content::WebContents* BrowserWebContentsDelegate::OpenURLFromTab(
+     content::WebContents* source,
+     const content::OpenURLParams& incoming,
+@@ -614,17 +651,12 @@
+     if (shell && in_window && allows_auxiliary &&
+         !krypton_ui::IsQuickWindow(*browser_)) {
+       const auto flags = shell->LinkLayoutFlags();
+-      const bool auto_glance = event == LinkEvent::kFromTrustedPlainLink &&
++      const bool auto_glance =
++          event == LinkEvent::kFromTrustedPlainLink &&
+           params.disposition == WindowOpenDisposition::kCurrentTab &&
+-          source->GetLastCommittedURL().SchemeIsHTTPOrHTTPS() &&
+-          source->GetPrimaryMainFrame()->GetRoutingID() ==
+-              params.source_render_frame_id &&
+-          source->GetPrimaryMainFrame()->GetLastCommittedOrigin() ==
+-              params.initiator_origin &&
+-          (tab->IsPinned() || krypton_ui::EssentialForTab(source)) &&
+-          net::SchemefulSite(source->GetLastCommittedURL()) !=
+-              net::SchemefulSite(params.url) &&
+-          !(flags & KR_LAYOUT_GLANCE_CROSS_SITE_OFF);
++          frame && frame == source->GetPrimaryMainFrame() &&
++          frame->GetLastCommittedOrigin() == params.initiator_origin &&
++          AutomaticGlanceForLink(*browser_, source, params.url);
+       if (shell->MultiPageEnabled() &&
+           (auto_glance || event == LinkEvent::kFromTrustedGlanceLink ||
+            (event == LinkEvent::kFromTrustedShiftLink &&
+@@ -853,6 +885,39 @@
+     }
+   }
+ 
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  // A named target or window.open can arrive here with its page already
++  // allocated, including when script access to its opener was suppressed.
++  const bool unsized_auxiliary =
++      (disposition == WindowOpenDisposition::kNewForegroundTab ||
++       disposition == WindowOpenDisposition::kNewPopup) &&
++      !window_features.has_x && !window_features.has_y &&
++      !window_features.has_width && !window_features.has_height &&
++      !window_features.always_on_top && !window_features.is_split;
++  if (user_gesture && unsized_auxiliary && new_contents &&
++      new_contents->HasLiveOriginalOpenerChain() &&
++      new_contents->GetFirstWebContentsInLiveOriginalOpenerChain() == source) {
++    if (auto* shell = AutomaticGlanceForLink(*browser_, source, target_url)) {
++      NavigateParams params(&*browser_, std::move(new_contents));
++      params.source_contents = source;
++      params.url = target_url;
++      params.disposition = disposition;
++      params.window_features = window_features;
++      params.window_action = window_action;
++      params.user_gesture = true;
++      params.original_user_gesture = true;
++      auto* glance = shell->OpenGlance(params, {}, /*automatic=*/true);
++      if (glance || !params.contents_to_insert) {
++        return glance;
++      }
++      new_contents = std::move(params.contents_to_insert);
++      // Navigation may have marked the page before declining insertion.
++      if (krypton_ui::IsTransientGlance(new_contents.get())) {
++        krypton_ui::SetTransientGlance(new_contents.get(), false);
++      }
++    }
++  }
++#endif
+   return chrome::AddWebContents(&*browser_, source, std::move(new_contents),
+                                 target_url, disposition, window_features,
+                                 window_action, user_gesture);

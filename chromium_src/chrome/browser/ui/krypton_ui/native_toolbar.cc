@@ -1,13 +1,18 @@
 // Copyright 2026 The Krypton Authors
 // Use of this source code is governed by the GPL-3.0 license in LICENSE.
 #include "chrome/browser/ui/krypton_ui/native_toolbar.h"
+#include "chrome/browser/profiles/profile.h"
+#include "chrome/browser/ui/krypton_ui/quick_window.h"
+#include "chrome/browser/ui/krypton_ui/shortcut_settings.h"
 
 #include <algorithm>
 #include <utility>
 
 #include "base/check.h"
 #include "base/functional/bind.h"
+#include "base/i18n/number_formatting.h"
 #include "base/logging.h"
+#include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/command_updater.h"
 #include "chrome/browser/ui/browser_actions.h"
 #include "chrome/browser/ui/browser_command_controller.h"
@@ -17,16 +22,19 @@
 #include "chrome/browser/ui/krypton_ui/menu_glyphs.h"
 #include "chrome/browser/ui/krypton_ui/menu_model_snapshot.h"
 #include "chrome/browser/ui/krypton_ui/window_session.h"
+#include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/toolbar/app_menu_model.h"
 #include "chrome/browser/ui/views/extensions/extensions_container_views.h"
 #include "chrome/browser/ui/views/page_action/page_action_view_interface.h"
 #include "chrome/browser/ui/webui/webui_toolbar/utils/toolbar_button_utils.h"
 #include "chrome/grit/generated_resources.h"
+#include "components/zoom/zoom_observer.h"
 #include "ui/actions/actions.h"
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/base/interaction/element_identifier.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
+#include "ui/base/models/button_menu_item_model.h"
 #include "ui/base/window_open_disposition_utils.h"
 #include "ui/events/event_utils.h"
 #include "ui/gfx/geometry/rect_conversions.h"
@@ -43,6 +51,96 @@ AnchorKey Element(uint32_t element) {
 KrRect ToAbi(const gfx::RectF& value) {
   return {value.x(), value.y(), value.width(), value.height()};
 }
+
+class NativeAppMenuModel final : public AppMenuModel {
+ public:
+  NativeAppMenuModel(ui::AcceleratorProvider& accelerators,
+                     BrowserWindowInterface& browser)
+      : AppMenuModel(&accelerators, &browser),
+        owner_(browser),
+        zoom_buttons_(
+            std::make_unique<ui::ButtonMenuItemModel>(IDS_ZOOM_MENU, this)) {
+    zoom_buttons_->AddGroupItemWithStringId(IDC_ZOOM_MINUS, IDS_ZOOM_MINUS2);
+    zoom_buttons_->AddGroupItemWithStringId(IDC_ZOOM_NORMAL,
+                                            IDS_ZOOM_SET_DEFAULT);
+    zoom_buttons_->AddGroupItemWithStringId(IDC_ZOOM_PLUS, IDS_ZOOM_PLUS2);
+    zoom_buttons_->AddImageItem(IDC_FULLSCREEN);
+  }
+
+  void Init() {
+    AppMenuModel::Init();
+    if (owner_->GetProfile()->IsRegularProfile()) {
+      if (const auto index = GetIndexOfCommandId(IDC_NEW_INCOGNITO_WINDOW)) {
+        InsertItemWithStringIdAt(*index + 1, kShortcutQuickWindow,
+                                 IDS_KRYPTON_NEW_QUICK_WINDOW);
+      }
+    }
+  }
+
+  void ExecuteCommand(int command, int flags) override {
+    if (command == kShortcutQuickWindow) {
+      std::ignore = OpenQuickWindow(*owner_->GetProfile(), GURL());
+      return;
+    }
+    AppMenuModel::ExecuteCommand(command, flags);
+  }
+
+  ui::ButtonMenuItemModel* GetButtonMenuItemAt(size_t index) const override {
+    if (GetCommandIdAt(index) == kZoomMenuPlaceholder) {
+      return zoom_buttons_.get();
+    }
+    return AppMenuModel::GetButtonMenuItemAt(index);
+  }
+
+  bool IsItemForCommandIdDynamic(int command) const override {
+    return command == IDC_ZOOM_NORMAL;
+  }
+
+  std::u16string GetLabelForCommandId(int command) const override {
+    if (command != IDC_ZOOM_NORMAL) {
+      return {};
+    }
+    const auto* controller = ActiveZoomController();
+    return base::FormatPercent(controller ? controller->GetZoomPercent() : 100);
+  }
+
+  bool IsCommandIdEnabled(int command) const override {
+    switch (command) {
+      case kShortcutQuickWindow:
+        return owner_->GetProfile()->IsRegularProfile();
+      case kSkillsAndExtensionsMenuPlaceholder:
+      case kExtensionsSubmenuPlaceholder:
+      case kMoreToolsMenuPlaceholder:
+      case kSharingHubMenuPlaceholder:
+      case kEditMenuPlaceholder:
+      case kZoomMenuPlaceholder:
+      case kContextualTasksMenuPlaceholder:
+      case kBookmarksMenuPlaceholder:
+        return true;
+    }
+    if (command == IDC_ZOOM_NORMAL) {
+      // Keep the percentage button focusable after it resets the zoom.
+      const auto* controller = ActiveZoomController();
+      return controller && controller->zoom_mode() !=
+                               zoom::ZoomController::ZOOM_MODE_DISABLED;
+    }
+    return AppMenuModel::IsCommandIdEnabled(command);
+  }
+
+  bool DoesCommandIdDismissMenu(int command) const override {
+    return command != IDC_ZOOM_NORMAL &&
+           AppMenuModel::DoesCommandIdDismissMenu(command);
+  }
+
+ private:
+  const zoom::ZoomController* ActiveZoomController() const {
+    const auto* contents = owner_->GetTabStripModel()->GetActiveWebContents();
+    return contents ? zoom::ZoomController::FromWebContents(contents) : nullptr;
+  }
+
+  const raw_ref<BrowserWindowInterface> owner_;
+  const std::unique_ptr<ui::ButtonMenuItemModel> zoom_buttons_;
+};
 }  // namespace
 
 class NativeToolbar::PageAction final
@@ -70,20 +168,26 @@ class NativeToolbar::PageAction final
   const actions::ActionId id_;
 };
 
-struct NativeToolbar::Menu {
+struct NativeToolbar::Menu : TabStripModelObserver, zoom::ZoomObserver {
   std::unique_ptr<AppMenuModel> model;
   std::vector<base::WeakPtr<ui::MenuModel>> opened;
   MenuModelSnapshot snapshot;
+  bool refresh_pending = false;
 
   Menu(std::unique_ptr<AppMenuModel> source,
+       TabStripModel& tabs,
        MenuModelSnapshot::PublishImage images,
        base::RepeatingClosure invalidated,
        base::RepeatingCallback<void(KrImageId)> release_image)
       : model(std::move(source)),
-        snapshot(std::move(images),
-                 std::move(invalidated),
-                 std::move(release_image)) {}
-  ~Menu() {
+        snapshot(std::move(images), invalidated, std::move(release_image)),
+        invalidated_(std::move(invalidated)) {
+    tabs.AddObserver(this);
+    ObserveZoom(tabs.GetActiveWebContents());
+  }
+  ~Menu() override {
+    zoom_observation_.Reset();
+    StopObservingAll(this);
     snapshot.Clear();
     for (auto it = opened.rbegin(); it != opened.rend(); ++it) {
       if (*it) {
@@ -111,6 +215,44 @@ struct NativeToolbar::Menu {
       }
     }
   }
+
+ private:
+  void ObserveZoom(content::WebContents* contents) {
+    zoom_observation_.Reset();
+    if (contents) {
+      if (auto* controller = zoom::ZoomController::FromWebContents(contents)) {
+        zoom_observation_.Observe(controller);
+      }
+    }
+  }
+
+  void OnTabStripModelChanged(
+      TabStripModel* tabs,
+      const TabStripModelChange&,
+      const TabStripSelectionChange& selection) override {
+    if (selection.active_tab_changed()) {
+      ObserveZoom(tabs->GetActiveWebContents());
+      invalidated_.Run();
+    }
+  }
+
+  void OnTabStripModelDestroyed(TabStripModel*) override {
+    zoom_observation_.Reset();
+  }
+
+  void OnZoomChanged(
+      const zoom::ZoomController::ZoomChangedEventData&) override {
+    invalidated_.Run();
+  }
+
+  void OnZoomControllerDestroyed(zoom::ZoomController*) override {
+    zoom_observation_.Reset();
+    invalidated_.Run();
+  }
+
+  const base::RepeatingClosure invalidated_;
+  base::ScopedObservation<zoom::ZoomController, zoom::ZoomObserver>
+      zoom_observation_{this};
 };
 
 NativeToolbar::NativeToolbar(
@@ -164,10 +306,10 @@ base::expected<void, std::string> NativeToolbar::PresentAppMenu(
     return base::unexpected("The native shell is closed.");
   }
   CloseMenu();
-  auto model = std::make_unique<AppMenuModel>(&*accelerators_, &*browser_);
+  auto model = std::make_unique<NativeAppMenuModel>(*accelerators_, *browser_);
   model->Init();
   menu_ = std::make_unique<Menu>(
-      std::move(model), images_,
+      std::move(model), *browser_->GetTabStripModel(), images_,
       base::BindRepeating(&NativeToolbar::InvalidateMenu,
                           weak_factory_.GetWeakPtr(), request),
       release_image_);
@@ -179,7 +321,7 @@ base::expected<void, std::string> NativeToolbar::PresentAppMenu(
     return captured;
   }
   menu_request_ = request;
-  auto published = menu_->snapshot.Publish(*api, request);
+  auto published = menu_->snapshot.Publish(*api, request, /*panel=*/true);
   if (!published.has_value()) {
     menu_.reset();
     menu_request_ = 0;
@@ -200,6 +342,21 @@ base::OnceClosure NativeToolbar::CaptureMenuCommand(uint32_t request,
   auto execute = menu_->snapshot.CaptureCommand(request, command);
   if (!execute) {
     return {};
+  }
+  if (menu_->snapshot.KeepsOpen(command)) {
+    return base::BindOnce(
+        [](base::WeakPtr<NativeToolbar> owner, uint32_t request,
+           base::OnceClosure execute) {
+          if (!owner || !owner->menu_ || owner->menu_request_ != request ||
+              execute.IsCancelled()) {
+            return;
+          }
+          std::move(execute).Run();
+          if (owner) {
+            owner->InvalidateMenu(request);
+          }
+        },
+        weak_factory_.GetWeakPtr(), request, std::move(execute));
   }
   return base::BindOnce(
       [](std::unique_ptr<Menu> menu, base::OnceClosure execute) {
@@ -241,9 +398,13 @@ void NativeToolbar::InvalidateMenu(uint32_t request) {
   // Model notifications may be on the source's stack. Defer the new capture
   // and retain the request identity so an old notification cannot touch a new
   // menu.
-  std::ignore = session_->Defer(base::BindOnce(
+  if (!menu_ || menu_request_ != request || menu_->refresh_pending) {
+    return;
+  }
+  menu_->refresh_pending = session_->Defer(base::BindOnce(
       [](base::WeakPtr<NativeToolbar> owner, uint32_t request) {
-        if (owner && owner->menu_request_ == request) {
+        if (owner && owner->menu_request_ == request && owner->menu_) {
+          owner->menu_->refresh_pending = false;
           owner->RepublishMenu();
         }
       },
@@ -262,7 +423,7 @@ void NativeToolbar::RepublishMenu() {
   auto published = menu_->snapshot.Capture(*menu_->model, GetColorProvider(),
                                            &BrowserCommandGlyph);
   if (published.has_value()) {
-    published = menu_->snapshot.Publish(*api, menu_request_);
+    published = menu_->snapshot.Publish(*api, menu_request_, /*panel=*/true);
   }
   if (!published.has_value()) {
     LOG(ERROR) << published.error();

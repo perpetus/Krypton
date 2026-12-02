@@ -21,6 +21,8 @@ inline constexpr char kSidebarWidthPref[] = "krypton_ui.sidebar_width";
 inline constexpr char kColorSchemePref[] = "krypton_ui.appearance.color_scheme";
 inline constexpr char kMenuMaterialPref[] =
     "krypton_ui.appearance.menu_material";
+inline constexpr char kWindowMaterialPref[] =
+    "krypton_ui.appearance.window_material";
 inline constexpr char kAppearanceFlagsPref[] = "krypton_ui.appearance.flags";
 inline constexpr char kAgentChatNewTabOverridePref[] =
     "krypton_ui.appearance.agent_chat_new_tab_overridden";
@@ -31,10 +33,18 @@ inline constexpr char kLibraryMediaEnabledPref[] =
 
 inline constexpr char kShortcutOverridesPref[] =
     "krypton_ui.shortcut_overrides";
+inline constexpr char kGlancePromptAnsweredPref[] =
+    "krypton_ui.glance_cross_site_prompt_answered";
+inline constexpr char kQuickWindowIntroDismissedPref[] =
+    "krypton_ui.quick_window.intro_dismissed";
+inline constexpr char kQuickWindowWidthPref[] = "krypton_ui.quick_window.width";
+inline constexpr char kQuickWindowHeightPref[] =
+    "krypton_ui.quick_window.height";
 
 void RegisterShortcutLocalState(PrefRegistrySimple* registry);
 void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry);
 void RegisterAppearanceProfilePrefs(user_prefs::PrefRegistrySyncable* registry);
+void MigrateLayoutPrefs(PrefService& prefs);
 KrLayoutPrefs ReadLayoutPrefs(const PrefService& prefs);
 void WriteLayoutPrefs(PrefService& prefs, const KrLayoutPrefs& layout);
 KrAppearancePrefs ReadAppearancePrefs(const PrefService& prefs,

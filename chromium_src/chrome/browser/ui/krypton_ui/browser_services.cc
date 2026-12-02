@@ -56,7 +56,9 @@ bool SettingsApi(const KrShellUI* api) {
 
 BrowserServices::BrowserServices(BrowserWindowInterface& browser,
                                  WindowSession& session)
-    : browser_(browser), session_(session), profile_(*browser.GetProfile()) {}
+    : browser_(browser), session_(session), profile_(*browser.GetProfile()) {
+  RegisterArcSidebarImporter();
+}
 
 BrowserServices::~BrowserServices() {
   weak_factory_.InvalidateWeakPtrs();

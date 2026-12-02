@@ -42,7 +42,7 @@ std::string_view PrefName(Id id) {
 }
 void RegisterLocalState(PrefRegistrySimple *registry) {
   for (const auto name : kPrefs) {
-    registry->RegisterBooleanPref(name, false);
+    registry->RegisterBooleanPref(name, name == PrefName(Id::kWidevine));
   }
 }
 bool IsEnabled(const PrefService &prefs, Id id) {

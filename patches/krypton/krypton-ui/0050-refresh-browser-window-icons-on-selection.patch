@@ -1,0 +1,165 @@
+Krypton: Refresh Windows taskbar icons on selection
+
+diff --git a/chrome/browser/win/app_icon.h b/chrome/browser/win/app_icon.h
+--- a/chrome/browser/win/app_icon.h
++++ b/chrome/browser/win/app_icon.h
+@@ -29,10 +29,15 @@
+ void RegisterKryptonAppIconPrefs(PrefRegistrySimple* registry);
+ bool CanCustomizeKryptonShortcuts();
+ uint32_t GetKryptonAppIconSelection();
+-void SetKryptonAppIcon(uint32_t selection);
++struct KryptonAppIconUpdate {
++  int windows = 0;
++  int icon_pairs_loaded = 0;
++};
++
++KryptonAppIconUpdate SetKryptonAppIcon(uint32_t selection);
+ int GetKryptonAppIconIndex();
+ base::CallbackListSubscription ObserveKryptonAppIcon(
+-    base::RepeatingClosure on_change);
++    base::RepeatingCallback<void(KryptonAppIconUpdate&)> on_change);
+ 
+ base::win::ScopedGDIObject<HICON> LoadKryptonWindowIcon(bool incognito,
+                                                         const gfx::Size& size);
+diff --git a/chrome/browser/win/app_icon.cc b/chrome/browser/win/app_icon.cc
+--- a/chrome/browser/win/app_icon.cc
++++ b/chrome/browser/win/app_icon.cc
+@@ -39,8 +39,10 @@
+ });
+ std::atomic<uint32_t> selected_icon{0};
+ 
+-base::RepeatingClosureList& IconChanges() {
+-  static base::NoDestructor<base::RepeatingClosureList> changes;
++base::RepeatingCallbackList<void(KryptonAppIconUpdate&)>& IconChanges() {
++  static base::NoDestructor<
++      base::RepeatingCallbackList<void(KryptonAppIconUpdate&)>>
++      changes;
+   return *changes;
+ }
+ 
+@@ -76,14 +78,16 @@
+   return selected_icon.load(std::memory_order_relaxed);
+ }
+ 
+-void SetKryptonAppIcon(uint32_t selection) {
++KryptonAppIconUpdate SetKryptonAppIcon(uint32_t selection) {
+   if (selection >= kIconResourceIds.size()) {
+     selection = 0;
+   }
++  KryptonAppIconUpdate update;
+   if (selected_icon.exchange(selection, std::memory_order_relaxed) !=
+       selection) {
+-    IconChanges().Notify();
++    IconChanges().Notify(update);
+   }
++  return update;
+ }
+ 
+ int GetKryptonAppIconIndex() {
+@@ -91,7 +95,7 @@
+ }
+ 
+ base::CallbackListSubscription ObserveKryptonAppIcon(
+-    base::RepeatingClosure on_change) {
++    base::RepeatingCallback<void(KryptonAppIconUpdate&)> on_change) {
+   return IconChanges().Add(std::move(on_change));
+ }
+ 
+diff --git a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.h b/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.h
+--- a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.h
++++ b/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.h
+@@ -25,6 +25,7 @@
+ 
+ class BrowserWidget;
+ class BrowserView;
++struct KryptonAppIconUpdate;
+ class BrowserWindowPropertyManager;
+ class VirtualDesktopHelper;
+ 
+@@ -93,8 +94,8 @@
+ 
+   bool UsesBrowserAppIcon() const;
+   bool HasProfileBadge() const;
+-  void UpdateBrowserAppIcon();
+-  void SetWindowIcon(bool badged);
++  void UpdateBrowserAppIcon(KryptonAppIconUpdate& update);
++  bool SetWindowIcon(bool badged);
+ 
+   // Shows the custom Views system menu at the default location (top left).
+   void ShowViewsSystemMenuAtDefaultLocation();
+diff --git a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc b/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
+--- a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
++++ b/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
+@@ -415,7 +415,8 @@
+   // Use the profile icon as the browser window icon, if there is more
+   // than one profile. This makes alt-tab preview tabs show the profile-specific
+   // icon in the multi-profile case.
+-  if (UsesBrowserAppIcon()) {
++  if (UsesBrowserAppIcon() &&
++      browser_view_->browser()->GetProfile()->IsRegularProfile()) {
+     app_icon_changed_ = ObserveKryptonAppIcon(base::BindRepeating(
+         &BrowserDesktopWindowTreeHostWin::UpdateBrowserAppIcon,
+         weak_factory_.GetWeakPtr()));
+@@ -694,24 +695,22 @@
+          manager->GetProfileAttributesStorage().GetNumberOfProfiles() > 1;
+ }
+ 
+-void BrowserDesktopWindowTreeHostWin::UpdateBrowserAppIcon() {
+-  if (browser_view_->browser()->GetProfile()->IsOffTheRecord()) {
+-    return;
++void BrowserDesktopWindowTreeHostWin::UpdateBrowserAppIcon(
++    KryptonAppIconUpdate& update) {
++  ++update.windows;
++  if (SetWindowIcon(HasProfileBadge())) {
++    ++update.icon_pairs_loaded;
+   }
+   if (browser_window_property_manager_) {
+     browser_window_property_manager_->UpdateWindowProperties();
+   }
+-  // The native host supplies shared/badged handles even when the delegate
+-  // returns an empty image for a normal browser window.
+-  browser_widget_->UpdateWindowIcon();
+-  SetWindowIcon(HasProfileBadge());
+-}
+-
+-void BrowserDesktopWindowTreeHostWin::SetWindowIcon(bool badged) {
++}
++
++bool BrowserDesktopWindowTreeHostWin::SetWindowIcon(bool badged) {
+   const HWND hwnd = GetHWND();
+   const UINT dpi = GetDpiForWindow(hwnd);
+   if (!dpi) {
+-    return;
++    return false;
+   }
+   const bool incognito =
+       UsesBrowserAppIcon() &&
+@@ -735,16 +734,20 @@
+     }
+     return LoadKryptonWindowIcon(incognito, size);
+   };
+-  // WM_SETICON borrows these handles. Keep the old ones alive until both
+-  // messages have installed the replacements.
+-  auto previous_small = std::move(small_app_icon_);
+-  auto previous_large = std::move(large_app_icon_);
+-  small_app_icon_ = load(SM_CXSMICON, SM_CYSMICON);
+-  large_app_icon_ = load(SM_CXICON, SM_CYICON);
++  auto small_icon = load(SM_CXSMICON, SM_CYSMICON);
++  auto large_icon = load(SM_CXICON, SM_CYICON);
++  if (!small_icon.is_valid() || !large_icon.is_valid()) {
++    return false;
++  }
++
++  // WM_SETICON borrows both handles. Keep the old pair alive until replaced.
+   SendMessage(hwnd, WM_SETICON, ICON_SMALL,
+-              reinterpret_cast<LPARAM>(small_app_icon_.get()));
++              reinterpret_cast<LPARAM>(small_icon.get()));
+   SendMessage(hwnd, WM_SETICON, ICON_BIG,
+-              reinterpret_cast<LPARAM>(large_app_icon_.get()));
++              reinterpret_cast<LPARAM>(large_icon.get()));
++  small_app_icon_ = std::move(small_icon);
++  large_app_icon_ = std::move(large_icon);
++  return true;
+ }
+ 
+ void BrowserDesktopWindowTreeHostWin::ShowViewsSystemMenuAtDefaultLocation() {

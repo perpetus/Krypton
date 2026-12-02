@@ -600,6 +600,8 @@ base::expected<void, std::string> NativeMenus::Present(
     case KR_MENU_FORWARD_HISTORY:
     case KR_MENU_SITE_DATA:
     case KR_MENU_SECURITY:
+    case KR_MENU_QUICK_WINDOW_SPACES:
+    case KR_MENU_QUICK_WINDOW_PROFILES:
       break;
     default:
       return base::unexpected("This menu has no Chromium model.");
@@ -613,7 +615,8 @@ base::expected<void, std::string> NativeMenus::Present(
   const bool active_scoped =
       kind == KR_MENU_RELOAD || kind == KR_MENU_PAGE ||
       kind == KR_MENU_SIDEBAR || kind == KR_MENU_SITE_DATA ||
-      kind == KR_MENU_SECURITY ||
+      kind == KR_MENU_SECURITY || kind == KR_MENU_QUICK_WINDOW_SPACES ||
+      kind == KR_MENU_QUICK_WINDOW_PROFILES ||
       (kind == KR_MENU_ACTION &&
        ((target >> 56) == 2 || target == kTranslateAction ||
         target == kDictationAction || NativeExtensions::Handles(target))) ||
@@ -651,7 +654,8 @@ base::expected<void, std::string> NativeMenus::Present(
     }
     glyphs = &WorkspaceMenuModel::Glyph;
   } else if (kind == KR_MENU_SIDEBAR || kind == KR_MENU_SITE_DATA ||
-             kind == KR_MENU_SECURITY) {
+             kind == KR_MENU_SECURITY || kind == KR_MENU_QUICK_WINDOW_SPACES ||
+             kind == KR_MENU_QUICK_WINDOW_PROFILES) {
     source->model = context_menu_.Run(kind, target, tab);
     glyphs = kind == KR_MENU_SECURITY    ? &SiteInfoGlyph
              : kind == KR_MENU_SITE_DATA ? &SiteDataGlyph
@@ -780,9 +784,6 @@ base::expected<void, std::string> NativeMenus::Present(
     } else {
       model->AddItemWithStringId(kSleepTab, IDS_KRYPTON_SHORTCUT_SLEEP_TAB);
     }
-    if (source->IsCommandIdEnabled(kRenameTab)) {
-      source->tab_organize->AddItem(kRenameTab, u"Rename tab…");
-    }
     for (size_t i = model->GetItemCount(); i > 0; --i) {
       const size_t item = i - 1;
       if (model->GetTypeAt(item) == ui::MenuModel::TYPE_SEPARATOR &&
@@ -792,6 +793,9 @@ base::expected<void, std::string> NativeMenus::Present(
       }
     }
     source->tab_organize->AddItem(kChangeTabIcon, u"Change icon\u2026");
+    if (source->IsCommandIdEnabled(kRenameTab)) {
+      model->AddItem(kRenameTab, u"Rename tab…");
+    }
     model->AddSubMenu(kOrganizeTabMenu, u"Organize tab",
                       source->tab_organize.get());
     model->AddItemWithStringId(IDC_RESTORE_TAB, IDS_RESTORE_TAB);

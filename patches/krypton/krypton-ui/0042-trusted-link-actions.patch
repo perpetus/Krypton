@@ -1,0 +1,379 @@
+Route trusted hyperlink clicks to Glance, split view and Quick window
+
+Take the exact modifiers and the physical press distance from a dispatched
+click. Carry the marker along the verified navigation path and apply profile
+preferences in the browser. Keep the original navigation disposition available.
+
+--- a/third_party/blink/public/mojom/frame/triggering_event_info.mojom
++++ b/third_party/blink/public/mojom/frame/triggering_event_info.mojom
+@@ -15,7 +15,11 @@
+ 
+   // The navigation was triggered via a JS event with isTrusted() == false.
+   kFromUntrustedEvent,
+-  // Krypton: a trusted, unmodified Alt-left-click on an HTTP(S) HTML link.
+-  // Download disposition alone must never imply Glance intent.
++  // Krypton: a link opened through the page context menu.
+   kFromTrustedGlanceLink,
++  // Krypton: trusted default actions of a physical primary hyperlink click.
++  kFromTrustedPlainLink,
++  kFromTrustedShiftLink,
++  kFromTrustedAltLink,
++  kFromTrustedControlAltLink,
+ };
+--- a/third_party/blink/renderer/core/input/mouse_event_manager.h
++++ b/third_party/blink/renderer/core/input/mouse_event_manager.h
+@@ -152,6 +152,8 @@
+   bool MousePressed();
+   void ReleaseMousePress();
+ 
++  bool ShortPrimaryClick() const { return short_primary_click_; }
++
+   void SetMouseDownMayStartAutoscroll() {
+     mouse_down_may_start_autoscroll_ = true;
+   }
+@@ -259,6 +261,9 @@
+ 
+   int click_count_ = 0;
+ 
++  gfx::PointF primary_click_down_;
++  bool tracking_primary_click_ = false;
++  bool short_primary_click_ = false;
+   gfx::Point mouse_down_pos_;
+   base::TimeTicks mouse_down_timestamp_;
+   WebMouseEvent mouse_down_;
+--- a/third_party/blink/renderer/core/input/mouse_event_manager.cc
++++ b/third_party/blink/renderer/core/input/mouse_event_manager.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <cmath>
+ 
++#include "base/auto_reset.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "build/build_config.h"
+ #include "third_party/blink/public/common/features.h"
+@@ -373,6 +374,14 @@
+           ? event_type_names::kClick
+           : event_type_names::kAuxclick;
+ 
++  const auto delta = mouse_event.PositionInScreen() - primary_click_down_;
++  const base::AutoReset<bool> short_click(
++      &short_primary_click_, tracking_primary_click_ &&
++                                 mouse_event.button ==
++                                     WebPointerProperties::Button::kLeft &&
++                                 !mouse_event.FromTouch() &&
++                                 std::abs(delta.x()) <= 4.0f &&
++                                 std::abs(delta.y()) <= 4.0f);
+   return DispatchMouseEvent(click_target_node, click_event_type, mouse_event,
+                             nullptr, nullptr, false, pointer_id, pointer_type,
+                             pointer_down_target, pointer_up_target)
+@@ -637,6 +646,7 @@
+ }
+ 
+ void MouseEventManager::HandleMouseReleaseEventUpdateStates() {
++  tracking_primary_click_ = false;
+   ClearDragHeuristicState();
+   InvalidateClick();
+   frame_->GetEventHandler().GetSelectionController().SetMouseDownMayStartSelect(
+@@ -646,6 +656,10 @@
+ void MouseEventManager::HandleMousePressEventUpdateStates(
+     const WebMouseEvent& mouse_event) {
+   mouse_pressed_ = true;
++  tracking_primary_click_ =
++      mouse_event.button == WebPointerProperties::Button::kLeft &&
++      !mouse_event.FromTouch();
++  primary_click_down_ = mouse_event.PositionInScreen();
+   SetLastKnownMousePosition(mouse_event);
+   mouse_down_may_start_drag_ = false;
+   mouse_down_may_start_autoscroll_ = false;
+--- a/third_party/blink/renderer/core/input/event_handler.h
++++ b/third_party/blink/renderer/core/input/event_handler.h
+@@ -117,6 +117,9 @@
+       std::optional<HitTestRequest::HitNodeCb> hit_node_cb = std::nullopt);
+ 
+   bool MousePressed() const { return mouse_event_manager_->MousePressed(); }
++  bool ShortPrimaryClick() const {
++    return mouse_event_manager_->ShortPrimaryClick();
++  }
+   bool IsMousePositionUnknown() const {
+     return mouse_event_manager_->IsMousePositionUnknown();
+   }
+--- a/third_party/blink/renderer/core/html/html_anchor_element.h
++++ b/third_party/blink/renderer/core/html/html_anchor_element.h
+@@ -25,6 +25,7 @@
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_HTML_HTML_ANCHOR_ELEMENT_H_
+ 
+ #include "base/time/time.h"
++#include "third_party/blink/public/mojom/frame/triggering_event_info.mojom-blink-forward.h"
+ #include "third_party/blink/renderer/core/core_export.h"
+ #include "third_party/blink/renderer/core/dom/document.h"
+ #include "third_party/blink/renderer/core/execution_context/security_context.h"
+@@ -120,8 +121,7 @@
+   void RemovedFrom(ContainerNode&) override;
+   void NavigateToHyperlink(ResourceRequest,
+                            NavigationPolicy,
+-                           bool is_trusted,
+-                           bool is_glance_alt_link,
++                           mojom::blink::TriggeringEventInfo event_info,
+                            base::TimeTicks platform_time_stamp,
+                            KURL);
+   void HandleClick(MouseEvent&);
+--- a/third_party/blink/renderer/core/html/html_anchor_element.cc
++++ b/third_party/blink/renderer/core/html/html_anchor_element.cc
+@@ -27,6 +27,7 @@
+ #include <utility>
+ 
+ #include "base/command_line.h"
++#include "services/network/public/mojom/web_sandbox_flags.mojom-blink.h"
+ #include "base/metrics/histogram_macros.h"
+ #include "base/task/single_thread_task_runner.h"
+ #include "base/time/time.h"
+@@ -397,8 +398,7 @@
+ void HTMLAnchorElementBase::NavigateToHyperlink(
+     ResourceRequest request,
+     NavigationPolicy navigation_policy,
+-    bool is_trusted,
+-    bool is_glance_alt_link,
++    mojom::blink::TriggeringEventInfo event_info,
+     base::TimeTicks platform_time_stamp,
+     KURL completed_url) {
+   LocalDOMWindow* window = GetDocument().domWindow();
+@@ -426,11 +426,7 @@
+   AnchorElementUtils::EnforceBlobUrlNoopenerIfNeeded(frame_request,
+                                                      completed_url, *window);
+ 
+-  frame_request.SetTriggeringEventInfo(
+-      is_glance_alt_link
+-          ? mojom::blink::TriggeringEventInfo::kFromTrustedGlanceLink
+-      : is_trusted ? mojom::blink::TriggeringEventInfo::kFromTrustedEvent
+-                   : mojom::blink::TriggeringEventInfo::kFromUntrustedEvent);
++  frame_request.SetTriggeringEventInfo(event_info);
+   frame_request.SetInputStartTime(platform_time_stamp);
+ 
+   Frame* target_frame =
+@@ -539,14 +535,37 @@
+     return;
+   }
+ 
++  using EventInfo = mojom::blink::TriggeringEventInfo;
++  const auto& target = GetEffectiveTarget();
++  auto event_info = event.isTrusted() ? EventInfo::kFromTrustedEvent
++                                     : EventInfo::kFromUntrustedEvent;
++  const auto* origin = window->GetSecurityOrigin();
++  if (event.isTrusted() && event.type() == event_type_names::kClick &&
++      event.detail() > 0 && !event.metaKey() &&
++      !event.getModifierState("AltGraph") && frame &&
++      frame->GetEventHandler().ShortPrimaryClick() &&
++      !frame->GetSecurityContext()->IsSandboxed(
++          network::mojom::blink::WebSandboxFlags::kPopups) &&
++      (completed_url.ProtocolIs("http") || completed_url.ProtocolIs("https")) &&
++      origin->CanDisplay(completed_url)) {
++    if (event.shiftKey() && !event.ctrlKey() && !event.altKey()) {
++      event_info = EventInfo::kFromTrustedShiftLink;
++    } else if (event.altKey() && !event.shiftKey()) {
++      event_info = event.ctrlKey() ? EventInfo::kFromTrustedControlAltLink
++                                  : EventInfo::kFromTrustedAltLink;
++    } else if (!event.ctrlKey() && !event.shiftKey() && !event.altKey() &&
++               frame->IsOutermostMainFrame() &&
++               navigation_policy == kNavigationPolicyCurrentTab &&
++               (GetEffectiveTarget().empty() ||
++                EqualIgnoringAsciiCase(GetEffectiveTarget(), "_self")) &&
++               !origin->IsSameSiteWith(SecurityOrigin::Create(completed_url).get())) {
++      event_info = EventInfo::kFromTrustedPlainLink;
++    }
++  }
+   base::OnceClosure navigate_closure = blink::BindOnce(
+       &HTMLAnchorElementBase::NavigateToHyperlink, WrapWeakPersistent(this),
+-      std::move(request), navigation_policy, event.isTrusted(),
+-      event.isTrusted() && event.altKey() && !event.ctrlKey() &&
+-          !event.metaKey() && !event.shiftKey() && event.button() == 0 &&
+-          (completed_url.ProtocolIs("http") ||
+-           completed_url.ProtocolIs("https")),
+-      event.PlatformTimeStamp(), std::move(completed_url));
++      std::move(request), navigation_policy, event_info, event.PlatformTimeStamp(),
++      std::move(completed_url));
+ 
+   if (navigation_policy == kNavigationPolicyDownload) {
+     // We distinguish single/double click with some modifiers.
+--- a/content/renderer/render_frame_impl.cc
++++ b/content/renderer/render_frame_impl.cc
+@@ -5860,13 +5860,18 @@
+   // process: DownloadURL handles downloads, OpenURL handles all navigations
+   // that will end up in a different tab/window, and BeginNavigation handles
+   // everything else.
+-  // Krypton: the trusted event marker is carried through the existing OpenURL
+-  // metadata. HTTP(S) only, and only in explicitly enabled renderer processes.
+-  if (info->triggering_event_info ==
+-          blink::mojom::TriggeringEventInfo::kFromTrustedGlanceLink &&
++  // Preserve the original disposition for fallback in the browser.
++  using LinkEvent = blink::mojom::TriggeringEventInfo;
++  const auto link_event = info->triggering_event_info;
++  if ((link_event == LinkEvent::kFromTrustedPlainLink ||
++       link_event == LinkEvent::kFromTrustedShiftLink ||
++       link_event == LinkEvent::kFromTrustedAltLink ||
++       link_event == LinkEvent::kFromTrustedControlAltLink) &&
+       base::CommandLine::ForCurrentProcess()->HasSwitch("krypton-glance") &&
+-      url.SchemeIsHTTPOrHTTPS())
+-    info->navigation_policy = blink::kWebNavigationPolicyNewForegroundTab;
++      url.SchemeIsHTTPOrHTTPS()) {
++    OpenURL(std::move(info));
++    return;
++  }
+   if (info->navigation_policy == blink::kWebNavigationPolicyDownload) {
+     mojo::PendingRemote<blink::mojom::BlobURLToken> blob_url_token =
+         CloneBlobURLToken(info->blob_url_token);
+--- a/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
++++ b/chrome/browser/ui/browser_web_contents_delegate/browser_web_contents_delegate.cc
+@@ -7,6 +7,9 @@
+ #include "chrome/browser/ui/krypton_ui/buildflags.h"
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
+ #include "chrome/browser/ui/krypton_ui/browser_adapter.h"
++#include "chrome/browser/ui/krypton_ui/quick_window.h"
++#include "chrome/browser/ui/krypton_ui/workspace_session.h"
++#include "net/base/schemeful_site.h"
+ #include "chrome/browser/ui/krypton_ui/multi_page_controller.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+ #endif
+@@ -87,6 +90,7 @@
+ #include "content/public/browser/navigation_controller.h"
+ #include "content/public/browser/navigation_entry.h"
+ #include "content/public/browser/page_navigator.h"
++#include "content/public/browser/render_frame_host.h"
+ #include "content/public/browser/render_process_host.h"
+ #include "content/public/browser/render_widget_host_view.h"
+ #include "content/public/browser/site_instance.h"
+@@ -572,9 +576,10 @@
+ 
+ content::WebContents* BrowserWebContentsDelegate::OpenURLFromTab(
+     content::WebContents* source,
+-    const content::OpenURLParams& params,
++    const content::OpenURLParams& incoming,
+     base::OnceCallback<void(content::NavigationHandle&)>
+         navigation_handle_callback) {
++  content::OpenURLParams params(incoming);
+   TRACE_EVENT1("navigation", "BrowserWebContentsDelegate::OpenURLFromTab",
+                "source", source);
+ #if DCHECK_IS_ON()
+@@ -589,23 +594,59 @@
+   }
+ 
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
+-  if (params.triggering_event_info ==
+-          blink::mojom::TriggeringEventInfo::kFromTrustedGlanceLink &&
+-      source && params.url.SchemeIsHTTPOrHTTPS() && params.user_gesture) {
++  using LinkEvent = blink::mojom::TriggeringEventInfo;
++  const auto event = params.triggering_event_info;
++  if (source && params.url.SchemeIsHTTPOrHTTPS() && params.user_gesture &&
++      (event == LinkEvent::kFromTrustedGlanceLink ||
++       event == LinkEvent::kFromTrustedPlainLink ||
++       event == LinkEvent::kFromTrustedShiftLink ||
++       event == LinkEvent::kFromTrustedAltLink ||
++       event == LinkEvent::kFromTrustedControlAltLink)) {
+     auto* view = BrowserView::GetBrowserViewForBrowser(&*browser_);
+-    NavigateParams glance_params(&*browser_, params.url, params.transition);
+-    glance_params.FillNavigateParamsFromOpenURLParams(params);
+-    glance_params.source_contents = source;
+-    if (view && view->krypton_ui() && view->krypton_ui()->MultiPageEnabled())
+-      return view->krypton_ui()->OpenGlance(
+-          glance_params, std::move(navigation_handle_callback));
+-    // An experimental renderer paired with an older module retains Alt-link's
+-    // normal download behavior, using Chromium's original navigation metadata.
+-    glance_params.disposition = WindowOpenDisposition::kSaveToDisk;
+-    const auto handle = Navigate(&glance_params);
+-    if (handle && navigation_handle_callback)
+-      std::move(navigation_handle_callback).Run(*handle);
+-    return glance_params.navigated_or_inserted_contents;
++    auto* shell = view ? view->krypton_ui() : nullptr;
++    auto* tab = tabs::TabInterface::MaybeGetFromContents(source);
++    const bool in_window = tab && tab->GetBrowserWindowInterface() == &*browser_;
++    auto* frame = content::RenderFrameHost::FromID(
++        params.source_render_process_id, params.source_render_frame_id);
++    const bool allows_auxiliary = event == LinkEvent::kFromTrustedGlanceLink ||
++        (frame && frame->IsActive() &&
++         !frame->IsSandboxed(network::mojom::WebSandboxFlags::kPopups));
++    if (shell && in_window && allows_auxiliary &&
++        !krypton_ui::IsQuickWindow(*browser_)) {
++      const auto flags = shell->LinkLayoutFlags();
++      const bool auto_glance = event == LinkEvent::kFromTrustedPlainLink &&
++          params.disposition == WindowOpenDisposition::kCurrentTab &&
++          source->GetLastCommittedURL().SchemeIsHTTPOrHTTPS() &&
++          source->GetPrimaryMainFrame()->GetRoutingID() ==
++              params.source_render_frame_id &&
++          source->GetPrimaryMainFrame()->GetLastCommittedOrigin() ==
++              params.initiator_origin &&
++          (tab->IsPinned() || krypton_ui::EssentialForTab(source)) &&
++          net::SchemefulSite(source->GetLastCommittedURL()) !=
++              net::SchemefulSite(params.url) &&
++          !(flags & KR_LAYOUT_GLANCE_CROSS_SITE_OFF);
++      if (shell->MultiPageEnabled() &&
++          (auto_glance || event == LinkEvent::kFromTrustedGlanceLink ||
++           (event == LinkEvent::kFromTrustedShiftLink &&
++            !(flags & KR_LAYOUT_GLANCE_SHIFT_CLICK_OFF)))) {
++        NavigateParams glance_params(&*browser_, params.url, params.transition);
++        glance_params.FillNavigateParamsFromOpenURLParams(params);
++        glance_params.source_contents = source;
++        return shell->OpenGlance(glance_params, std::move(navigation_handle_callback),
++                                 auto_glance);
++      }
++      if (event == LinkEvent::kFromTrustedAltLink && shell->MultiPageEnabled()) {
++        params.disposition = WindowOpenDisposition::kNewSplitView;
++      }
++    }
++    if (shell && in_window && allows_auxiliary &&
++        event == LinkEvent::kFromTrustedControlAltLink &&
++        browser_->GetProfile()->IsRegularProfile()) {
++      if (auto* contents = krypton_ui::OpenQuickWindowForLink(
++              *browser_->GetProfile(), *source, params, navigation_handle_callback)) {
++        return contents;
++      }
++    }
+   }
+ #endif
+   // If the source is already split, navigate the other pane instead of
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -6,6 +6,7 @@
+ #include "chrome/browser/ui/krypton_ui/buildflags.h"
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
+ #include "chrome/browser/ui/krypton_ui/browser_adapter.h"
++#include "chrome/browser/ui/krypton_ui/quick_window.h"
+ #include "chrome/browser/ui/krypton_ui/multi_page_commands.h"
+ #include "chrome/browser/ui/krypton_ui/multi_page_menu.h"
+ #include "chrome/browser/ui/krypton_ui/multi_page_session.h"
+@@ -2018,17 +2019,6 @@
+                  : IDS_CONTENT_CONTEXT_OPENLINKNEWTAB);
+     }
+ 
+-#if BUILDFLAG(ENABLE_KRYPTON_UI)
+-    {
+-      auto* krypton_view =
+-          GetBrowser() ? BrowserView::GetBrowserViewForBrowser(GetBrowser())
+-                       : nullptr;
+-      if (params_.link_url.SchemeIsHTTPOrHTTPS() && krypton_view &&
+-          krypton_view->krypton_ui() &&
+-          krypton_view->krypton_ui()->MultiPageEnabled())
+-        menu_model_.AddItem(krypton_ui::kOpenLinkInGlance, u"Open in Glance");
+-    }
+-#endif
+     if (show_open_in_new_window) {
+       AddItemWithOptionalIcon(IDC_CONTENT_CONTEXT_OPENLINKNEWWINDOW,
+                               IDS_CONTENT_CONTEXT_OPENLINKNEWWINDOW,
+@@ -2230,6 +2220,19 @@
+     }
+ #endif  // !BUILDFLAG(IS_CHROMEOS)
+ 
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++    auto* link_browser = GetBrowser();
++    auto* view = link_browser
++                     ? BrowserView::GetBrowserViewForBrowser(link_browser)
++                     : nullptr;
++    if (show_open_in_new_tab && params_.link_url.SchemeIsHTTPOrHTTPS() &&
++        view && view->krypton_ui() &&
++        !krypton_ui::IsQuickWindow(*link_browser) &&
++        view->krypton_ui()->MultiPageEnabled()) {
++      menu_model_.AddItemWithStringId(krypton_ui::kOpenLinkInGlance,
++                                      IDS_KRYPTON_OPEN_LINK_IN_GLANCE);
++    }
++#endif
+     menu_model_.AddSeparator(ui::NORMAL_SEPARATOR);
+ 
+     // Send-Tab-To-Self (user's other devices), link level.

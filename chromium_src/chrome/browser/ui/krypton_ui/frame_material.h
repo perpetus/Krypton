@@ -13,7 +13,25 @@ namespace krypton_ui {
 // Widget property read by the upstream Windows frame host (patch 0020). Unset
 // keeps upstream behaviour; once set, the host follows the module's request.
 inline constexpr char kFrameMaterialProperty[] = "krypton_ui.frame_material";
-enum class FrameMaterial : uintptr_t { kUnset, kOpaque, kTransparent };
+enum class FrameMaterial : uintptr_t {
+  kUnset,
+  kOpaque,
+  kTransparent,
+  kMica,
+  kMicaAlt,
+  kAcrylic,
+};
+
+[[nodiscard]] inline bool HasNativeFrameMaterial(FrameMaterial material) {
+  return material == FrameMaterial::kMica ||
+         material == FrameMaterial::kMicaAlt ||
+         material == FrameMaterial::kAcrylic;
+}
+
+[[nodiscard]] inline bool HasTransparentFrame(FrameMaterial material) {
+  return material == FrameMaterial::kTransparent ||
+         HasNativeFrameMaterial(material);
+}
 
 [[nodiscard]] inline FrameMaterial FrameMaterialOf(
     const views::Widget* widget) {

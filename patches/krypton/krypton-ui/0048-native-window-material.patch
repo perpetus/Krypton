@@ -1,0 +1,49 @@
+diff --git a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc b/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
+--- a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
++++ b/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
+@@ -378,19 +378,23 @@
+   // an opaque frame, leading to graphical glitches behind the opaque frame.
+   // Instead, we use that function below to tell us whether the frame is
+   // currently native or opaque.
+-  if (!browser_view_ || !browser_widget_ || !GetWidget()->client_view() ||
+-      !browser_view_->GetIsNormalType() ||
++  if (!browser_view_ || !browser_widget_ || !GetWidget()->client_view()) {
++    return false;
++  }
++
++  const auto material = krypton_ui::FrameMaterialOf(GetWidget());
++  if (material != krypton_ui::FrameMaterial::kUnset) {
++    // The shell owns the frame paint, including quick windows. Reset the
++    // extension when going back to solid or entering fullscreen.
++    *insets = krypton_ui::HasTransparentFrame(material) && !IsFullscreen()
++                  ? gfx::Insets(-1)
++                  : gfx::Insets();
++    return true;
++  }
++  if (!browser_view_->GetIsNormalType() ||
+       !DesktopWindowTreeHostWin::ShouldUseNativeFrame()) {
+     return false;
+   }
+-
+-  // Krypton liquid glass: DWM's system backdrop fills the unpainted frame.
+-  if (krypton_ui::FrameMaterialOf(GetWidget()) ==
+-      krypton_ui::FrameMaterial::kTransparent) {
+-    *insets = gfx::Insets(-1);
+-    return true;
+-  }
+-
+   // Don't extend the glass in at all if it won't be visible.
+   *insets = gfx::Insets();
+   return true;
+@@ -552,9 +556,8 @@
+ bool BrowserDesktopWindowTreeHostWin::ShouldWindowContentsBeTransparent()
+     const {
+   CHECK(browser_view_);
+-  // Krypton liquid glass leaves the frame unpainted over DWM's backdrop.
+-  return krypton_ui::FrameMaterialOf(GetWidget()) ==
+-             krypton_ui::FrameMaterial::kTransparent &&
++  return krypton_ui::HasTransparentFrame(
++             krypton_ui::FrameMaterialOf(GetWidget())) &&
+          !IsFullscreen();
+ }
+ 

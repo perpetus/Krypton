@@ -486,6 +486,18 @@ source_set("native_headers") {
   }
 }
 
+if (krypton_ui_enabled) {
+  action("embed_url_rules") {
+    script = "embed_url_rules.py"
+    inputs = [ "//third_party/krypton_url_rules/data.min.json" ]
+    outputs = [ "$target_gen_dir/url_cleaning_rules.inc" ]
+    args = [
+      rebase_path(inputs[0], root_build_dir),
+      rebase_path(outputs[0], root_build_dir),
+    ]
+  }
+}
+
 source_set("native_windows") {
   sources = []
   public_deps = [ ":native_headers" ]
@@ -494,6 +506,8 @@ source_set("native_windows") {
       "agent_panel.cc",
       "agent_panel.h",
       "browser_adapter.cc",
+      "browser_icon.cc",
+      "browser_icon.h",
       "browser_folders.cc",
       "browser_service_callbacks.cc",
       "browser_services.cc",
@@ -548,10 +562,13 @@ source_set("native_windows") {
       "translation_menu_model.cc",
       "translation_menu_model.h",
       "url_drop.cc",
+      "url_cleaning.cc",
+      "url_cleaning.h",
     ]
     deps = [
       ":document_store",
       ":document_webui",
+      ":embed_url_rules",
       ":native_headers",
       "//base",
       "//base:i18n",
@@ -561,15 +578,19 @@ source_set("native_windows") {
       "//chrome/app:generated_resources",
       "//chrome/app/theme:chrome_unscaled_resources",
       "//chrome/app/theme:theme_resources",
+      "//chrome/browser:after_startup_task_utils",
       "//chrome/browser:browser_process",
       "//chrome/browser:helium_noise_settings_headers",
+      "//chrome/browser:icon_manager",
       "//chrome/browser:primitives",
+      "//chrome/browser:shell_integration",
       "//chrome/browser/actor/ui:actor_overlay_web_view",
       "//chrome/browser/app_mode",
       "//chrome/browser/browsing_data",
       "//chrome/browser/content_settings",
       "//chrome/browser/desktop_to_mobile_promos:utils",
       "//chrome/browser/devtools",
+      "//chrome/browser/download",
       "//chrome/browser/enterprise",
       "//chrome/browser/enterprise/data_protection:data_protection_view_lib",
       "//chrome/browser/enterprise/isolated_mode",
@@ -590,9 +611,11 @@ source_set("native_windows") {
       "//chrome/browser/prefs:util",
       "//chrome/browser/performance_manager/public/user_tuning",
       "//chrome/browser/profiles",
+      "//chrome/browser/profiles:misc",
       "//chrome/browser/profiles:profile",
       "//chrome/browser/profiles:profile_manager",
       "//chrome/browser/profiles:profile_util",
+      "//chrome/browser/taskbar",
       "//chrome/browser/renderer_context_menu",
       "//chrome/browser/search_engines",
       "//chrome/browser/sessions",
@@ -602,6 +625,7 @@ source_set("native_windows") {
       "//chrome/browser/tab_list",
       "//chrome/browser/themes",
       "//chrome/browser/translate",
+      "//chrome/browser/win",
       "//chrome/browser/ui:accelerator_table",
       "//chrome/browser/ui:accelerator_utils_headers",
       "//chrome/browser/ui/browser_shortcuts",
@@ -768,6 +792,7 @@ source_set("native_windows") {
       "//chrome/common:constants",
       "//chrome/common:mojo_bindings",
       "//chrome/common:non_code_constants",
+      "//chrome/installer/util:with_no_strings",
       "//components/autofill/core/common:features",
       "//components/browsing_data/content",
       "//components/collaboration/public",

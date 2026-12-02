@@ -1,0 +1,79 @@
+Use window bounds for Krypton quick windows.
+
+Quick windows use the native shell instead of a Views toolbar. Keep their
+explicit bounds out of generic popup placement persistence and require a
+Views toolbar before converting popup bounds or painting its frame.
+
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -12,6 +12,7 @@
+ #include "chrome/browser/ui/krypton_ui/multi_page_controller.h"
+ #include "chrome/browser/ui/krypton_ui/native_location_bar.h"
+ #include "chrome/browser/ui/krypton_ui/native_toolbar.h"
++#include "chrome/browser/ui/krypton_ui/quick_window.h"
+ #include "ui/views/controls/message_box_view.h"
+ #include "ui/views/window/dialog_delegate.h"
+ #endif
+@@ -4375,6 +4376,11 @@
+ }
+ 
+ bool BrowserView::ShouldSaveWindowPlacement() const {
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  if (krypton_ui::IsQuickWindow(*browser_)) {
++    return false;
++  }
++#endif
+   // If IsFullscreen() is true, we've just changed into fullscreen mode, and
+   // we're catching the going-into-fullscreen sizing and positioning calls,
+   // which we want to ignore.
+@@ -4391,7 +4397,7 @@
+   if (chrome::SavedBoundsAreContentBounds(browser_.get())) {
+     // Invert the transformation done in GetSavedWindowPlacement().
+     gfx::Size client_size = GetFrameView()->GetBoundsForClientView().size();
+-    if (IsToolbarVisible()) {
++    if (toolbar_ && IsToolbarVisible()) {
+       client_size.Enlarge(0, -toolbar_->GetPreferredSize().height());
+     }
+     saved_bounds.set_size(client_size);
+@@ -4403,6 +4409,18 @@
+     const views::Widget* widget,
+     gfx::Rect* bounds,
+     ui::mojom::WindowShowState* show_state) const {
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  if (krypton_ui::IsQuickWindow(*browser_)) {
++    // Quick-window bounds describe the entire window, including its shell.
++    *bounds = BrowserInitState::From(browser_.get())->override_bounds();
++    if (bounds->IsEmpty()) {
++      chrome::GetSavedWindowBoundsAndShowState(browser_.get(), bounds,
++                                               show_state);
++    }
++    *show_state = ui::mojom::WindowShowState::kNormal;
++    return true;
++  }
++#endif
+   chrome::GetSavedWindowBoundsAndShowState(browser_.get(), bounds, show_state);
+   // TODO(crbug.com/40092782): Generalize this code for app and non-app popups?
+   if (chrome::SavedBoundsAreContentBounds(browser_.get()) &&
+@@ -4413,7 +4431,7 @@
+     // - the size of the content area (inner size).
+     // We need to use these values to determine the appropriate size and
+     // position of the resulting window.
+-    if (IsToolbarVisible()) {
++    if (toolbar_ && IsToolbarVisible()) {
+       // If we're showing the toolbar, we need to adjust |*bounds| to include
+       // its desired height, since the toolbar is considered part of the
+       // window's client area as far as GetWindowBoundsForClientBounds is
+--- a/chrome/browser/ui/views/frame/opaque_browser_frame_view.cc
++++ b/chrome/browser/ui/views/frame/opaque_browser_frame_view.cc
+@@ -567,8 +567,9 @@
+ }
+ 
+ bool OpaqueBrowserFrameView::IsToolbarVisible() const {
+-  return GetBrowserView()->IsToolbarVisible() &&
+-         !GetBrowserView()->toolbar()->GetPreferredSize().IsEmpty();
++  const auto* toolbar = GetBrowserView()->toolbar();
++  return toolbar && GetBrowserView()->IsToolbarVisible() &&
++         !toolbar->GetPreferredSize().IsEmpty();
+ }
+ 
+ int OpaqueBrowserFrameView::GetTopAreaHeight() const {

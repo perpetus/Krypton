@@ -14,16 +14,22 @@ namespace ui {
 class MenuModel;
 }
 namespace krypton_ui {
+class NativeImages;
 class WindowSession;
 class SidebarServices {
  public:
   using TabIdentity = base::RepeatingCallback<KrTabId(tabs::TabInterface&)>;
-  SidebarServices(BrowserWindowInterface&, WindowSession&, TabIdentity);
+  SidebarServices(BrowserWindowInterface&,
+                  WindowSession&,
+                  NativeImages&,
+                  TabIdentity);
   ~SidebarServices();
   SidebarServices(const SidebarServices&) = delete;
   SidebarServices& operator=(const SidebarServices&) = delete;
   void Initialize();
   void DownloadCommand(KrDownloadId id, uint32_t command);
+  void UpdateDownloadImageScale(float scale);
+  void DismissQuickWindowDownload(KrDownloadId id);
   void MediaCommand(KrMediaId id, uint32_t command);
   void MediaSeek(KrMediaId id, double seconds);
   void LibraryVisibility(uint32_t section, bool visible);

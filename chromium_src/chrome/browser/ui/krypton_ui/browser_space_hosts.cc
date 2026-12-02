@@ -38,6 +38,7 @@
 #include "chrome/browser/ui/krypton_ui/hosted_browser_widget.h"
 #include "chrome/browser/ui/krypton_ui/native_menus.h"
 #include "chrome/browser/ui/krypton_ui/native_toolbar.h"
+#include "chrome/browser/ui/krypton_ui/quick_window.h"
 #include "chrome/browser/ui/krypton_ui/space_hosts.h"
 #include "chrome/browser/ui/krypton_ui/space_profiles.h"
 #include "chrome/browser/ui/krypton_ui/workspace_session.h"
@@ -300,6 +301,7 @@ void BrowserAdapter::OnBrowserWindowInitialized() {
     return;
   }
   browser_initialized_ = true;
+  UpdateQuickWindowShortcut();
   if (hosted_) {
     // These services now exist. A new host stays inactive until the coordinator
     // explicitly presents it after CreateBrowserWindow has returned.
@@ -689,6 +691,10 @@ void BrowserAdapter::SchedulePublishSpaceProfiles() {
 
 void BrowserAdapter::PublishSpaceProfiles() {
   space_profiles_scheduled_ = false;
+  if (IsQuickWindow(*browser_)) {
+    PublishQuickWindowInfo();
+    return;
+  }
   const auto* api = session_.api();
   if (closed_ || !api || !KR_HAS_SLOT(api, KrShellUI, set_space_profiles) ||
       !api->set_space_profiles) {

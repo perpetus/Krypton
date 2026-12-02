@@ -69,9 +69,11 @@
 #include "chrome/browser/ui/krypton_ui/agent_panel.h"
 #include "chrome/browser/ui/krypton_ui/browser_service_model.h"
 #include "chrome/browser/ui/krypton_ui/browser_services.h"
+#include "chrome/browser/ui/krypton_ui/browser_icon.h"
 #include "chrome/browser/ui/krypton_ui/command_bar_entry.h"
 #include "chrome/browser/ui/krypton_ui/document_store.h"
 #include "chrome/browser/ui/krypton_ui/essential_prefs.h"
+#include "chrome/browser/ui/krypton_ui/layout_menus.h"
 #include "chrome/browser/ui/krypton_ui/layout_prefs.h"
 #include "chrome/browser/ui/krypton_ui/module.h"
 #include "chrome/browser/ui/krypton_ui/native_backdrop.h"
@@ -141,6 +143,7 @@
 #include "ui/events/win/events_win_utils.h"
 #include "ui/gfx/image/image_skia_operations.h"
 #include "ui/native_theme/native_theme.h"
+#include "ui/native_theme/os_settings_provider.h"
 #include "ui/views/widget/widget.h"
 #include "ui/views/win/hwnd_util.h"
 
@@ -265,6 +268,13 @@ private:
   void DidStartNavigation(content::NavigationHandle *handle) override {
     if (!handle->IsInPrimaryMainFrame() || handle->IsSameDocument()) {
       return;
+    }
+    if (tab_ && tab_->IsActivated() && IsQuickWindow(*owner_->browser_)) {
+      ++owner_->quick_window_profile_request_;
+      owner_->quick_window_menu_action_.Reset();
+      if (!handle->GetURL().IsAboutBlank()) {
+        owner_->OnQuickWindowNavigationStarted();
+      }
     }
     primary_loading = true;
     navigation = handle->GetNavigationId();
@@ -683,6 +693,7 @@ BrowserAdapter::~BrowserAdapter() {
 }
 
 void BrowserAdapter::InitializeServices() {
+  quick_window_address_only_ = IsAddressOnlyQuickWindow(*browser_);
   CHECK(!services_initialized_);
   services_initialized_ = true;
   toolbar_->Initialize();
@@ -751,15 +762,49 @@ base::expected<void, std::string> BrowserAdapter::Attach() {
                                 weak_factory_.GetWeakPtr()));
   }
   // Window-level settings and the Space catalog belong to the frame's profile.
+  if (!browser_->GetProfile()->IsOffTheRecord()) {
+    MigrateLayoutPrefs(WindowPrefs());
+  }
   layout_prefs_.Init(&WindowPrefs());
+  browser_icon_changed_ = ObserveBrowserIcon(base::BindRepeating(
+      &BrowserAdapter::PublishLayout, weak_factory_.GetWeakPtr()));
   const auto publish_layout = base::BindRepeating(
       &BrowserAdapter::PublishLayout, base::Unretained(this));
   layout_prefs_.Add(kLayoutFlagsPref, publish_layout);
   layout_prefs_.Add(kSidebarWidthPref, publish_layout);
-  for (const char *name :
-       {kColorSchemePref, kMenuMaterialPref, kAppearanceFlagsPref,
-        kIconPackPref, kGlassModePref, kAgentChatNewTabOverridePref}) {
+  layout_prefs_.Add(
+      kGlancePromptAnsweredPref,
+      base::BindRepeating(
+          [](base::WeakPtr<BrowserAdapter> self) {
+            if (self && self->multi_page_ &&
+                self->WindowPrefs().GetBoolean(kGlancePromptAnsweredPref)) {
+              self->multi_page_->ClearGlancePrompt();
+            }
+          },
+          weak_factory_.GetWeakPtr()));
+  if (IsQuickWindow(*browser_)) {
+    layout_prefs_.Add(
+        kQuickWindowIntroDismissedPref,
+        base::BindRepeating(&BrowserAdapter::PublishQuickWindowInfo,
+                            weak_factory_.GetWeakPtr()));
+    std::ignore = ProfileDirectory();
+  }
+  for (const char* name :
+       {kColorSchemePref, kMenuMaterialPref, kWindowMaterialPref,
+        kAppearanceFlagsPref, kIconPackPref, kGlassModePref,
+        kAgentChatNewTabOverridePref}) {
     layout_prefs_.Add(name, publish_layout);
+  }
+  if (!hosted_) {
+    frame_settings_changed_ =
+        ui::OsSettingsProvider::RegisterOsSettingsChangedCallback(
+            base::BindRepeating(
+                [](base::WeakPtr<BrowserAdapter> owner, bool) {
+                  if (owner) {
+                    owner->UpdateFrameMaterial();
+                  }
+                },
+                weak_factory_.GetWeakPtr()));
   }
   if (auto *registry = krypton::privacy::GetRegistry()) {
     agent_privacy_changed_ = registry->Observe(base::BindRepeating(
@@ -813,6 +858,7 @@ base::expected<void, std::string> BrowserAdapter::Attach() {
   image_scale_ = display::Screen::Get()
                      ->GetDisplayNearestWindow(view_->GetNativeWindow())
                      .device_scale_factor();
+  sidebar_->UpdateDownloadImageScale(image_scale_);
   model->AddObserver(this);
   for (int index = 0; index < model->count(); ++index) {
     Insert(*model->GetTabAtIndex(index), base::checked_cast<size_t>(index));
@@ -886,6 +932,7 @@ void BrowserAdapter::Close() {
     ApplyWorkspaceTheme(value, true);
   }
   closed_ = true;
+  ReleaseQuickWindowShortcut();
   shortcuts_suspended_ = false;
   shortcut_catalog_requested_ = false;
   agent_panel_.reset();
@@ -894,9 +941,11 @@ void BrowserAdapter::Close() {
   page_corner_overlays_.reset();
   TabStripModelObserver::StopObservingAll(this);
   layout_prefs_.RemoveAll();
+  browser_icon_changed_ = {};
   essential_restore_ = {};
   fullscreen_changed_ = {};
   agent_privacy_changed_ = {};
+  frame_settings_changed_ = {};
   weak_factory_.InvalidateWeakPtrs();
   if (extensions_) {
     extensions_->Close();
@@ -1556,20 +1605,32 @@ void BrowserAdapter::PublishActions() {
   }
 }
 
+uint32_t BrowserAdapter::LinkLayoutFlags() const {
+  return ReadLayoutPrefs(WindowPrefs()).flags;
+}
+
 void BrowserAdapter::PublishLayout() {
+  UpdateQuickWindowShortcut();
   const auto *api = session_.api();
   if (!api || closed_) {
     return;
   }
   const auto layout = ReadLayoutPrefs(WindowPrefs());
   api->set_layout_prefs(api->self, &layout);
+  UpdateFrameCornerPreference(WindowFlags(), layout.flags);
   if (KR_HAS_SLOT(api, KrShellUI, set_appearance_prefs) &&
       api->set_appearance_prefs) {
-    const bool agent_enabled = browser_->GetProfile()->IsRegularProfile() &&
-                               krypton_agent::IsProductionAgentEnabled();
-    const auto appearance = ReadAppearancePrefs(WindowPrefs(), agent_enabled);
+    const bool regular_profile = browser_->GetProfile()->IsRegularProfile();
+    const bool agent_enabled =
+        regular_profile && krypton_agent::IsProductionAgentEnabled();
+    auto appearance = ReadAppearancePrefs(WindowPrefs(), agent_enabled);
+    appearance.browser_icon = SelectedBrowserIcon();
+    if (regular_profile) {
+      appearance.flags |= KR_APPEARANCE_BROWSER_ICON_AVAILABLE;
+    }
     api->set_appearance_prefs(api->self, &appearance);
   }
+  UpdateFrameMaterial();
 }
 
 base::ScopedClosureRunner
@@ -1687,6 +1748,15 @@ void BrowserAdapter::RenameTab(KrTabId id, std::string title) {
     return;
   }
   SetCustomTitleForTab(contents, title);
+  if (const auto essential_id = EssentialForTab(contents)) {
+    const auto catalog = ReadEssentials(*browser_->GetProfile()->GetPrefs());
+    const auto entry =
+        std::ranges::find(catalog.items, essential_id, &Essential::id);
+    if (entry != catalog.items.end()) {
+      std::ignore = SaveEssential(*browser_->GetProfile()->GetPrefs(),
+                                  essential_id, entry->url, title);
+    }
+  }
   SavePinnedTabMetadata(*tab);
   if (auto* service =
           SessionServiceFactory::GetForProfile(browser_->GetProfile())) {
@@ -1831,8 +1901,23 @@ void BrowserAdapter::TakeKeyboardFocus() {
 bool BrowserAdapter::ExecuteNativeShortcut(int command) {
   auto *tab = browser_->GetActiveTabInterface();
   switch (command) {
+    case kShortcutCopyCleanLink:
+      CopyCurrentLink(/*strip_tracking=*/true);
+      return true;
     case kShortcutQuickWindow:
       return OpenQuickWindow(*browser_->GetProfile(), GURL());
+    case kShortcutToggleTopBarPin: {
+      auto& prefs = WindowPrefs();
+      auto layout = ReadLayoutPrefs(prefs);
+      if (!view_->GetIsNormalType() ||
+          !(layout.flags & KR_LAYOUT_FRAMELESS_MODE) ||
+          !IsLayoutCommandEnabled(layout.flags, kPinTop)) {
+        return false;
+      }
+      layout.flags = ApplyLayoutCommand(layout.flags, kPinTop);
+      WriteLayoutPrefs(prefs, layout);
+      return true;
+    }
     case kShortcutSleepTab:
       if (tab) {
         SleepTab(Identity(*tab));
@@ -1874,6 +1959,10 @@ bool BrowserAdapter::ExecuteNativeShortcut(int command) {
 }
 
 void BrowserAdapter::ShortcutsChanged() {
+  UpdateQuickWindowShortcut();
+  if (IsQuickWindow(*browser_)) {
+    PublishQuickWindowInfo();
+  }
   if (!shortcut_catalog_requested_) {
     return;
   }
@@ -1901,6 +1990,23 @@ bool BrowserAdapter::HandleUnhandledKey(const MSG &message) {
                                         message.time,
                                         {message.pt.x, message.pt.y}});
   const int flags = key.flags();
+  if (IsQuickWindow(*browser_) &&
+      !(flags & (ui::EF_ALT_DOWN | ui::EF_SHIFT_DOWN | ui::EF_ALTGR_DOWN))) {
+    const bool promote = message.wParam == 'O' && (flags & ui::EF_CONTROL_DOWN);
+    const bool close = message.wParam == VK_ESCAPE &&
+                       !(flags & ui::EF_CONTROL_DOWN) &&
+                       quick_window_address_only_;
+    const auto* method = view_->GetWidget()->GetInputMethod();
+    const auto* client = method ? method->GetTextInputClient() : nullptr;
+    if ((promote || close) && (!client || !client->HasCompositionText()) &&
+        !menus_->HasOpenMenu()) {
+      if (close) {
+        return CloseAddressOnlyQuickWindow();
+      }
+      return session_.Defer(base::BindOnce(&BrowserAdapter::PromoteQuickWindow,
+                                           weak_factory_.GetWeakPtr()));
+    }
+  }
   if (MultiPageEnabled()) {
     if (auto *contents = browser_->GetTabStripModel()->GetActiveWebContents()) {
       const auto *dialogs =
@@ -2019,6 +2125,7 @@ void BrowserAdapter::PublishTheme() {
                           ui::ColorProviderKey::ForcedColors::kNone,
                       view_->GetColorProvider()->GetColor(ui::kColorAccent)};
   api->set_theme(api->self, &theme);
+  UpdateFrameMaterial();
   if (published_workspace_fallback_accent_ &&
       *published_workspace_fallback_accent_ != theme.accent) {
     PublishWorkspaces();
@@ -2040,45 +2147,161 @@ void BrowserAdapter::PublishTheme() {
   ScheduleActions();
 }
 
-void BrowserAdapter::UpdateFrameMaterial() {
-  auto *widget = view_->GetWidget();
-  // The frame owns the HWND's DWM material; hosts share it.
-  if (!widget || closed_ || hosted_) {
+void BrowserAdapter::UpdateFrameCornerPreference(uint32_t window_flags,
+                                                 uint32_t layout_flags) {
+  if (hosted_ || !view_->GetIsNormalType()) {
     return;
   }
-  // Glass, or an open Agent panel whose backdrop lies behind the content.
-  const auto material = backdrop_->transparent() || backdrop_->has_hole()
-                            ? FrameMaterial::kTransparent
-                            : FrameMaterial::kOpaque;
+  const bool frameless = layout_flags & KR_LAYOUT_FRAMELESS_MODE;
+  if (!frameless && !frame_corner_preference_) {
+    return;
+  }
+  const bool square =
+      window_flags &
+      (KR_WINDOW_MAXIMIZED | KR_WINDOW_FULLSCREEN | KR_WINDOW_TAB_FULLSCREEN);
+  const DWM_WINDOW_CORNER_PREFERENCE preference = !frameless ? DWMWCP_DEFAULT
+                                                  : square   ? DWMWCP_DONOTROUND
+                                                             : DWMWCP_ROUND;
+  const auto value = static_cast<uint32_t>(preference);
+  if (frame_corner_preference_ == value) {
+    return;
+  }
+  if (const HWND window = views::HWNDForView(&*view_)) {
+    frame_corner_preference_ = value;
+    DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, &preference,
+                          sizeof(preference));
+  }
+}
+
+void BrowserAdapter::NotifyBackgroundTabOpened(
+    BrowserWindowInterface& browser) {
+  if (browser.IsDeleteScheduled()) {
+    return;
+  }
+  auto* view = BrowserView::GetBrowserViewForBrowser(&browser);
+  auto* adapter = view ? view->krypton_ui() : nullptr;
+  if (!adapter || !adapter->presented() || !adapter->ready() ||
+      adapter->closed_ || !view->GetIsNormalType() ||
+      !view->GetWidget()->IsVisible() || view->GetWidget()->IsMinimized() ||
+      !(adapter->LinkLayoutFlags() & KR_LAYOUT_FRAMELESS_MODE) ||
+      adapter->anchors_.GetBounds({AnchorKind::kElement, KR_ELEMENT_NEW_TAB})) {
+    return;
+  }
+  adapter->Notify(l10n_util::GetStringUTF8(IDS_KRYPTON_BACKGROUND_TAB_OPENED));
+}
+
+void BrowserAdapter::UpdateFrameMaterial() {
+  if (closed_) {
+    return;
+  }
+  if (hosted_) {
+    if (presented_ && frame_) {
+      frame_->UpdateFrameMaterial();
+    }
+    return;
+  }
+  if (frame_material_update_pending_) {
+    return;
+  }
+  // FrameTypeChanged can replace the frame view. Wait for theme propagation
+  // to release its child-list locks, even if a nested native loop runs.
+  const uint64_t generation = ++frame_material_generation_;
+  frame_material_update_pending_ =
+      base::SingleThreadTaskRunner::GetCurrentDefault()->PostNonNestableTask(
+          FROM_HERE, base::BindOnce(&BrowserAdapter::ApplyFrameMaterial,
+                                    weak_factory_.GetWeakPtr(), generation));
+}
+
+void BrowserAdapter::ApplyFrameMaterial(uint64_t generation) {
+  if (closed_ || generation != frame_material_generation_) {
+    return;
+  }
+  frame_material_update_pending_ = false;
+  auto* widget = view_->GetWidget();
+  if (!widget || widget->IsClosed() || browser_->IsDeleteScheduled()) {
+    return;
+  }
   const HWND window = views::HWNDForWidget(widget);
-  if (material == FrameMaterial::kTransparent) {
-    // DWM tints acrylic, and its inactive fallback, by the immersive mode.
-    // Follow the module's resolved base rather than Chromium's color mode,
-    // or a dark theme over light acrylic reads as white.
-    const KrColor base = backdrop_->base();
+  if (!window) {
+    return;
+  }
+
+  // A hosted Space paints its own client area and shares this HWND.
+  auto* presenter = space_hosts_ ? space_hosts_->presented() : nullptr;
+  if (!presenter) {
+    presenter = this;
+  }
+  auto& paint = *presenter->backdrop_;
+  const auto current = FrameMaterialOf(widget);
+  const auto& settings = ui::OsSettingsProvider::Get();
+  const bool force_solid =
+      settings.PrefersReducedTransparency() || settings.ForcedColorsActive() ||
+      ui::NativeTheme::GetInstanceForNativeUi()->forced_colors() !=
+          ui::ColorProviderKey::ForcedColors::kNone ||
+      ((WindowFlags() | presenter->WindowFlags()) &
+       (KR_WINDOW_FULLSCREEN | KR_WINDOW_TAB_FULLSCREEN));
+  auto material = FrameMaterial::kOpaque;
+  if (!force_solid && paint.wants_native_material()) {
+    switch (WindowPrefs().GetInteger(kWindowMaterialPref)) {
+      case KR_WINDOW_MATERIAL_MICA:
+        material = FrameMaterial::kMica;
+        break;
+      case KR_WINDOW_MATERIAL_MICA_ALT:
+        material = FrameMaterial::kMicaAlt;
+        break;
+      case KR_WINDOW_MATERIAL_ACRYLIC:
+        material = FrameMaterial::kAcrylic;
+        break;
+    }
+  } else if (backdrop_->has_hole() ||
+             (!force_solid && backdrop_->transparent())) {
+    // Preserve the Agent cutout and legacy glass paths.
+    material = FrameMaterial::kTransparent;
+  }
+  if (HasTransparentFrame(material)) {
+    // Use the presented Space's resolved base for DWM's dark mode.
+    const KrColor base = paint.base();
     const BOOL dark = ((base >> 16) & 255) * 299 + ((base >> 8) & 255) * 587 +
                           (base & 255) * 114 <
                       128000;
-    DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark,
-                          sizeof(dark));
+    if (native_frame_dark_ != static_cast<bool>(dark) &&
+        SUCCEEDED(DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
+                                        &dark, sizeof(dark)))) {
+      native_frame_dark_ = static_cast<bool>(dark);
+    }
+  } else {
+    native_frame_dark_.reset();
   }
-  const auto current = FrameMaterialOf(widget);
-  // Upstream behaviour stays untouched until the module first asks for glass.
-  if (current == material || (current == FrameMaterial::kUnset &&
-                              material == FrameMaterial::kOpaque)) {
-    return;
+  bool frame_type_changed = false;
+  if (current != material && !(current == FrameMaterial::kUnset &&
+                               material == FrameMaterial::kOpaque)) {
+    // Mica also restores the stock fallback behind the opaque compositor.
+    auto type = DWMSBT_MAINWINDOW;
+    if (material == FrameMaterial::kMicaAlt) {
+      type = DWMSBT_TABBEDWINDOW;
+    } else if (material == FrameMaterial::kTransparent ||
+               material == FrameMaterial::kAcrylic) {
+      type = DWMSBT_TRANSIENTWINDOW;
+    }
+    if (FAILED(DwmSetWindowAttribute(window, DWMWA_SYSTEMBACKDROP_TYPE, &type,
+                                     sizeof(type)))) {
+      material = FrameMaterial::kOpaque;
+    }
+    if (current != material) {
+      widget->SetNativeWindowProperty(
+          kFrameMaterialProperty,
+          reinterpret_cast<void*>(static_cast<uintptr_t>(material)));
+      frame_type_changed =
+          HasTransparentFrame(current) != HasTransparentFrame(material);
+    }
   }
-  widget->SetNativeWindowProperty(
-      kFrameMaterialProperty,
-      reinterpret_cast<void *>(static_cast<uintptr_t>(material)));
-  // Acrylic samples what is behind the window; upstream's default for
-  // redirection-free browser windows is Mica.
-  const DWM_SYSTEMBACKDROP_TYPE type = material == FrameMaterial::kTransparent
-                                           ? DWMSBT_TRANSIENTWINDOW
-                                           : DWMSBT_MAINWINDOW;
-  DwmSetWindowAttribute(window, DWMWA_SYSTEMBACKDROP_TYPE, &type, sizeof(type));
-  // Re-evaluates the DWM frame extension and compositor transparency.
-  widget->FrameTypeChanged();
+  if (paint.SetNativeMaterialActive(HasNativeFrameMaterial(material))) {
+    presenter->UpdatePageCornerOverlays();
+    presenter->view_->SchedulePaint();
+  }
+  if (frame_type_changed) {
+    widget->FrameTypeChanged();
+  }
 }
 
 void BrowserAdapter::UpdateAgentSurface() {
@@ -2125,7 +2348,8 @@ void BrowserAdapter::UpdatePageCornerOverlays() {
   }
   const float radius = contents->GetBackgroundRadii().upper_left();
   const bool enabled =
-      !backdrop_->transparent() && radius > 0 &&
+      !backdrop_->transparent() && !backdrop_->native_material_active() &&
+      radius > 0 &&
       !(WindowFlags() & (KR_WINDOW_FULLSCREEN | KR_WINDOW_TAB_FULLSCREEN)) &&
       !contents->IsInSplitView() && !(multi_page_ && multi_page_->active());
   if (enabled && !page_corner_overlays_) {
@@ -2138,23 +2362,38 @@ void BrowserAdapter::UpdatePageCornerOverlays() {
 }
 
 void BrowserAdapter::PublishWindowState() {
+  UpdateQuickWindowActivation();
+  if (browser_initialized_ && !closed_) {
+    const bool active = browser_->GetWindow()->IsActive();
+    if (std::exchange(published_quick_destination_active_, active) != active &&
+        active) {
+      UpdateQuickWindowShortcut();
+      RefreshQuickWindowsForProfile();
+    }
+  }
   if (browser_services_) {
     browser_services_->OnWindowState(WindowFlags());
   }
   if (!ready() || closed_) {
     return;
   }
-  auto result = session_.UpdateWindowState(WindowFlags());
+  const auto window_flags = WindowFlags();
+  UpdateFrameCornerPreference(window_flags, LinkLayoutFlags());
+  auto result = session_.UpdateWindowState(window_flags);
   if (!result.has_value()) {
     Fail(std::move(result.error()));
     return;
   }
+  UpdateFrameMaterial();
   anchors_.RefreshGeometry();
   const auto scale = display::Screen::Get()
                          ->GetDisplayNearestWindow(view_->GetNativeWindow())
                          .device_scale_factor();
   if (image_scale_ != scale) {
     image_scale_ = scale;
+    if (sidebar_) {
+      sidebar_->UpdateDownloadImageScale(scale);
+    }
     for (const auto &[id, state] : tabs_) {
       state->image_dirty = true;
       if (auto *tab = FindTab(id)) {
@@ -2224,9 +2463,9 @@ KrBrowser BrowserAdapter::MakeBrowser() {
   };
   if (!sidebar_) {
     sidebar_ = std::make_unique<SidebarServices>(
-        *browser_, session_, base::BindRepeating([](tabs::TabInterface &tab) {
-          return Identity(tab);
-        }));
+        *browser_, session_, images_,
+        base::BindRepeating(
+            [](tabs::TabInterface& tab) { return Identity(tab); }));
   }
   host.download_command = [](void *self, KrDownloadId id,
                              uint32_t command) noexcept {
@@ -2240,6 +2479,7 @@ KrBrowser BrowserAdapter::MakeBrowser() {
         },
         owner.weak_factory_.GetWeakPtr(), id, command));
   };
+  host.begin_download_drag = [](void*, KrDownloadId) noexcept {};
   host.media_command = [](void *self, KrMediaId id, uint32_t command) noexcept {
     auto &owner = *static_cast<BrowserAdapter *>(self);
     std::ignore = owner.session_.Defer(base::BindOnce(
@@ -2291,24 +2531,37 @@ KrBrowser BrowserAdapter::MakeBrowser() {
       return;
     }
     const KrAppearancePrefs copy{
-        sizeof(KrAppearancePrefs),
+        std::min(value->struct_size, sizeof(KrAppearancePrefs)),
         value->color_scheme,
         value->menu_material,
         value->flags,
         KR_HAS_FIELD(value, KrAppearancePrefs, icon_pack) ? value->icon_pack
                                                           : KR_ICON_PACK_FLUENT,
         KR_HAS_FIELD(value, KrAppearancePrefs, glass_mode) ? value->glass_mode
-                                                           : KR_GLASS_OFF};
+                                                           : KR_GLASS_OFF,
+        KR_HAS_FIELD(value, KrAppearancePrefs, window_material)
+            ? value->window_material
+            : KR_WINDOW_MATERIAL_SOLID,
+        0,
+        KR_HAS_FIELD(value, KrAppearancePrefs, browser_icon)
+            ? value->browser_icon
+            : KR_BROWSER_ICON_DEFAULT};
     auto &owner = *static_cast<BrowserAdapter *>(self);
     std::ignore = owner.session_.Defer(base::BindOnce(
         [](base::WeakPtr<BrowserAdapter> owner, KrAppearancePrefs value) {
           if (!owner) {
             return;
           }
+          const bool regular_profile =
+              owner->browser_->GetProfile()->IsRegularProfile();
           const bool agent_enabled =
-              owner->browser_->GetProfile()->IsRegularProfile() &&
-              krypton_agent::IsProductionAgentEnabled();
-          WriteAppearancePrefs(owner->WindowPrefs(), &value, agent_enabled);
+              regular_profile && krypton_agent::IsProductionAgentEnabled();
+          if (WriteAppearancePrefs(owner->WindowPrefs(), &value,
+                                   agent_enabled) &&
+              regular_profile &&
+              KR_HAS_FIELD(&value, KrAppearancePrefs, browser_icon)) {
+            SetBrowserIcon(value.browser_icon);
+          }
           owner->PublishLayout();
         },
         owner.weak_factory_.GetWeakPtr(), copy));
@@ -2477,6 +2730,27 @@ KrBrowser BrowserAdapter::MakeBrowser() {
     auto& owner = *static_cast<BrowserAdapter*>(self);
     std::ignore = owner.session_.Defer(
         base::BindOnce(&BrowserAdapter::ShowTabRenameEditor,
+                       owner.weak_factory_.GetWeakPtr(), id));
+  };
+  host.answer_glance_prompt = [](void* self, bool keep) noexcept {
+    auto& owner = *static_cast<BrowserAdapter*>(self);
+    const auto generation =
+        owner.multi_page_ ? owner.multi_page_->GlancePromptGeneration() : 0;
+    if (generation) {
+      std::ignore = owner.session_.Defer(base::BindOnce(
+          [](base::WeakPtr<BrowserAdapter> self, uint64_t generation,
+             bool keep) {
+            if (self && !self->closed_ && self->multi_page_) {
+              self->multi_page_->AnswerGlancePrompt(generation, keep);
+            }
+          },
+          owner.weak_factory_.GetWeakPtr(), generation, keep));
+    }
+  };
+  host.dismiss_quick_window_notice = [](void* self, KrDownloadId id) noexcept {
+    auto& owner = *static_cast<BrowserAdapter*>(self);
+    std::ignore = owner.session_.Defer(
+        base::BindOnce(&BrowserAdapter::DismissQuickWindowNotice,
                        owner.weak_factory_.GetWeakPtr(), id));
   };
   host.promote_quick_window = [](void* self) noexcept {
@@ -2712,10 +2986,14 @@ KrBrowser BrowserAdapter::MakeBrowser() {
                               KrStr text) noexcept {
     static_cast<BrowserAdapter *>(self)->location_->Query(request, Read(text));
   };
-  host.handle_address_key = [](void *self, uint32_t key,
+  host.handle_address_key = [](void* self, uint32_t key,
                                uint32_t modifiers) noexcept {
-    return static_cast<BrowserAdapter *>(self)->location_->HandleKey(key,
-                                                                     modifiers);
+    auto& owner = *static_cast<BrowserAdapter*>(self);
+    if (owner.location_->HandleKey(key, modifiers)) {
+      return true;
+    }
+    return key == KR_ADDRESS_KEY_ESCAPE && !modifiers &&
+           !owner.location_->composing() && owner.CloseAddressOnlyQuickWindow();
   };
   host.cancel_suggestions = [](void *self, uint32_t request) noexcept {
     static_cast<BrowserAdapter *>(self)->location_->CancelQuery(request);
@@ -2757,6 +3035,13 @@ KrBrowser BrowserAdapter::MakeBrowser() {
   host.request_menu = [](void *self, uint32_t request, uint32_t kind,
                          uint64_t target, KrRect) noexcept {
     auto &owner = *static_cast<BrowserAdapter *>(self);
+    ++owner.quick_window_profile_request_;
+    owner.quick_window_menu_action_.Reset();
+    owner.quick_window_menu_request_ =
+        kind == KR_MENU_QUICK_WINDOW_SPACES ||
+                kind == KR_MENU_QUICK_WINDOW_PROFILES
+            ? request
+            : 0;
     auto *tab = kind == KR_MENU_TAB ? owner.FindTab(target)
                                     : owner.browser_->GetActiveTabInterface();
     auto target_tab =
@@ -2768,6 +3053,11 @@ KrBrowser BrowserAdapter::MakeBrowser() {
             return;
           }
           const auto *api = owner->session_.api();
+          if ((kind == KR_MENU_QUICK_WINDOW_SPACES ||
+               kind == KR_MENU_QUICK_WINDOW_PROFILES) &&
+              owner->quick_window_menu_request_ != request) {
+            return;
+          }
           if (kind == KR_MENU_THEME) {
             owner->ShowThemeEditor(target ? target : owner->active_space_);
             if (api) {
@@ -2826,6 +3116,12 @@ KrBrowser BrowserAdapter::MakeBrowser() {
           if (owner) {
             owner->toolbar_->OnNativeMenuClosed(request);
             owner->menus_->Closed(request);
+            if (owner->quick_window_menu_request_ == request) {
+              owner->quick_window_menu_request_ = 0;
+              if (auto action = std::move(owner->quick_window_menu_action_)) {
+                std::move(action).Run();
+              }
+            }
           }
         },
         owner.weak_factory_.GetWeakPtr(), request));
@@ -3057,6 +3353,7 @@ KrBrowser BrowserAdapter::MakeBrowser() {
   host.suspend_shortcuts = [](void *self, bool suspended) noexcept {
     auto &owner = *static_cast<BrowserAdapter *>(self);
     owner.shortcuts_suspended_ = !owner.closed_ && suspended;
+    owner.UpdateQuickWindowShortcut();
   };
   return host;
 }

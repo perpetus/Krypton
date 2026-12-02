@@ -1,0 +1,16 @@
+Name: ClearURLs Rules
+Short Name: ClearURLs Rules
+URL: https://github.com/ClearURLs/Rules
+Version: 7c30a16c37c13526bd43eead3135459e79975585
+Revision: 7c30a16c37c13526bd43eead3135459e79975585
+License: LGPL-3.0-or-later
+License File: LICENSE
+Security Critical: no
+Shipped: yes
+
+Description:
+URL query, fragment and redirect rules. The file data.min.json is an unchanged
+snapshot. SHA-256: 6778b151d3cc9f9e08a05b333f7268df835d0419d40ce7e6c3ad166ac507165d.
+
+Local Modifications:
+None. The consuming code and build-time embedding script are maintained separately.
