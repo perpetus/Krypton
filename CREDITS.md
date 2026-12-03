@@ -31,7 +31,7 @@ Only Helium is retained as a browser-source submodule. Other browser research
 checkouts are excluded from the public source repository; their contributions
 and derived-file notices remain credited here and in KryptonUI.
 
-Local document editors use Excalidraw 0.18.1, Tiptap 3.34.0 and React/ReactDOM
+Local document editors use Excalidraw 0.18.1, Tiptap 3.35.1 and React/ReactDOM
 18.3.1 under their MIT licenses. Their bundled dependencies and fonts retain
 their original licenses and notices in
 [the vendored editor distribution](chromium_src/third_party/krypton_documents/README.chromium)

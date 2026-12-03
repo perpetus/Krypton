@@ -1,0 +1,24 @@
+--- a/build/config/compiler/BUILD.gn
++++ b/build/config/compiler/BUILD.gn
+@@ -1641,12 +1641,16 @@
+         # TODO(agrieve): Change filter_include to _clang_revision ==
+         # _expected_clang_revision once angle & webrtc use a GCS DEPS entry
+         # rather than a update.py runhook.
++        _supported_clang_revisions = [
++          _expected_clang_revision,
++          "$_expected_clang_revision,*",
++        ]
++        if (host_os == "win") {
++          # Permit the Windows toolchain retained across the source update.
++          _supported_clang_revisions += [ "llvmorg-24-init-17044-gc3223914-63" ]
++        }
+         assert(
+-            filter_include([ _clang_revision ],
+-                           [
+-                             _expected_clang_revision,
+-                             "$_expected_clang_revision,*",
+-                           ]) != [],
++            filter_include([ _clang_revision ], _supported_clang_revisions) != [],
+             "clang_revision=\"$_clang_revision\" but update.py expected \"$_expected_clang_revision\". Did you forget to gclient sync?")
+       }
+     }

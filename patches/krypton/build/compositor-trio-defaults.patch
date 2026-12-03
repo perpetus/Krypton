@@ -19,4 +19,4 @@ Enable Krypton's measured compositor trio by default. Paired iGPU Speedometer ru
 +             base::FEATURE_ENABLED_BY_DEFAULT);
  
  // Killswitch for disabling SendEarlyBeginMainFrame function in cc/scheduler.
- BASE_FEATURE(kSendEarlyFinalBeginMainFrame, base::FEATURE_ENABLED_BY_DEFAULT);
+ BASE_FEATURE(kSendEarlyFinalBeginMainFrame, base::FEATURE_DISABLED_BY_DEFAULT);

@@ -11,15 +11,15 @@ in again for Widevine playback; all other off-state decisions remain Helium's.
 
 --- a/chrome/browser/component_updater/BUILD.gn
 +++ b/chrome/browser/component_updater/BUILD.gn
-@@ -167,6 +167,7 @@
-     "//components/commerce/core:commerce_heuristics_data",
+@@ -171,6 +171,7 @@
      "//components/commerce/core:feature_list",
      "//components/embedder_support/origin_trials",
+     "//components/helium_services",
 +    "//components/krypton_privacy_features",
      "//components/on_device_translation/buildflags",
      "//components/optimization_guide/core",
      "//components/optimization_guide/proto:optimization_guide_proto",
-@@ -234,7 +235,6 @@
+@@ -242,7 +243,6 @@
      ]
    }
  
@@ -76,7 +76,7 @@ in again for Widevine playback; all other off-state decisions remain Helium's.
      "//components/language_detection/content/common",
      "//components/metrics",
      "//components/metrics:net",
-@@ -376,9 +375,7 @@
+@@ -377,9 +376,7 @@
        "conflicts/remote_module_watcher_win.cc",
        "conflicts/remote_module_watcher_win.h",
      ]
@@ -108,10 +108,10 @@ in again for Widevine playback; all other off-state decisions remain Helium's.
  }
 --- a/components/component_updater/BUILD.gn
 +++ b/components/component_updater/BUILD.gn
-@@ -54,6 +54,7 @@
-     "//base",
+@@ -55,6 +55,7 @@
      "//build:branding_buildflags",
      "//components/crx_file",
+     "//components/helium_services",
 +    "//components/krypton_privacy_features",
      "//components/prefs",
      "//components/update_client",
@@ -139,7 +139,7 @@ in again for Widevine playback; all other off-state decisions remain Helium's.
  
 --- a/components/helium_services/BUILD.gn
 +++ b/components/helium_services/BUILD.gn
-@@ -13,9 +13,10 @@
+@@ -14,9 +14,10 @@
  
    public_deps = [
      "//base",
@@ -161,39 +161,25 @@ in again for Widevine playback; all other off-state decisions remain Helium's.
  
  #include <optional>
  
-@@ -156,22 +157,25 @@
-         return GetDummyURL();
-     }
- 
--    // Helium's component service, once the user has authorised it.
--    if (ShouldAccessComponentUpdateService(*prefs)) {
--        return GetServicesBaseURL(*prefs).Resolve("/com");
-+    // Named optional-component consent selects its disclosed upstream server.
-+    // Otherwise preserve the existing services-consent routing.
-+    if (ShouldAccessComponentUpdateService(*prefs) &&
-+        !krypton::privacy::UsesUpstreamComponentServer(false)) {
-+      return GetServicesBaseURL(*prefs).Resolve("/com");
-     }
- 
-     // Otherwise fall back to Chromium's upstream component endpoint. Widevine
-     // ships as a component rather than in the binary, so with no reachable
-     // service it never arrives and DRM playback fails with "Update error".
-     // Fetching it from upstream is how other Chromium forks deliver it without
--    // redistributing the proprietary CDM themselves. Access remains gated on
--    // service consent and the update-fetching preference.
--    if (ShouldAccessServices(*prefs) &&
--        prefs->GetBoolean(prefs::kHeliumUpdateFetchingEnabled)) {
--        constexpr char kUpstreamComponentUpdateUrl[] =
--            "https://update.googleapis.com/service/update2/json";
--        return GURL(kUpstreamComponentUpdateUrl);
-+    // redistributing the proprietary CDM themselves. Access requires either
-+    // named startup consent or the existing service/update-fetching consent.
-+    if (krypton::privacy::UsesUpstreamComponentServer(
-+            ShouldAccessServices(*prefs) &&
-+            prefs->GetBoolean(prefs::kHeliumUpdateFetchingEnabled))) {
-+      constexpr char kUpstreamComponentUpdateUrl[] =
-+          "https://update.googleapis.com/service/update2/json";
-+      return GURL(kUpstreamComponentUpdateUrl);
-     }
- 
+@@ -164,7 +165,8 @@
+   if (!prefs) {
      return GetDummyURL();
+   }
+-  if (ShouldAccessComponentUpdateService(*prefs)) {
++  if (ShouldAccessComponentUpdateService(*prefs) &&
++      !krypton::privacy::UsesUpstreamComponentServer(false)) {
+     if (auto custom_url = GetValidUserOverridenURL(
+             base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
+                 kComponentServerUrlCommandLine))) {
+@@ -172,8 +174,9 @@
+     }
+     return GetServicesBaseURL(*prefs).Resolve("/com");
+   }
+-  if (ShouldAccessServices(*prefs) &&
+-      prefs->GetBoolean(prefs::kHeliumUpdateFetchingEnabled)) {
++  if (krypton::privacy::UsesUpstreamComponentServer(
++          ShouldAccessServices(*prefs) &&
++          prefs->GetBoolean(prefs::kHeliumUpdateFetchingEnabled))) {
+     return GURL(kUpstreamComponentUpdateUrl);
+   }
+   return GetDummyURL();

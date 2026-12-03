@@ -4,6 +4,7 @@
 #define CHROME_BROWSER_UI_KRYPTON_UI_SPACE_HOSTS_H_
 
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -72,7 +73,7 @@ class SpaceHosts final : public views::WidgetObserver {
               base::FilePath path,
               Profile* profile);
   void Apply(BrowserAdapter* presenter);
-  void UpdateActivation();
+  void UpdateActivation(std::optional<bool> active = std::nullopt);
   void CloseNextHost();
   void HostRemoved(bool continue_close,
                    bool was_presented,
@@ -88,6 +89,7 @@ class SpaceHosts final : public views::WidgetObserver {
   std::vector<base::WeakPtr<BrowserAdapter>> hosts_;
   base::WeakPtr<BrowserAdapter> presented_;  // Null: the frame's own profile.
   uint64_t generation_ = 0;
+  uint64_t activation_generation_ = 0;
   bool frame_closing_ = false;
   bool quitting_ = false;
   base::WeakPtr<BrowserAdapter> closing_;  // The host a frame close awaits.

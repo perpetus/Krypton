@@ -1,9 +1,26 @@
 # Krypton's GN args, appended after Helium's flags.gn and helium-windows'
 # flags.windows.gn.
 #
-# Add-only except the two approved Cast discovery args documented below.
+# Add-only except the approved backend and discovery overrides below.
 # build.py rejects all other upstream overrides. `gn gen --fail-on-unused-args`
 # also rejects arguments no longer declared by the pinned source.
+
+# --- Browser build defaults ----------------------------------------------------
+use_siso = false
+chrome_pgo_phase = 2
+clang_use_chrome_plugins = false
+enable_hangout_services_extension = false
+exclude_unwind_tables = true
+google_api_key = ""
+google_default_client_id = ""
+google_default_client_secret = ""
+treat_warnings_as_errors = false
+is_clang = true
+is_component_build = false
+use_sysroot = false
+dcheck_always_on = false
+enable_rust = true
+enable_mse_mpeg2ts_stream_parser = true
 
 # --- Linking -------------------------------------------------------------------
 # Helium sets symbol_level = 1; that stands.

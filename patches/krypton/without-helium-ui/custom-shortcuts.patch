@@ -41,21 +41,25 @@
      case IDC_TOGGLE_VERTICAL_TABS_COLLAPSE:
        return Label(IDS_SHORTCUT_COMMAND_TOGGLE_VERTICAL_TABS);
      case IDC_PRINT:
-@@ -248,8 +237,6 @@
+@@ -248,10 +237,6 @@
        return Label(IDS_SHORTCUT_COMMAND_SHOW_AVATAR_MENU);
      case IDC_SHOW_APP_MENU:
        return Label(IDS_SHORTCUT_COMMAND_SHOW_APP_MENU);
 -    case IDC_TOGGLE_ZEN_MODE_TOP_CHROME_PIN:
 -      return Label(IDS_SHORTCUT_COMMAND_TOGGLE_ZEN_MODE_TOP_CHROME_PIN);
+-    case IDC_TOGGLE_ZEN_MODE:
+-      return Label(IDS_SHORTCUT_COMMAND_TOGGLE_ZEN_MODE);
      case IDC_CARET_BROWSING_TOGGLE:
        return Label(IDS_SETTINGS_ENABLE_CARET_BROWSING_TITLE);
      case IDC_CLEAR_BROWSING_DATA:
-@@ -264,12 +251,6 @@
+@@ -266,14 +251,6 @@
        return Label(IDS_OPENS_MANAGEMENT_PAGE);
      case IDC_PERFORMANCE:
        return Label(IDS_SHOW_PERFORMANCE);
 -    case IDC_BROWSER_LAYOUT_CLASSIC:
 -      return Label(IDS_SHORTCUT_COMMAND_SWITCH_TO_CLASSIC_LAYOUT);
+-    case IDC_BROWSER_LAYOUT_DYNAMIC:
+-      return Label(IDS_SHORTCUT_COMMAND_SWITCH_TO_DYNAMIC_LAYOUT);
 -    case IDC_BROWSER_LAYOUT_COMPACT:
 -      return Label(IDS_SHORTCUT_COMMAND_SWITCH_TO_COMPACT_LAYOUT);
 -    case IDC_BROWSER_LAYOUT_VERTICAL:
@@ -63,7 +67,7 @@
      case IDC_OPTIONS:
        return Label(IDS_SETTINGS);
      case IDC_HELP_PAGE_VIA_KEYBOARD:
-@@ -305,9 +286,6 @@
+@@ -309,9 +286,6 @@
  std::vector<int> GetBrowserShortcutCommandsWithoutDefault(
      const PrefService* prefs) {
    std::vector<int> commands;
@@ -73,13 +77,15 @@
    commands.push_back(IDC_TOGGLE_VERTICAL_TABS_COLLAPSE);
  
    commands.push_back(ShouldUseCopyPageUrlLabel(prefs) ? IDC_DEV_TOOLS_INSPECT
-@@ -339,9 +317,6 @@
+@@ -343,11 +317,6 @@
    commands.push_back(IDC_DEV_TOOLS_DEVICES);
    commands.push_back(IDC_SHOW_MANAGEMENT_PAGE);
    commands.push_back(IDC_PERFORMANCE);
 -  commands.push_back(IDC_BROWSER_LAYOUT_CLASSIC);
+-  commands.push_back(IDC_BROWSER_LAYOUT_DYNAMIC);
 -  commands.push_back(IDC_BROWSER_LAYOUT_COMPACT);
 -  commands.push_back(IDC_BROWSER_LAYOUT_VERTICAL);
+-  commands.push_back(IDC_TOGGLE_ZEN_MODE);
    commands.push_back(IDC_OPTIONS);
    return commands;
  }

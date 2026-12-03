@@ -451,7 +451,7 @@
                                              bool active) {
 +#if BUILDFLAG(ENABLE_KRYPTON_UI)
 +  if (krypton_ui_)
-+    krypton_ui_->PublishWindowState();
++    krypton_ui_->PublishWindowState(active);
 +#endif
 +
    if (browser_->GetWindow()) {
@@ -578,7 +578,7 @@
 +        std::make_unique<BrowserViewLayoutDelegateImpl>(*this),
 +        std::move(layout_views), krypton_ui_->session().GetWeakPtr(),
 +        base::BindRepeating(&krypton_ui::BrowserAdapter::WindowFlags,
-+                            base::Unretained(krypton_ui_.get())),
++                            base::Unretained(krypton_ui_.get()), std::nullopt),
 +        base::BindRepeating(&BrowserView::ReportKryptonUiFailure,
 +                            GetAsWeakPtr())));
 +  } else

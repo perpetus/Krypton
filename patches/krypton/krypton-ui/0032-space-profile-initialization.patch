@@ -46,7 +46,7 @@ No profile data is copied, migrated, deleted or read by this initialization fix.
 +    return;
 +  }
    if (krypton_ui_)
-     krypton_ui_->PublishWindowState();
+     krypton_ui_->PublishWindowState(active);
  #endif
 @@ -4479,8 +4482,9 @@
      }

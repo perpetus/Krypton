@@ -353,9 +353,12 @@ void SpaceHosts::Apply(BrowserAdapter* presenter) {
   UpdateActivation();
 }
 
-void SpaceHosts::UpdateActivation() {
+void SpaceHosts::UpdateActivation(std::optional<bool> observed_active) {
   auto* widget = frame_->FrameWidget();
-  const bool active = widget && widget->IsActive();
+  if (!frame_->GetLiveWindow() || !widget || widget->IsClosed()) {
+    return;
+  }
+  const bool active = observed_active ? *observed_active : widget->IsActive();
   for (const auto& host : hosts_) {
     if (host) {
       host->SetHostActive(active && IsPresented(*host));
@@ -364,7 +367,11 @@ void SpaceHosts::UpdateActivation() {
   frame_->SetFrameActive(active && !presented_);
 }
 
-void SpaceHosts::OnWidgetBoundsChanged(views::Widget*, const gfx::Rect&) {
+void SpaceHosts::OnWidgetBoundsChanged(views::Widget* widget, const gfx::Rect&) {
+  if (!frame_->GetLiveWindow() || !widget || widget != frame_->FrameWidget() ||
+      widget->IsClosed()) {
+    return;
+  }
   for (const auto& host : hosts_) {
     if (host) {
       host->FitToFrame();
@@ -372,19 +379,27 @@ void SpaceHosts::OnWidgetBoundsChanged(views::Widget*, const gfx::Rect&) {
   }
 }
 
-void SpaceHosts::OnWidgetActivationChanged(views::Widget*, bool) {
+void SpaceHosts::OnWidgetActivationChanged(views::Widget* widget, bool active) {
+  if (!frame_->GetLiveWindow() || !widget || widget != frame_->FrameWidget() ||
+      widget->IsClosed()) {
+    return;
+  }
   // Run after BrowserView applies the frame's own activation bookkeeping.
   base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
       FROM_HERE, base::BindOnce(
-                     [](base::WeakPtr<SpaceHosts> self) {
-                       if (self) {
-                         self->UpdateActivation();
+                     [](base::WeakPtr<SpaceHosts> self, uint64_t generation,
+                        bool active) {
+                       if (self && self->observation_.IsObserving() &&
+                           self->activation_generation_ == generation) {
+                         self->UpdateActivation(active);
                        }
                      },
-                     weak_factory_.GetWeakPtr()));
+                     weak_factory_.GetWeakPtr(), ++activation_generation_,
+                     active));
 }
 
 void SpaceHosts::OnWidgetDestroying(views::Widget*) {
+  ++activation_generation_;
   observation_.Reset();
   // Host widgets are children of this widget; never leave them parented to a
   // destroyed frame or observing its profile's preferences.

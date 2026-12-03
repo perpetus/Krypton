@@ -55,7 +55,6 @@ krypton/krypton-ui/0023-workspace-close-selection.patch
 krypton/webui/0001-monochrome-settings.patch
 krypton/services/0001-signed-github-updates.patch
 krypton/build/abseil-windows-store-fence.patch
-krypton/services/disabled-service-compat.patch
 krypton/services/official-ublock-origin.patch
 
 # Chromium 157 granular native build wiring.
@@ -129,3 +128,4 @@ krypton/krypton-ui/0048-native-window-material.patch
 krypton/krypton-ui/0049-selectable-browser-icons.patch
 krypton/krypton-ui/0050-refresh-browser-window-icons-on-selection.patch
 krypton/krypton-ui/0051-use-live-window-icons-for-taskbar.patch
+krypton/build/retained-windows-clang.patch

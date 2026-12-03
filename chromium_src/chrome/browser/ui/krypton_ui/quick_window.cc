@@ -153,10 +153,11 @@ BrowserWindowInterface* FindMainWindow(Profile& profile) {
             browser->GetProfile() != &profile || browser->IsDeleteScheduled()) {
           return true;
         }
+        auto* window = browser->GetWindow();
         if (auto* view = BrowserView::GetBrowserViewForBrowser(browser);
             view && view->krypton_ui() && view->krypton_ui()->presented() &&
             view->krypton_ui()->browser_initialized() &&
-            browser->GetWindow()->IsVisible()) {
+            window && window->IsVisible()) {
           target = browser;
           return false;
         }
@@ -283,10 +284,13 @@ gfx::Rect QuickWindowBounds(Profile& profile, bool address_only) {
   const gfx::Point cursor =
       screen ? screen->GetCursorScreenPoint() : gfx::Point();
   auto* active = address_only ? FindMainWindow(profile) : nullptr;
-  const auto monitor = !screen  ? display::Display()
-                       : active ? screen->GetDisplayNearestWindow(
-                                      active->GetWindow()->GetNativeWindow())
-                                : screen->GetDisplayNearestPoint(cursor);
+  auto* window = active ? active->GetWindow() : nullptr;
+  const auto native_window = window ? window->GetNativeWindow() : nullptr;
+  auto monitor = screen ? screen->GetDisplayNearestPoint(cursor)
+                        : display::Display();
+  if (screen && native_window) {
+    monitor = screen->GetDisplayNearestWindow(native_window);
+  }
   auto area = monitor.work_area();
   if (area.IsEmpty() && screen) {
     area = screen->GetPrimaryDisplay().work_area();
@@ -340,6 +344,7 @@ void RememberQuickWindowSize(BrowserWindowInterface& browser,
   auto* window = browser.GetWindow();
   const auto* view = BrowserView::GetBrowserViewForBrowser(&browser);
   if (!window || !view || !view->krypton_ui() ||
+      !view->krypton_ui()->browser_initialized() || browser.IsDeleteScheduled() ||
       view->krypton_ui()->IsQuickWindowAddressOnly() || window->IsMinimized() ||
       window->IsMaximized() || window->IsFullscreen() || size.IsEmpty()) {
     return;
@@ -391,11 +396,18 @@ bool OpenQuickWindow(Profile& profile, const GURL& url) {
   if (!browser) {
     return false;
   }
+  const auto live_browser = browser->GetWeakPtr();
   chrome::AddTabAt(browser, url.is_empty() ? GURL("about:blank") : url,
                    /*index=*/0, /*foreground=*/true);
-  browser->GetWindow()->Show();
-  if (url.is_empty()) {
-    chrome::ExecuteCommand(browser, IDC_FOCUS_LOCATION);
+  auto* window = live_browser && !live_browser->IsDeleteScheduled()
+                     ? live_browser->GetWindow()
+                     : nullptr;
+  if (!window) {
+    return false;
+  }
+  window->Show();
+  if (url.is_empty() && live_browser && !live_browser->IsDeleteScheduled()) {
+    chrome::ExecuteCommand(live_browser.get(), IDC_FOCUS_LOCATION);
   }
   return true;
 }
@@ -413,13 +425,19 @@ content::WebContents* OpenQuickWindowForLink(
   if (!window) {
     return nullptr;
   }
+  const auto live_window = window->GetWeakPtr();
 
   // Establish the window's own tab before navigating it with the verified
   // request. All origin, referrer and initiator metadata come from the link.
   chrome::AddTabAt(window, GURL("about:blank"), 0, /*foreground=*/true);
+  if (!live_window || live_window->IsDeleteScheduled()) {
+    return nullptr;
+  }
   auto* contents = window->GetTabStripModel()->GetActiveWebContents();
   if (!contents) {
-    window->GetWindow()->Close();
+    if (auto* native_window = window->GetWindow()) {
+      native_window->Close();
+    }
     return nullptr;
   }
   const auto live_contents = contents->GetWeakPtr();
@@ -429,8 +447,10 @@ content::WebContents* OpenQuickWindowForLink(
   params.source_contents = contents;
   params.should_replace_current_entry = true;
   const auto handle = Navigate(&params);
-  if (live_contents) {
-    window->GetWindow()->Show();
+  if (live_contents && live_window && !live_window->IsDeleteScheduled()) {
+    if (auto* native_window = live_window->GetWindow()) {
+      native_window->Show();
+    }
   }
   if (handle && callback) {
     std::move(callback).Run(*handle);
@@ -530,13 +550,20 @@ void BrowserAdapter::DismissQuickWindowNotice(KrDownloadId id) {
   }
 }
 
-void BrowserAdapter::UpdateQuickWindowShortcut() {
+void BrowserAdapter::UpdateQuickWindowShortcut(std::optional<bool> active) {
   auto& profile = *browser_->GetProfile();
   if (closed_ || hosted_ || !browser_initialized_ ||
-      !profile.IsRegularProfile() ||
+      !view_->GetWidget() || !profile.IsRegularProfile() ||
       (browser_->GetType() != BrowserWindowInterface::Type::TYPE_NORMAL &&
        !IsQuickWindow(*browser_))) {
     return;
+  }
+  if (!active.has_value()) {
+    const auto* window = GetLiveWindow();
+    if (!window) {
+      return;
+    }
+    active = window->IsActive();
   }
   ui::Accelerator accelerator;
   const bool enabled =
@@ -546,7 +573,7 @@ void BrowserAdapter::UpdateQuickWindowShortcut() {
       view_->GetAcceleratorForCommandId(kShortcutQuickWindow, &accelerator);
   Hotkey().Update(*this, profile,
                   enabled ? std::make_optional(accelerator) : std::nullopt,
-                  browser_->GetWindow()->IsActive());
+                  *active);
 }
 
 void BrowserAdapter::ReleaseQuickWindowShortcut() {
@@ -568,19 +595,24 @@ void BrowserAdapter::ReleaseQuickWindowShortcut() {
       });
 }
 
-void BrowserAdapter::UpdateQuickWindowActivation() {
-  if (!quick_window_address_only_ || quick_window_navigating_ ||
-      !browser_initialized_) {
+void BrowserAdapter::UpdateQuickWindowActivation(bool active) {
+  if (!quick_window_address_only_ || quick_window_navigating_) {
     return;
   }
-  if (browser_->GetWindow()->IsActive()) {
-    quick_window_activated_ = true;
+  if (active) {
+    if (!std::exchange(quick_window_activated_, true)) {
+      ++quick_window_activation_generation_;
+    }
   } else if (std::exchange(quick_window_activated_, false)) {
     std::ignore = session_.Defer(base::BindOnce(
-        [](base::WeakPtr<BrowserAdapter> self) {
+        [](base::WeakPtr<BrowserAdapter> self, uint64_t generation) {
           if (!self || self->closed_ || !self->quick_window_address_only_ ||
               self->quick_window_navigating_ ||
-              self->browser_->GetWindow()->IsActive()) {
+              self->quick_window_activation_generation_ != generation) {
+            return;
+          }
+          auto* browser_window = self->GetLiveWindow();
+          if (!browser_window || browser_window->IsActive()) {
             return;
           }
           const auto window = views::HWNDForView(&*self->view_);
@@ -588,27 +620,32 @@ void BrowserAdapter::UpdateQuickWindowActivation() {
           if (!foreground || !window ||
               ::GetAncestor(foreground, GA_ROOTOWNER) !=
                   ::GetAncestor(window, GA_ROOTOWNER)) {
-            self->browser_->GetWindow()->Close();
+            browser_window->Close();
           } else {
             self->quick_window_activated_ = true;
           }
         },
-        weak_factory_.GetWeakPtr()));
+        weak_factory_.GetWeakPtr(), ++quick_window_activation_generation_));
   }
 }
 
 bool BrowserAdapter::CloseAddressOnlyQuickWindow() {
-  if (!quick_window_address_only_ || quick_window_navigating_ || closed_) {
+  if (closed_ || !quick_window_address_only_ || quick_window_navigating_ ||
+      !GetLiveWindow()) {
     return false;
   }
   return session_.Defer(base::BindOnce(
-      [](base::WeakPtr<BrowserAdapter> self) {
-        if (self && self->quick_window_address_only_ &&
-            !self->quick_window_navigating_ && !self->closed_) {
-          self->browser_->GetWindow()->Close();
+      [](base::WeakPtr<BrowserAdapter> self, uint64_t generation) {
+        if (!self || self->closed_ || !self->quick_window_address_only_ ||
+            self->quick_window_navigating_ ||
+            self->quick_window_activation_generation_ != generation) {
+          return;
+        }
+        if (auto* window = self->GetLiveWindow()) {
+          window->Close();
         }
       },
-      weak_factory_.GetWeakPtr()));
+      weak_factory_.GetWeakPtr(), ++quick_window_activation_generation_));
 }
 
 bool BrowserAdapter::HandleQuickWindowPageKey(
@@ -639,10 +676,14 @@ void BrowserAdapter::OnQuickWindowNavigationStarted() {
 }
 
 void BrowserAdapter::ExpandQuickWindow() {
-  if (!std::exchange(quick_window_address_only_, false)) {
+  if (closed_ || !quick_window_address_only_) {
     return;
   }
-  auto* window = browser_->GetWindow();
+  auto* window = GetLiveWindow();
+  if (!window) {
+    return;
+  }
+  quick_window_address_only_ = false;
   const auto current = window->GetBounds();
   auto bounds = QuickWindowBounds(*browser_->GetProfile(), false);
   if (auto* screen = display::Screen::Get()) {
@@ -718,7 +759,7 @@ std::unique_ptr<ui::MenuModel> BrowserAdapter::CreateQuickWindowMenu(
                base::WeakPtr<tabs::TabInterface> tab,
                content::WeakDocumentPtr document, const base::FilePath& path) {
               auto* manager = g_browser_process->profile_manager();
-              if (!self || !tab || !manager) {
+                  if (!self || !self->GetLiveWindow() || !tab || !manager) {
                 return;
               }
               const auto request = ++self->quick_window_profile_request_;
@@ -729,7 +770,7 @@ std::unique_ptr<ui::MenuModel> BrowserAdapter::CreateQuickWindowMenu(
                          base::WeakPtr<tabs::TabInterface> tab,
                          content::WeakDocumentPtr document, uint64_t request,
                          Profile* profile) {
-                        if (!self || self->closed_ || !tab || !profile ||
+                        if (!self || !self->GetLiveWindow() || !tab || !profile ||
                             request != self->quick_window_profile_request_ ||
                             tab.get() !=
                                 self->browser_->GetActiveTabInterface() ||
@@ -741,7 +782,9 @@ std::unique_ptr<ui::MenuModel> BrowserAdapter::CreateQuickWindowMenu(
                                 *profile,
                                 tab->GetContents()->GetLastCommittedURL()) &&
                             self) {
-                          self->browser_->GetWindow()->Close();
+                          if (auto* window = self->GetLiveWindow()) {
+                            window->Close();
+                          }
                         }
                       },
                       self, tab, document, request));
@@ -757,7 +800,7 @@ std::unique_ptr<ui::MenuModel> BrowserAdapter::CreateQuickWindowMenu(
 }
 
 void BrowserAdapter::PromoteQuickWindowToSpace(KrSpaceId space) {
-  if (!IsQuickWindow(*browser_)) {
+  if (!GetLiveWindow() || !IsQuickWindow(*browser_)) {
     return;
   }
   auto* tab = browser_->GetActiveTabInterface();
@@ -777,7 +820,7 @@ void BrowserAdapter::PromoteQuickWindowToSpace(KrSpaceId space) {
   auto* view = destination ? BrowserView::GetBrowserViewForBrowser(destination)
                            : nullptr;
   auto* target = view ? view->krypton_ui() : nullptr;
-  if (!target || target->closed_ || !target->browser_initialized_) {
+  if (!target || !target->GetLiveWindow()) {
     return;
   }
   if (!space) {
@@ -807,7 +850,9 @@ void BrowserAdapter::PromoteQuickWindowToSpace(KrSpaceId space) {
     live_target->SwitchWorkspace(space);
   }
   if (live_target) {
-    live_target->browser_->GetWindow()->Show();
+    if (auto* window = live_target->GetLiveWindow()) {
+      window->Show();
+    }
   }
 }
 }  // namespace krypton_ui

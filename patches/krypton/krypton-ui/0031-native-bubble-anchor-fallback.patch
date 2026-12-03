@@ -232,7 +232,7 @@
    }
 -  if (krypton_ui_)
 +  if (krypton_ui_) {
-     krypton_ui_->PublishWindowState();
+     krypton_ui_->PublishWindowState(active);
 +  }
  #endif
  

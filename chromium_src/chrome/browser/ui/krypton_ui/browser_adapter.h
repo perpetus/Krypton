@@ -44,6 +44,7 @@ struct DropData;
 }  // namespace content
 namespace ui {
 class Accelerator;
+class BaseWindow;
 class ImageModel;
 class MenuModel;
 class OSExchangeData;
@@ -149,7 +150,8 @@ class BrowserAdapter final : public TabStripModelObserver {
       ui::MenuModel& model,
       const gfx::Point& screen_point);
   void RefreshPageMenu(const ui::MenuModel& model);
-  [[nodiscard]] uint32_t WindowFlags() const;
+  [[nodiscard]] uint32_t WindowFlags(
+      std::optional<bool> active = std::nullopt) const;
   static void NotifyBackgroundTabOpened(BrowserWindowInterface& browser);
   void PublishTheme();
   // Schedules the frame and backdrop update outside theme propagation.
@@ -159,7 +161,7 @@ class BrowserAdapter final : public TabStripModelObserver {
   void UpdateAgentSurface();
   [[nodiscard]] KrResult FolderCommand(const KrFolderCommand& command);
   [[nodiscard]] bool CanFolders() const;
-  void PublishWindowState();
+  void PublishWindowState(std::optional<bool> active = std::nullopt);
   void PublishNavigation();
   void ScheduleActions();
   void ShowTranslationMenu();
@@ -305,10 +307,11 @@ class BrowserAdapter final : public TabStripModelObserver {
   void PublishQuickWindowInfo();
   void RefreshQuickWindowsForProfile();
   void DismissQuickWindowNotice(KrDownloadId download);
-  void UpdateQuickWindowActivation();
+  void UpdateQuickWindowActivation(bool active);
   bool CloseAddressOnlyQuickWindow();
   void OnQuickWindowNavigationStarted();
-  void UpdateQuickWindowShortcut();
+  void UpdateQuickWindowShortcut(std::optional<bool> active = std::nullopt);
+  [[nodiscard]] ui::BaseWindow* GetLiveWindow() const;
   void ReleaseQuickWindowShortcut();
   void ExpandQuickWindow();
   [[nodiscard]] std::unique_ptr<ui::MenuModel> CreateQuickWindowMenu(
@@ -317,6 +320,7 @@ class BrowserAdapter final : public TabStripModelObserver {
   bool quick_window_address_only_ = false;
   bool quick_window_activated_ = false;
   bool quick_window_navigating_ = false;
+  uint64_t quick_window_activation_generation_ = 0;
   bool published_quick_destination_active_ = false;
   uint32_t quick_window_menu_request_ = 0;
   base::OnceClosure quick_window_menu_action_;

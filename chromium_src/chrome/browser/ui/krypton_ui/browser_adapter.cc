@@ -759,7 +759,7 @@ base::expected<void, std::string> BrowserAdapter::Attach() {
     fullscreen_changed_ =
         access->fullscreen_controller()->RegisterOnFullscreenStateChanged(
             base::BindRepeating(&BrowserAdapter::PublishWindowState,
-                                weak_factory_.GetWeakPtr()));
+                                weak_factory_.GetWeakPtr(), std::nullopt));
   }
   // Window-level settings and the Space catalog belong to the frame's profile.
   if (!browser_->GetProfile()->IsOffTheRecord()) {
@@ -1975,7 +1975,8 @@ void BrowserAdapter::ShortcutsChanged() {
 }
 
 bool BrowserAdapter::HandleUnhandledKey(const MSG &message) {
-  if (shortcuts_suspended_) {
+  auto* widget = view_->GetWidget();
+  if (shortcuts_suspended_ || !GetLiveWindow() || !widget) {
     return false;
   }
   if (message.message != WM_KEYDOWN && message.message != WM_SYSKEYDOWN) {
@@ -1996,7 +1997,7 @@ bool BrowserAdapter::HandleUnhandledKey(const MSG &message) {
     const bool close = message.wParam == VK_ESCAPE &&
                        !(flags & ui::EF_CONTROL_DOWN) &&
                        quick_window_address_only_;
-    const auto* method = view_->GetWidget()->GetInputMethod();
+    const auto* method = widget->GetInputMethod();
     const auto* client = method ? method->GetTextInputClient() : nullptr;
     if ((promote || close) && (!client || !client->HasCompositionText()) &&
         !menus_->HasOpenMenu()) {
@@ -2016,7 +2017,7 @@ bool BrowserAdapter::HandleUnhandledKey(const MSG &message) {
       }
     }
     if (message.wParam == VK_ESCAPE) {
-      const auto *method = view_->GetWidget()->GetInputMethod();
+      const auto *method = widget->GetInputMethod();
       const auto *client = method ? method->GetTextInputClient() : nullptr;
       if (client && client->HasCompositionText()) {
         return false;
@@ -2063,11 +2064,25 @@ bool BrowserAdapter::HandleUnhandledKey(const MSG &message) {
       accelerator, command));
 }
 
-uint32_t BrowserAdapter::WindowFlags() const {
+ui::BaseWindow* BrowserAdapter::GetLiveWindow() const {
+  if (closed_ || !browser_initialized_) {
+    return nullptr;
+  }
+  auto* window = browser_->GetWindow();
+  return window && !browser_->IsDeleteScheduled() ? window : nullptr;
+}
+
+uint32_t BrowserAdapter::WindowFlags(std::optional<bool> active) const {
   const auto *widget = view_->GetWidget();
-  uint32_t flags = widget->IsActive() ? KR_WINDOW_ACTIVE : 0;
+  uint32_t flags = 0;
   if (IsQuickWindow(*browser_)) {
     flags |= KR_WINDOW_QUICK;
+  }
+  if (!widget) {
+    return flags;
+  }
+  if (active ? *active : widget->IsActive()) {
+    flags |= KR_WINDOW_ACTIVE;
   }
   if (widget->IsMaximized()) {
     flags |= KR_WINDOW_MAXIMIZED;
@@ -2082,6 +2097,9 @@ uint32_t BrowserAdapter::WindowFlags() const {
   return flags;
 }
 void BrowserAdapter::WindowCommand(uint32_t command) {
+  if (!GetLiveWindow()) {
+    return;
+  }
   if (hosted_) {
     // Caption commands act on the shared frame, never only on this host.
     if (frame_) {
@@ -2090,6 +2108,9 @@ void BrowserAdapter::WindowCommand(uint32_t command) {
     return;
   }
   auto *widget = view_->GetWidget();
+  if (!widget || widget->IsClosed()) {
+    return;
+  }
   switch (command) {
   case KR_WINDOW_MINIMIZE:
     widget->Minimize();
@@ -2180,9 +2201,10 @@ void BrowserAdapter::NotifyBackgroundTabOpened(
   }
   auto* view = BrowserView::GetBrowserViewForBrowser(&browser);
   auto* adapter = view ? view->krypton_ui() : nullptr;
-  if (!adapter || !adapter->presented() || !adapter->ready() ||
-      adapter->closed_ || !view->GetIsNormalType() ||
-      !view->GetWidget()->IsVisible() || view->GetWidget()->IsMinimized() ||
+  auto* widget = view ? view->GetWidget() : nullptr;
+  if (!adapter || !adapter->GetLiveWindow() || !adapter->presented() ||
+      !adapter->ready() || !view->GetIsNormalType() || !widget ||
+      widget->IsClosed() || !widget->IsVisible() || widget->IsMinimized() ||
       !(adapter->LinkLayoutFlags() & KR_LAYOUT_FRAMELESS_MODE) ||
       adapter->anchors_.GetBounds({AnchorKind::kElement, KR_ELEMENT_NEW_TAB})) {
     return;
@@ -2218,7 +2240,7 @@ void BrowserAdapter::ApplyFrameMaterial(uint64_t generation) {
   }
   frame_material_update_pending_ = false;
   auto* widget = view_->GetWidget();
-  if (!widget || widget->IsClosed() || browser_->IsDeleteScheduled()) {
+  if (!GetLiveWindow() || !widget || widget->IsClosed()) {
     return;
   }
   const HWND window = views::HWNDForWidget(widget);
@@ -2361,23 +2383,24 @@ void BrowserAdapter::UpdatePageCornerOverlays() {
   }
 }
 
-void BrowserAdapter::PublishWindowState() {
-  UpdateQuickWindowActivation();
-  if (browser_initialized_ && !closed_) {
-    const bool active = browser_->GetWindow()->IsActive();
-    if (std::exchange(published_quick_destination_active_, active) != active &&
-        active) {
-      UpdateQuickWindowShortcut();
-      RefreshQuickWindowsForProfile();
-    }
+void BrowserAdapter::PublishWindowState(std::optional<bool> observed_active) {
+  if (!GetLiveWindow() || !view_->GetWidget()) {
+    return;
+  }
+  const auto window_flags = WindowFlags(observed_active);
+  const bool active = (window_flags & KR_WINDOW_ACTIVE) != 0;
+  UpdateQuickWindowActivation(active);
+  if (std::exchange(published_quick_destination_active_, active) != active &&
+      active) {
+    UpdateQuickWindowShortcut(active);
+    RefreshQuickWindowsForProfile();
   }
   if (browser_services_) {
-    browser_services_->OnWindowState(WindowFlags());
+    browser_services_->OnWindowState(window_flags);
   }
   if (!ready() || closed_) {
     return;
   }
-  const auto window_flags = WindowFlags();
   UpdateFrameCornerPreference(window_flags, LinkLayoutFlags());
   auto result = session_.UpdateWindowState(window_flags);
   if (!result.has_value()) {

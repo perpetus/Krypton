@@ -52,6 +52,7 @@
 #include "components/sessions/core/session_id.h"
 #include "components/tabs/public/tab_interface.h"
 #include "ui/aura/window.h"
+#include "ui/base/base_window.h"
 #include "ui/views/bubble/bubble_dialog_delegate_view.h"
 #include "ui/views/widget/widget.h"
 #include "ui/views/widget/widget_delegate.h"
@@ -421,6 +422,10 @@ void BrowserAdapter::SetPresented(bool presented) {
   if (closed_ || presented_ == presented) {
     return;
   }
+  auto* widget = view_->GetWidget();
+  if (!GetLiveWindow() || !widget || widget->IsClosed()) {
+    return;
+  }
   presented_ = presented;
   if (!presented) {
     SetBrowserActive(*browser_, false);
@@ -433,28 +438,27 @@ void BrowserAdapter::SetPresented(bool presented) {
     // Views bubbles are separate widgets, so hiding BrowserView does not
     // necessarily hide them. Dismiss bubbles anchored to this profile before
     // another profile is presented. Never close another host's dialogs.
-    auto* owner = view_->GetWidget();
-    if (owner) {
+    if (widget->GetNativeView()) {
       views::Widget::ForEachOwnedWidget(
-          owner->GetNativeView(), [owner](views::Widget* widget) {
-            auto* delegate = widget->widget_delegate();
+          widget->GetNativeView(), [widget](views::Widget* owned) {
+            auto* delegate = owned->widget_delegate();
             auto* bubble =
                 delegate ? delegate->AsBubbleDialogDelegate() : nullptr;
             auto* anchor = bubble ? bubble->GetAnchorView() : nullptr;
-            if (anchor && anchor->GetWidget() == owner && !widget->IsClosed()) {
-              widget->CloseWithReason(views::Widget::ClosedReason::kLostFocus);
+            if (anchor && anchor->GetWidget() == widget && !owned->IsClosed()) {
+              owned->CloseWithReason(views::Widget::ClosedReason::kLostFocus);
             }
           });
     }
   }
   session_.SetPresented(presented);
   if (hosted_) {
-    if (presented && !HostedWidgetWasShown(view_->GetWidget())) {
+    if (presented && !HostedWidgetWasShown(widget)) {
       // Chromium's first show: OnWindowDidShow and initial page focus. The
       // hosted widget shows itself because this host is now presented.
       view_->Show();
     } else {
-      SetHostedWidgetPresented(view_->GetWidget(), presented);
+      SetHostedWidgetPresented(widget, presented);
     }
   } else {
     // Hide the complete profile-owned Views tree, including the find bar and
@@ -473,8 +477,9 @@ void BrowserAdapter::SetPresented(bool presented) {
       frame_->command_theme_space_ == active_space_) {
     std::ignore = session_.Defer(base::BindOnce(
         [](base::WeakPtr<BrowserAdapter> self, KrSpaceId space) {
-          if (!self || !self->presented_ || !self->browser_initialized_ ||
-              !self->frame_ || self->active_space_ != space ||
+          if (!self || !self->GetLiveWindow() || !self->presented_ ||
+              !self->frame_ || !self->frame_->GetLiveWindow() ||
+              self->active_space_ != space ||
               self->frame_->command_theme_space_ != space)
             return;
           self->frame_->command_theme_space_ = 0;
@@ -488,10 +493,11 @@ void BrowserAdapter::SetPresented(bool presented) {
 }
 
 void BrowserAdapter::SetHostActive(bool active) {
-  if (closed_ || !browser_initialized_ || !hosted_) {
+  auto* widget = view_->GetWidget();
+  if (!hosted_ || !GetLiveWindow() || !widget || widget->IsClosed()) {
     return;
   }
-  SetHostedWidgetActive(view_->GetWidget(), active);
+  SetHostedWidgetActive(widget, active);
   SetBrowserActive(*browser_, active);
   // A newly initialized hidden widget can already have active_ == false, so
   // its delegate notification is suppressed. Gate its newly created registry
@@ -502,7 +508,7 @@ void BrowserAdapter::SetHostActive(bool active) {
 }
 
 void BrowserAdapter::SetFrameActive(bool active) {
-  if (closed_ || hosted_) {
+  if (hosted_ || !GetLiveWindow()) {
     return;
   }
   SetBrowserActive(*browser_, active);
@@ -514,7 +520,8 @@ void BrowserAdapter::SetFrameActive(bool active) {
 
 void BrowserAdapter::FitToFrame() {
   auto* widget = view_->GetWidget();
-  if (!hosted_ || !browser_initialized_ || !frame_ || !widget) {
+  if (!hosted_ || !GetLiveWindow() || !frame_ || !frame_->GetLiveWindow() ||
+      !widget || widget->IsClosed()) {
     return;
   }
   if (auto* window = widget->GetNativeView()) {
@@ -524,15 +531,17 @@ void BrowserAdapter::FitToFrame() {
 }
 
 void BrowserAdapter::CloseHostedWindow() {
-  if (!closed_) {
+  if (auto* window = GetLiveWindow()) {
     // The ordinary close path: beforeunload, then every tab, then the Browser.
-    view_->Close();
+    window->Close();
   }
 }
 
 void BrowserAdapter::CloseFrameWindow() {
-  if (!closed_ && !hosted_) {
-    view_->Close();
+  if (!hosted_) {
+    if (auto* window = GetLiveWindow()) {
+      window->Close();
+    }
   }
 }
 

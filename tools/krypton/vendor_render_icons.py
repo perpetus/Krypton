@@ -16,10 +16,10 @@ from xml.etree import ElementTree
 VENDOR = (Path(__file__).resolve().parents[2] / "chromium_src" /
           "third_party" / "krypton_agent_kit")
 TARBALLS = {
-    "lucide-static-1.81.0.tgz":
-        "90c560f35032ea55a60beeedb51c09cf0cc1fa77cbcfcd541778a9105b362f48",
-    "simple-icons-16.38.1.tgz":
-        "8ad81af0009aa0935df4411080feb4547b72e13458bbcf4d803b259b1f078804",
+    "lucide-static-1.86.0.tgz":
+        "5c028c95218242e68cee6d1076756dc08bcf85283ea2321caebbcc7434bda681",
+    "simple-icons-16.39.0.tgz":
+        "8100207849683a5f4f7ae633283a67c4f8117a0810cda58492752f17d3b78234",
 }
 
 

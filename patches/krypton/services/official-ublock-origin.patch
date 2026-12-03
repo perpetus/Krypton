@@ -8,7 +8,7 @@
 
 --- a/chrome/app/settings_strings.grdp
 +++ b/chrome/app/settings_strings.grdp
-@@ -1744,12 +1744,6 @@
+@@ -1750,12 +1750,6 @@
          Helium will automatically check for component updates and install them. We recommend keeping this setting enabled. On Linux, browser updates are handled by your distro's package manager. Please check for Helium package updates at least every week.
        </message>
      </if>
@@ -23,7 +23,7 @@
      </message>
 --- a/chrome/browser/extensions/api/settings_private/prefs_util.cc
 +++ b/chrome/browser/extensions/api/settings_private/prefs_util.cc
-@@ -461,8 +461,6 @@
+@@ -463,8 +463,6 @@
        settings_api::PrefType::kBoolean;
    (*s_allowlist)[::prefs::kHeliumUpdateFetchingEnabled] =
        settings_api::PrefType::kBoolean;
@@ -34,15 +34,7 @@
    (*s_allowlist)[::prefs::kHeliumPushServer] = settings_api::PrefType::kString;
 --- a/chrome/browser/extensions/extension_service.cc
 +++ b/chrome/browser/extensions/extension_service.cc
-@@ -31,7 +31,6 @@
- #include "base/strings/utf_string_conversions.h"
- #include "base/syslog_logging.h"
- #include "base/task/single_thread_task_runner.h"
--#include "base/task/thread_pool.h"
- #include "base/threading/thread_restrictions.h"
- #include "base/time/time.h"
- #include "base/trace_event/trace_event.h"
-@@ -68,9 +67,6 @@
+@@ -67,9 +67,6 @@
  #include "chrome/common/pref_names.h"
  #include "chrome/common/url_constants.h"
  #include "components/crx_file/id_util.h"
@@ -52,7 +44,7 @@
  #include "components/policy/core/common/policy_pref_names.h"
  #include "components/supervised_user/core/browser/supervised_user_preferences.h"
  #include "content/public/browser/browser_thread.h"
-@@ -216,7 +212,6 @@
+@@ -215,7 +212,6 @@
        ready_(ready),
        updater_(ExtensionUpdater::Get(profile)),
        component_loader_(ComponentLoader::Get(profile_)),
@@ -60,7 +52,7 @@
        error_controller_(error_controller),
        external_install_manager_(ExternalInstallManager::Get(profile)),
        extension_registrar_delegate_(
-@@ -295,33 +290,6 @@
+@@ -294,29 +290,6 @@
        prefs::kExtensionsUIDeveloperMode,
        base::BindRepeating(&ExtensionService::OnDeveloperModePrefChanged,
                            base::Unretained(this)));
@@ -83,14 +75,10 @@
 -
 -  can_access_ublock_assets_ = has_permission_now;
 -
--  for (int seconds : {0, 5}) {
--    content::GetUIThreadTaskRunner({base::TaskPriority::BEST_EFFORT})->PostDelayedTask(
--        FROM_HERE,
--        base::BindOnce(&ExtensionRegistrar::ReloadExtension,
--                        extension_registrar_->GetWeakPtr(),
--                        helium::kUBlockOriginComponentId),
--        base::Seconds(seconds));
--  }
+-  content::GetUIThreadTaskRunner({})->PostTask(
+-      FROM_HERE, base::BindOnce(&ExtensionRegistrar::ReloadExtension,
+-                                extension_registrar_->GetWeakPtr(),
+-                                helium::kUBlockOriginComponentId));
  }
  
  base::WeakPtr<ExtensionServiceInterface> ExtensionService::AsWeakPtr() {
@@ -140,7 +128,7 @@
    }
 --- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 +++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-@@ -2688,10 +2688,6 @@
+@@ -2691,10 +2691,6 @@
        {"heliumUpdatesToggle", IDS_SETTINGS_HELIUM_SERVICES_UPDATE},
        {"heliumUpdatesToggleDescription",
          IDS_SETTINGS_HELIUM_SERVICES_UPDATE_DESCRIPTION},
@@ -169,33 +157,18 @@
  
 --- a/components/helium_services/helium_services_helpers.cc
 +++ b/components/helium_services/helium_services_helpers.cc
-@@ -107,11 +107,6 @@
-     return ShouldAccessServices(prefs) &&
-             HasAcceptedSchema(prefs, 1) &&
+@@ -109,11 +109,6 @@
              prefs.GetBoolean(prefs::kHeliumUpdateFetchingEnabled);
--}
--
+ }
+ 
 -bool ShouldAccessUBlockAssets(const PrefService& prefs) {
 -    return ShouldAccessServices(prefs) &&
 -            prefs.GetBoolean(prefs::kHeliumUBlockAssetsEnabled);
- }
- 
- bool ShouldAccessPushService(const PrefService& prefs) {
-@@ -186,14 +181,6 @@
-     return GetDummyURL();
- }
- 
--GURL GetUBlockAssetsURL(const PrefService& prefs) {
--    if (!ShouldAccessUBlockAssets(prefs)) {
--        return GetDummyURL();
--    }
--
--    return GetServicesBaseURL(prefs).Resolve("/ubo/assets.json");
 -}
 -
- GURL GetPushServiceURL(const PrefService& prefs) {
-   if (!ShouldAccessPushService(prefs)) {
-     return GetDummyURL();
+ bool ShouldAccessPushService(const PrefService& prefs) {
+   return ShouldAccessServices(prefs) &&
+          prefs.GetBoolean(prefs::kHeliumWebPushEnabled);
 --- a/components/helium_services/helium_services_helpers.h
 +++ b/components/helium_services/helium_services_helpers.h
 @@ -26,7 +26,6 @@

@@ -269,10 +269,11 @@ def _copy_chromium_src(source_tree):
             shutil.copy2(path, destination)
 
 
-# Krypton: optional Cast compilation exceptions, subject to explicit approval.
-_KRYPTON_OPTIONAL_FEATURE_GN_EXCEPTIONS = {
+# Krypton: named overrides for approved build settings.
+_KRYPTON_GN_EXCEPTIONS = {
     'enable_mdns': 'Compile local Cast discovery; runtime discovery remains opt-in.',
     'enable_service_discovery': 'Compile local device discovery for optional Cast.',
+    'use_siso': 'Use native Ninja for the browser build.',
 }
 
 _GN_ASSIGNMENT = re.compile(r'^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=', re.M)
@@ -283,7 +284,7 @@ def _krypton_gn_flags(upstream_flags):
     text = layout.KRYPTON_FLAGS.read_text(encoding=ENCODING)
     overridden = sorted((set(_GN_ASSIGNMENT.findall(text)) &
                          set(_GN_ASSIGNMENT.findall(upstream_flags))) -
-                        set(_KRYPTON_OPTIONAL_FEATURE_GN_EXCEPTIONS))
+                        set(_KRYPTON_GN_EXCEPTIONS))
     if overridden:
         raise SystemExit('flags.krypton.gn reassigns args Helium already sets: ' +
                          ', '.join(overridden) + '. Helium takes precedence; remove them.')
@@ -591,9 +592,6 @@ def main():
         windows_flags = (layout.HELIUM_WINDOWS / 'flags.windows.gn').read_text(encoding=ENCODING)
         if args.arm:
             windows_flags = windows_flags.replace('x64', 'arm64')
-        if args.dev:
-            windows_flags += '\nchrome_pgo_phase=0\n'
-
         if os.environ.get('SISO_REAPI_ADDRESS'):
             windows_flags += 'use_remoteexec = true\n'
             # Precompiled modules are not portable across Windows/Linux hosts.
@@ -602,9 +600,7 @@ def main():
             windows_flags += 'cc_wrapper = "sccache"\n'
 
         gn_flags += windows_flags
-        if args.dev:
-            gn_flags += 'is_component_build=true\n'
-        else:
+        if not args.dev:
             gn_flags += 'is_official_build=true\n'
 
         winsparkle_ed_key = os.environ.get('WINSPARKLE_ED_KEY', '')
@@ -614,12 +610,14 @@ def main():
             gn_flags += f'winsparkle_ed_key="{winsparkle_ed_key}"\n'
             gn_flags += f'winsparkle_authenticode_org="{authenticode_org}"\n'
 
-        # Krypton: add-only args plus the two approved discovery exceptions.
+        # Krypton: retain approved settings for native builds.
         krypton_flags = _krypton_gn_flags(gn_flags)
         if args.arm:
             krypton_flags = re.sub(r'^\s*use_(sse\w*|avx\w*|fma)\s*=.*$', '', krypton_flags,
                                    flags=re.M)
         gn_flags += '\n' + krypton_flags
+        if args.dev:
+            gn_flags += '\nchrome_pgo_phase=0\nis_component_build=true\n'
 
         (source_tree / 'out/Default/args.gn').write_text(gn_flags, encoding=ENCODING)
 
