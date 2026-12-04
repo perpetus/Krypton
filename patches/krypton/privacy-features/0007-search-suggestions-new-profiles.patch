@@ -1,0 +1,20 @@
+Subject: Enable online search suggestions for new profiles
+
+--- a/chrome/browser/profiles/profile_impl.cc
++++ b/chrome/browser/profiles/profile_impl.cc
+@@ -1228,6 +1228,15 @@
+   }
+ #endif
+ 
++  // Only initialize new preference stores. Existing profiles retain their
++  // saved choice or the registered default.
++  if (IsRegularProfile() &&
++      prefs_->GetInitializationStatus() ==
++          PrefService::INITIALIZATION_STATUS_CREATED_NEW_PREF_STORE &&
++      prefs_->FindPreference(prefs::kSearchSuggestEnabled)->IsDefaultValue()) {
++    prefs_->SetBoolean(prefs::kSearchSuggestEnabled, true);
++  }
++
+   g_browser_process->profile_manager()->InitProfileUserPrefs(this);
+ 
+ #if BUILDFLAG(IS_CHROMEOS)

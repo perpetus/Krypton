@@ -802,7 +802,9 @@ enum KrAppearanceFlags {
   KR_APPEARANCE_AGENT_CHAT_AVAILABLE = 1u << 10,
   KR_APPEARANCE_HIDE_ADDRESS_GLOW = 1u << 11,
   /* Set by the host when this installation supports custom app icons. */
-  KR_APPEARANCE_BROWSER_ICON_AVAILABLE = 1u << 12
+  KR_APPEARANCE_BROWSER_ICON_AVAILABLE = 1u << 12,
+  /* Render shortcut labels as symbols; zero uses Windows text. */
+  KR_APPEARANCE_SHORTCUT_SYMBOLS = 1u << 13
 };
 /* Chrome icon set. Records without icon_pack mean FLUENT. */
 enum KrIconPack {

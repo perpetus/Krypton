@@ -132,3 +132,4 @@ krypton/krypton-ui/0052-skip-clean-icon-shortcut-reconcile.patch
 krypton/build/retained-windows-clang.patch
 krypton/build/independent-product-version.patch
 krypton/krypton-ui/0053-prewarm-startup-renderer.patch
+krypton/privacy-features/0007-search-suggestions-new-profiles.patch
