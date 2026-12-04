@@ -85,7 +85,7 @@ Add document-scoped user styles and an explicit element picker. Chromium owns st
      GURL osdd_url = frame->GetDocument().OpenSearchDescriptionURL();
      if (!osdd_url.is_empty()) {
        mojo::Remote<chrome::mojom::OpenSearchDescriptionDocumentHandler>
-@@ -337,7 +342,77 @@
+@@ -337,7 +342,79 @@
    }
  }
  
@@ -143,6 +143,8 @@ Add document-scoped user styles and an explicit element picker. Chromium owns st
 +  ApplyKryptonSiteStyle();
 +}
 +void ChromeRenderFrameObserver::ApplyKryptonSiteStyle() {
++  if (krypton_site_css_.empty() && krypton_style_keys_.empty())
++    return;
 +  auto document = render_frame()->GetWebFrame()->GetDocument();
 +  if (document.IsNull() ||
 +      GURL(document.Url()).GetWithoutRef() != krypton_style_url_)
@@ -163,7 +165,7 @@ Add document-scoped user styles and an explicit element picker. Chromium owns st
  #if BUILDFLAG(ENABLE_OFFLINE_PAGES)
    DCHECK(render_frame());
    if (!render_frame()->IsMainFrame())
-@@ -462,7 +537,7 @@
+@@ -462,7 +539,7 @@
            {chrome::mojom::ImageFormat::PNG, lens::mojom::ImageFormat::PNG},
            {chrome::mojom::ImageFormat::JPEG, lens::mojom::ImageFormat::JPEG},
            {chrome::mojom::ImageFormat::WEBP, lens::mojom::ImageFormat::WEBP},
@@ -172,6 +174,7 @@ Add document-scoped user styles and an explicit element picker. Chromium owns st
  
    if (context_node.IsNull() || !context_node.IsElementNode()) {
      // The downscaled size is the original size, since no downscaling was
+
 --- a/chrome/renderer/BUILD.gn
 +++ b/chrome/renderer/BUILD.gn
 @@ -82,6 +82,7 @@

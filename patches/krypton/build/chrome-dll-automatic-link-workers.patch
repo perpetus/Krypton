@@ -1,14 +1,15 @@
-# Krypton: use all hardware threads for the final Windows browser DLL link.
-# Use the shared one-worker configuration on the instrumentation link.
+# Krypton: use all hardware threads for both Windows browser DLL CS links.
+# The shared one-worker configuration still covers the other links.
 
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
-@@ -624,6 +624,12 @@
+@@ -624,6 +624,13 @@
        "//build/config/compiler:thinlto_optimize_max",
        ":krypton_chrome_dll_link_experiments",
      ]
-+    if (krypton_chrome_dll_cs_profile_file != "" && is_clang && use_lld &&
-+        use_thin_lto) {
++    if (is_clang && use_lld && use_thin_lto &&
++        (krypton_chrome_dll_cs_profile_generate ||
++         krypton_chrome_dll_cs_profile_file != "")) {
 +      # LLD uses the last worker flags. Apply the override after the
 +      # shared ThinLTO config and only to the browser DLL.
 +      configs += [ "//build/config/win:krypton_chrome_dll_link_workers" ]

@@ -858,6 +858,11 @@ typedef struct KrSettingsSnapshot {
   uint32_t startup; /* 0 new tab, 1 continue session, 2 specific pages */
   bool ask_download_location;
   KrStr profile_name, download_location, product, version, build;
+  /* Optional About details, read after KR_HAS_FIELD. version stays Krypton's
+   * release version. */
+  KrStr base_product, base_version;     /* upstream display name and version */
+  KrStr engine_product, engine_version; /* display name and version */
+  KrStr platform;                       /* OS and architecture display text */
 } KrSettingsSnapshot;
 typedef struct KrSettingsEdit {
   uint32_t struct_size;

@@ -128,4 +128,7 @@ krypton/krypton-ui/0048-native-window-material.patch
 krypton/krypton-ui/0049-selectable-browser-icons.patch
 krypton/krypton-ui/0050-refresh-browser-window-icons-on-selection.patch
 krypton/krypton-ui/0051-use-live-window-icons-for-taskbar.patch
+krypton/krypton-ui/0052-skip-clean-icon-shortcut-reconcile.patch
 krypton/build/retained-windows-clang.patch
+krypton/build/independent-product-version.patch
+krypton/krypton-ui/0053-prewarm-startup-renderer.patch

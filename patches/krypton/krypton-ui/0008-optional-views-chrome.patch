@@ -88,6 +88,17 @@
  }  // namespace
  
  // Implements the exclusive access context and bubble context.
+@@ -1948,6 +1960,10 @@
+ }
+ 
+ void BrowserView::UpdateLoadingAnimations(bool is_visible) {
++  // The timer only updates the Views tab strip and frame icon.
++  if ((!GetSupportsTabStrip() || !tab_strip_view()) && !ShouldShowWindowIcon()) {
++    return;
++  }
+   const bool tabs_need_loading_ui =
+       browser_->GetTabStripModel()->TabsNeedLoadingUI();
+   const bool should_animate = is_visible && tabs_need_loading_ui;
 @@ -3259,7 +3271,8 @@
  }
  

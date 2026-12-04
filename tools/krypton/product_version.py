@@ -3,8 +3,11 @@
 """Krypton's Windows product version, independent of Chromium's engine version."""
 
 import re
+from pathlib import Path
 
 from krypton import layout
+
+_KEYS = ('KRYPTON_MAJOR', 'KRYPTON_MINOR', 'KRYPTON_PATCH', 'KRYPTON_PLATFORM')
 
 
 def parts():
@@ -13,5 +16,20 @@ def parts():
     if len(values) != 4 or any(not re.fullmatch(r'0|[1-9][0-9]*', value)
                                or int(value) > 65535 for value in values):
         raise ValueError('version.txt must contain a canonical four-part Windows version')
-    return dict(zip(('HELIUM_MAJOR', 'HELIUM_MINOR', 'HELIUM_PATCH',
-                     'HELIUM_PLATFORM'), values))
+    return dict(zip(_KEYS, values))
+
+
+def sync(source_tree: Path):
+    """Sync the dedicated build input without rewriting an unchanged version."""
+    values = parts()
+    path = source_tree / 'chrome/KRYPTON_VERSION'
+    data = ''.join(f'{name}={value}\n' for name, value in values.items())
+    if path.is_file():
+        current = path.read_text(encoding='utf-8')
+        if current == data:
+            return
+        previous = dict(line.split('=', 1) for line in current.splitlines())
+        if tuple(int(value) for value in values.values()) <= tuple(
+                int(previous[name]) for name in _KEYS):
+            raise ValueError('version.txt must increase the prepared Krypton version')
+    path.write_text(data, encoding='utf-8', newline='\n')

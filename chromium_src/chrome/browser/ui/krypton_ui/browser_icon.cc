@@ -54,6 +54,7 @@ struct ShortcutRequest {
 
 struct ShortcutResult {
   bool changed_link = false;
+  bool update_failed = false;
   bool found_owned_link = false;
   bool created_user_link = false;
 };
@@ -140,6 +141,7 @@ void UpdateLink(const base::FilePath& link,
   update.set_icon(request.executable, request.icon_index);
   if (!base::win::CreateOrUpdateShortcutLink(
           link, update, base::win::ShortcutOperation::kUpdateExisting)) {
+    result.update_failed = true;
     LOG(WARNING) << "Could not update a Krypton shortcut icon: " << link;
     return;
   }
@@ -242,10 +244,6 @@ class BrowserIconSettings {
       return;
     }
     started_ = true;
-    if (CanCustomizeKryptonShortcuts()) {
-      runner_ = base::ThreadPool::CreateCOMSTATaskRunner(
-          {base::MayBlock(), base::TaskPriority::USER_VISIBLE});
-    }
     AfterStartupTaskUtils::PostTask(
         FROM_HERE, base::SingleThreadTaskRunner::GetCurrentDefault(),
         base::BindOnce(&BrowserIconSettings::Reconcile,
@@ -259,6 +257,14 @@ class BrowserIconSettings {
     }
     const auto update = SetKryptonAppIcon(selection);
     prefs->SetInteger(kKryptonBrowserIconPref, SelectedBrowserIcon());
+    if (SelectedBrowserIcon() != 0 &&
+        !prefs->GetBoolean(kKryptonBrowserIconShortcutsDirtyPref)) {
+      // Record the need to restore defaults before changing shortcuts.
+      prefs->SetBoolean(kKryptonBrowserIconShortcutsDirtyPref, true);
+      saving_shortcut_state_ = true;
+      prefs->CommitPendingWrite(base::BindOnce(
+          &BrowserIconSettings::OnShortcutStateSaved, base::Unretained(this)));
+    }
     LOG(INFO) << "Browser icon selection: index=" << GetKryptonAppIconIndex()
               << " windows=" << update.windows
               << " icon_pairs_loaded=" << update.icon_pairs_loaded;
@@ -288,17 +294,31 @@ class BrowserIconSettings {
     }
   }
 
+  void OnShortcutStateSaved() {
+    saving_shortcut_state_ = false;
+    Reconcile();
+  }
+
   void Reconcile() {
     auto* prefs = GetLocalState();
-    if (!prefs || pending_) {
+    if (!prefs || pending_ || saving_shortcut_state_) {
       return;
     }
     if (first_reconcile_) {
       first_reconcile_ = false;
       RefreshProfileIcons();
     }
-    if (!runner_) {
+    const uint32_t selection = SelectedBrowserIcon();
+    const bool created_user_link =
+        prefs->GetBoolean(kKryptonBrowserIconUserLinkPref);
+    if (!CanCustomizeKryptonShortcuts() ||
+        (selection == 0 && !created_user_link &&
+         !prefs->GetBoolean(kKryptonBrowserIconShortcutsDirtyPref))) {
       return;
+    }
+    if (!runner_) {
+      runner_ = base::ThreadPool::CreateCOMSTATaskRunner(
+          {base::MayBlock(), base::TaskPriority::USER_VISIBLE});
     }
     ShortcutRequest request;
     if (!base::PathService::Get(base::FILE_EXE, &request.executable)) {
@@ -317,10 +337,8 @@ class BrowserIconSettings {
             profiles::internal::GetProfileIconPath(path));
       }
     }
-    const uint32_t selection = SelectedBrowserIcon();
     request.icon_index = GetKryptonAppIconIndex();
-    request.created_user_link =
-        prefs->GetBoolean(kKryptonBrowserIconUserLinkPref);
+    request.created_user_link = created_user_link;
     pending_ = runner_->PostTaskAndReplyWithResult(
         FROM_HERE, base::BindOnce(&ReconcileShortcuts, std::move(request)),
         base::BindOnce(&BrowserIconSettings::OnReconciled,
@@ -340,6 +358,9 @@ class BrowserIconSettings {
       Reconcile();
       return;
     }
+    if (selection == 0 && !result.update_failed) {
+      prefs->SetBoolean(kKryptonBrowserIconShortcutsDirtyPref, false);
+    }
     if (!result.found_owned_link && !logged_missing_shortcuts_) {
       LOG(INFO) << "No owned shortcuts found for this Krypton executable";
       logged_missing_shortcuts_ = true;
@@ -348,6 +369,7 @@ class BrowserIconSettings {
 
   bool started_ = false;
   bool pending_ = false;
+  bool saving_shortcut_state_ = false;
   bool first_reconcile_ = true;
   bool logged_missing_shortcuts_ = false;
   scoped_refptr<base::SingleThreadTaskRunner> runner_;

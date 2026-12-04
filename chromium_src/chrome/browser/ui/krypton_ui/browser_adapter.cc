@@ -191,6 +191,9 @@ public:
   ~Tab() override { owner_->images_.Release(icon); }
   void Replaced(content::WebContents *contents) {
     if (auto* previous = web_contents(); previous && previous != contents) {
+      primary_loading = false;
+      navigation = 0;
+      progress = 1;
       if (CustomTitleForTab(contents).empty()) {
         SetCustomTitleForTab(contents, CustomTitleForTab(previous));
       }
@@ -237,6 +240,9 @@ private:
     if (IsTransientGlance(old)) {
       SetTransientGlance(next, true, GlanceSessionParent(old));
     }
+    primary_loading = false;
+    navigation = 0;
+    progress = 1;
     Observe(next);
   }
   void Changed() {
@@ -246,18 +252,9 @@ private:
   }
   void TitleWasSet(content::NavigationEntry *) override { Changed(); }
   void OnAudioStateChanged(bool) override { Changed(); }
-  void DidStartLoading() override {
-    Changed();
-    owner_->PublishNavigation();
-  }
   void DidStopLoading() override {
     primary_loading = false;
     progress = 1;
-    Changed();
-    owner_->PublishNavigation();
-    if (tab_) {
-      owner_->PublishProgress(*tab_);
-    }
   }
   void DidChangeVisibleSecurityState() override { owner_->PublishNavigation(); }
   void NavigationEntriesDeleted() override {
@@ -280,7 +277,7 @@ private:
     navigation = handle->GetNavigationId();
     progress = 0;
     owner_->PublishNavigation();
-    if (tab_) {
+    if (tab_ && web_contents()->ShouldShowLoadingUI()) {
       owner_->PublishProgress(*tab_);
     }
   }
@@ -312,7 +309,7 @@ private:
     }
   }
   void LoadProgressChanged(double value) override {
-    if (!primary_loading) {
+    if (!primary_loading || !web_contents()->ShouldShowLoadingUI()) {
       return;
     }
     progress = std::max(progress, value);
@@ -1054,7 +1051,7 @@ void BrowserAdapter::PublishTab(tabs::TabInterface &tab) {
   if (previous.essential) {
     flags |= KR_TAB_FAVORITE;
   }
-  if (contents->IsLoading()) {
+  if (contents->ShouldShowLoadingUI()) {
     flags |= KR_TAB_LOADING;
   }
   if (contents->IsCurrentlyAudible()) {
@@ -1241,7 +1238,25 @@ void BrowserAdapter::UpdatePageBackgrounds() {
   }
 }
 
-void BrowserAdapter::OnTabChangedAt(tabs::TabInterface *tab, TabChangeType) {
+void BrowserAdapter::OnTabChangedAt(tabs::TabInterface *tab,
+                                    TabChangeType change) {
+  if (change == TabChangeType::kLoadingOnly) {
+    const auto found = tabs_.find(Identity(*tab));
+    if (found == tabs_.end()) {
+      return;
+    }
+    auto& state = *found->second;
+    const bool loading = tab->GetContents()->ShouldShowLoadingUI();
+    const bool was_loading = (state.flags & KR_TAB_LOADING) != 0;
+    if (state.published && loading == was_loading) {
+      return;
+    }
+    if (!loading) {
+      state.primary_loading = false;
+      state.progress = 1;
+    }
+    PublishProgress(*tab);
+  }
   PublishTab(*tab);
   if (tab->IsActivated()) {
     PublishNavigation();
@@ -1299,9 +1314,7 @@ void BrowserAdapter::PublishNavigation() {
   const auto security = Security(model.GetSecurityLevel());
   const bool back = contents && contents->GetController().CanGoBack();
   const bool forward = contents && contents->GetController().CanGoForward();
-  const auto loading_tab = tabs_.find(active_tab_);
-  const bool loading = contents && loading_tab != tabs_.end() &&
-                       loading_tab->second->primary_loading;
+  const bool loading = contents && contents->ShouldShowLoadingUI();
   if (navigation_published_ && display == display_url_ && full == full_url_ &&
       security == security_ && back == back_ && forward == forward_ &&
       loading == loading_) {
@@ -1334,12 +1347,15 @@ void BrowserAdapter::PublishProgress(tabs::TabInterface &tab) {
                        ? KR_LOAD_PROGRESS_ENABLED
                        : 0;
   const auto &state = *found->second;
-  if (state.primary_loading) {
+  double value = 1.0;
+  if (tab.GetContents()->ShouldShowLoadingUI()) {
     flags |= KR_LOAD_PROGRESS_LOADING;
+    value = state.primary_loading ? state.progress
+                                  : tab.GetContents()->GetLoadProgress();
   }
   const KrLoadProgress progress{sizeof(KrLoadProgress), Identity(tab),
-                                state.navigation,
-                                static_cast<float>(state.progress), flags};
+                                state.navigation, static_cast<float>(value),
+                                flags};
   api->set_load_progress(api->self, &progress);
 }
 

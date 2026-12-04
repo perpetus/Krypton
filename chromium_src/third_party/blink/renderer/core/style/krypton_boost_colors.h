@@ -1,8 +1,7 @@
 /* This Source Code Form is subject to the terms of the Mozilla Public
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
-// Oklab duotone and luminance-preserving inversion adapted from the local
-// reference's nsZenBoostsBackend.cpp. Chromium integration is paint-scoped:
+// Oklab duotone and luminance-preserving inversion are paint-scoped:
 // stored styles, CSSOM values, inheritance and image pixels remain original.
 #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_STYLE_KRYPTON_BOOST_COLORS_H_
 #define THIRD_PARTY_BLINK_RENDERER_CORE_STYLE_KRYPTON_BOOST_COLORS_H_
@@ -14,6 +13,7 @@
 #include <cstdint>
 #include <utility>
 
+#include "base/compiler_specific.h"
 #include "base/no_destructor.h"
 #include "third_party/blink/renderer/core/css/css_variable_data.h"
 #include "third_party/blink/renderer/core/css/parser/css_parser_token_stream.h"
@@ -206,21 +206,36 @@ inline Color MapColor(Theme& theme, const Color& original) {
                                cell.value[1], cell.value[2], original.Alpha());
 }
 
-template <class Read>
-Color Resolve(const ComputedStyle& style, Read&& read) {
-  if (!PaletteInUse() || !paint_depth || resolve_depth ||
-      style.InForcedColorsMode()) {
-    return read();
+// Keep the color reader's original control flow available to PGO. Every
+// reader exit calls Finish exactly once, after evaluating the original color.
+class ResolveScope {
+ public:
+  NOINLINE explicit ResolveScope(const ComputedStyle& style) {
+    if (PaletteInUse() && paint_depth && !resolve_depth &&
+        !style.InForcedColorsMode()) {
+      style_ = &style;
+      ++resolve_depth;
+    }
   }
-  ++resolve_depth;
-  Color color = read();
-  --resolve_depth;
-  if (color.IsFullyTransparent()) {
-    return color;
+
+  ResolveScope(const ResolveScope&) = delete;
+  ResolveScope& operator=(const ResolveScope&) = delete;
+
+  NOINLINE Color Finish(Color color) const {
+    if (!style_) {
+      return color;
+    }
+    --resolve_depth;
+    if (color.IsFullyTransparent()) {
+      return color;
+    }
+    const auto* data = style_->GetVariableData(PropertyName());
+    auto* theme = data ? GetTheme(*data) : nullptr;
+    return theme ? MapColor(*theme, color) : color;
   }
-  const auto* data = style.GetVariableData(PropertyName());
-  auto* theme = data ? GetTheme(*data) : nullptr;
-  return theme ? MapColor(*theme, color) : color;
-}
+
+ private:
+  const ComputedStyle* style_ = nullptr;
+};
 }  // namespace blink::krypton_boost
 #endif

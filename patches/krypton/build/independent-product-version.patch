@@ -1,0 +1,394 @@
+Keep the Krypton release number independent of the source-base display version.
+Only the version accessors and release stamping depend on a product bump.
+
+--- a/base/version_info/version_info.h
++++ b/base/version_info/version_info.h
+@@ -25,9 +25,11 @@
+   return PRODUCT_NAME;
+ }
+ 
+-constexpr std::string_view GetHeliumVersionNumber() {
+-  return HELIUM_PRODUCT_VERSION;
+-}
++// Returns the Krypton release version for existing product-version callers.
++std::string_view GetHeliumVersionNumber();
++
++// Returns the pinned source-base version for display only.
++std::string_view GetUpstreamVersionNumber();
+ 
+ // Returns the version number, e.g. "6.0.490.1".
+ #if BUILDFLAG(IS_ANDROID)
+
+--- a/base/version_info/version_info.cc
++++ b/base/version_info/version_info.cc
+@@ -10,12 +10,21 @@
+ #include "base/strings/strcat.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "base/version.h"
++#include "base/version_info/krypton_version_values.h"
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ #include "base/android/apk_info.h"
+ #endif
+ 
+ namespace version_info {
++
++std::string_view GetHeliumVersionNumber() {
++  return KRYPTON_RELEASE_VERSION;
++}
++
++std::string_view GetUpstreamVersionNumber() {
++  return KRYPTON_UPSTREAM_VERSION;
++}
+ 
+ #if BUILDFLAG(IS_ANDROID)
+ std::string_view GetVersionNumber() {
+
+--- a/base/version_info/version_info_values.h.version
++++ b/base/version_info/version_info_values.h.version
+@@ -11,7 +11,6 @@
+ #if !BUILDFLAG(IS_ANDROID)
+ #define PRODUCT_VERSION "@MAJOR@.@MINOR@.@BUILD@.@PATCH@"
+ #endif
+-#define HELIUM_PRODUCT_VERSION "@HELIUM_MAJOR@.@HELIUM_MINOR@.@HELIUM_PATCH@.@HELIUM_PLATFORM@"
+ #define LAST_CHANGE "@LASTCHANGE@"
+ #define IS_OFFICIAL_BUILD @OFFICIAL_BUILD@
+ 
+
+--- a/base/version_info/BUILD.gn
++++ b/base/version_info/BUILD.gn
+@@ -14,6 +14,7 @@
+   ]
+ 
+   deps = [
++    ":generate_krypton_version",
+     "//base:sanitizer_buildflags",
+     "//build:branding_buildflags",
+   ]
+@@ -46,3 +47,17 @@
+   ]
+   output = "$target_gen_dir/version_info_values.h"
+ }
++
++process_version("generate_krypton_version") {
++  process_only = true
++  visibility = [
++    ":version_info",
++    "//chrome/common:non_code_constants",
++  ]
++  template_file = "krypton_version_values.h.version"
++  sources = [
++    "//chrome/KRYPTON_VERSION",
++    "//chrome/VERSION",
++  ]
++  output = "$target_gen_dir/krypton_version_values.h"
++}
+
+--- /dev/null
++++ b/base/version_info/krypton_version_values.h.version
+@@ -0,0 +1,12 @@
++// Copyright 2026 The Krypton Authors
++// Use of this source code is governed by the GPL-3.0 license in LICENSE.
++
++#ifndef BASE_VERSION_INFO_KRYPTON_VERSION_VALUES_H_
++#define BASE_VERSION_INFO_KRYPTON_VERSION_VALUES_H_
++
++#define KRYPTON_RELEASE_VERSION \
++  "@KRYPTON_MAJOR@.@KRYPTON_MINOR@.@KRYPTON_PATCH@.@KRYPTON_PLATFORM@"
++#define KRYPTON_UPSTREAM_VERSION \
++  "@HELIUM_MAJOR@.@HELIUM_MINOR@.@HELIUM_PATCH@.@HELIUM_PLATFORM@"
++
++#endif  // BASE_VERSION_INFO_KRYPTON_VERSION_VALUES_H_
+
+--- a/chrome/common/chrome_version.h.in
++++ b/chrome/common/chrome_version.h.in
+@@ -14,9 +14,6 @@
+ #define CHROME_VERSION_BUILD @BUILD@
+ #define CHROME_VERSION_PATCH @PATCH@
+ 
+-#define HELIUM_VERSION_STRING \
+-  "@HELIUM_MAJOR@.@HELIUM_MINOR@.@HELIUM_PATCH@.@HELIUM_PLATFORM@"
+-
+ // Branding Information
+ 
+ #define COMPANY_FULLNAME_STRING "@COMPANY_FULLNAME@"
+
+--- a/chrome/common/chrome_constants.cc
++++ b/chrome/common/chrome_constants.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "chrome/common/chrome_constants.h"
+ 
++#include "base/version_info/krypton_version_values.h"
+ #include "build/build_config.h"
+ #include "chrome/common/chrome_version.h"
+ 
+@@ -12,7 +13,7 @@
+ namespace chrome {
+ 
+ const char kChromeVersion[] = CHROME_VERSION_STRING;
+-const char kHeliumVersion[] = HELIUM_VERSION_STRING;
++const char kHeliumVersion[] = KRYPTON_RELEASE_VERSION;
+ 
+ // The following should not be used for UI strings; they are meant
+ // for system strings only. UI changes should be made in the GRD.
+
+--- a/chrome/common/BUILD.gn
++++ b/chrome/common/BUILD.gn
+@@ -465,6 +465,7 @@
+     ":buildflags",
+     ":version_header",
+     "//base",
++    "//base/version_info:generate_krypton_version",
+     "//content/public/common:buildflags",
+   ]
+ 
+
+--- a/chrome/app/chrome_version.rc.version
++++ b/chrome/app/chrome_version.rc.version
+@@ -10,7 +10,7 @@
+ //
+ 
+ VS_VERSION_INFO VERSIONINFO
+- FILEVERSION @HELIUM_MAJOR@,@HELIUM_MINOR@,@HELIUM_PATCH@,@HELIUM_PLATFORM@
++ FILEVERSION @KRYPTON_MAJOR@,@KRYPTON_MINOR@,@KRYPTON_PATCH@,@KRYPTON_PLATFORM@
+  PRODUCTVERSION @MAJOR@,@MINOR@,@BUILD@,@PATCH@
+  FILEFLAGSMASK 0x17L
+ #ifdef _DEBUG
+@@ -28,7 +28,7 @@
+         BEGIN
+             VALUE "CompanyName", "@COMPANY_FULLNAME@"
+             VALUE "FileDescription", "@PRODUCT_FULLNAME@"
+-            VALUE "FileVersion", "@HELIUM_MAJOR@.@HELIUM_MINOR@.@HELIUM_PATCH@.@HELIUM_PLATFORM@"
++            VALUE "FileVersion", "@KRYPTON_MAJOR@.@KRYPTON_MINOR@.@KRYPTON_PATCH@.@KRYPTON_PLATFORM@"
+             VALUE "InternalName", "@INTERNAL_NAME@"
+             VALUE "LegalCopyright", "@COPYRIGHT@"
+             VALUE "OriginalFilename", "@ORIGINAL_FILENAME@"
+
+--- a/chrome/installer/setup/setup_exe_version.rc.version
++++ b/chrome/installer/setup/setup_exe_version.rc.version
+@@ -10,7 +10,7 @@
+ //
+ 
+ VS_VERSION_INFO VERSIONINFO
+- FILEVERSION @HELIUM_MAJOR@,@HELIUM_MINOR@,@HELIUM_PATCH@,@HELIUM_PLATFORM@
++ FILEVERSION @KRYPTON_MAJOR@,@KRYPTON_MINOR@,@KRYPTON_PATCH@,@KRYPTON_PLATFORM@
+  PRODUCTVERSION @MAJOR@,@MINOR@,@BUILD@,@PATCH@
+  FILEFLAGSMASK 0x17L
+ #ifdef _DEBUG
+@@ -28,7 +28,7 @@
+         BEGIN
+             VALUE "CompanyName", "@COMPANY_FULLNAME@"
+             VALUE "FileDescription", "@PRODUCT_INSTALLER_FULLNAME@"
+-            VALUE "FileVersion", "@HELIUM_MAJOR@.@HELIUM_MINOR@.@HELIUM_PATCH@.@HELIUM_PLATFORM@"
++            VALUE "FileVersion", "@KRYPTON_MAJOR@.@KRYPTON_MINOR@.@KRYPTON_PATCH@.@KRYPTON_PLATFORM@"
+             VALUE "InternalName", "setup"
+             VALUE "LegalCopyright", "@COPYRIGHT@"
+             VALUE "ProductName", "@PRODUCT_INSTALLER_FULLNAME@"
+
+--- a/chrome/installer/mini_installer/mini_installer_exe_version.rc.version
++++ b/chrome/installer/mini_installer/mini_installer_exe_version.rc.version
+@@ -8,7 +8,7 @@
+ // SDK versions which causes headaches building in some environments. The
+ // VERSIONINFO resource will always be at index 1.
+ 1 VERSIONINFO
+- FILEVERSION @HELIUM_MAJOR@,@HELIUM_MINOR@,@HELIUM_PATCH@,@HELIUM_PLATFORM@
++ FILEVERSION @KRYPTON_MAJOR@,@KRYPTON_MINOR@,@KRYPTON_PATCH@,@KRYPTON_PLATFORM@
+  PRODUCTVERSION @MAJOR@,@MINOR@,@BUILD@,@PATCH@
+  FILEFLAGSMASK 0x17L
+ #ifdef _DEBUG
+@@ -26,7 +26,7 @@
+         BEGIN
+             VALUE "CompanyName", "@COMPANY_FULLNAME@"
+             VALUE "FileDescription", "@PRODUCT_INSTALLER_FULLNAME@"
+-            VALUE "FileVersion", "@HELIUM_MAJOR@.@HELIUM_MINOR@.@HELIUM_PATCH@.@HELIUM_PLATFORM@"
++            VALUE "FileVersion", "@KRYPTON_MAJOR@.@KRYPTON_MINOR@.@KRYPTON_PATCH@.@KRYPTON_PLATFORM@"
+             VALUE "InternalName", "mini_installer"
+             VALUE "LegalCopyright", "@COPYRIGHT@"
+             VALUE "ProductName", "@PRODUCT_INSTALLER_FULLNAME@"
+
+--- a/chrome/app/version_assembly/chrome_exe_manifest.template
++++ b/chrome/app/version_assembly/chrome_exe_manifest.template
+@@ -3,8 +3,8 @@
+   <dependency>
+   <dependentAssembly>
+     <assemblyIdentity type='win32'
+-      name='@HELIUM_MAJOR@.@HELIUM_MINOR@.@HELIUM_PATCH@.@HELIUM_PLATFORM@'
+-      version='@HELIUM_MAJOR@.@HELIUM_MINOR@.@HELIUM_PATCH@.@HELIUM_PLATFORM@' language='*'/>
++      name='@KRYPTON_MAJOR@.@KRYPTON_MINOR@.@KRYPTON_PATCH@.@KRYPTON_PLATFORM@'
++      version='@KRYPTON_MAJOR@.@KRYPTON_MINOR@.@KRYPTON_PATCH@.@KRYPTON_PLATFORM@' language='*'/>
+   </dependentAssembly>
+   </dependency>
+ </assembly>
+--- a/chrome/app/version_assembly/version_assembly_manifest.template
++++ b/chrome/app/version_assembly/version_assembly_manifest.template
+@@ -1,8 +1,8 @@
+ <assembly
+   xmlns='urn:schemas-microsoft-com:asm.v1' manifestVersion='1.0'>
+   <assemblyIdentity
+-      name='@HELIUM_MAJOR@.@HELIUM_MINOR@.@HELIUM_PATCH@.@HELIUM_PLATFORM@'
+-      version='@HELIUM_MAJOR@.@HELIUM_MINOR@.@HELIUM_PATCH@.@HELIUM_PLATFORM@'
++      name='@KRYPTON_MAJOR@.@KRYPTON_MINOR@.@KRYPTON_PATCH@.@KRYPTON_PLATFORM@'
++      version='@KRYPTON_MAJOR@.@KRYPTON_MINOR@.@KRYPTON_PATCH@.@KRYPTON_PLATFORM@'
+       type='win32'/>
+   <file name='chrome_elf.dll'/>
+ </assembly>
+
+--- a/chrome/process_version_rc_template.gni
++++ b/chrome/process_version_rc_template.gni
+@@ -9,7 +9,7 @@
+ # This is a wrapper around process_version() that eases the task of processing
+ # a .rc.version file (used especially on Windows).
+ #
+-# This template automatically includes VERSION, LASTCHANGE and BRANDING, and
++# This template includes VERSION, KRYPTON_VERSION, LASTCHANGE and BRANDING, and
+ # any additional source files are passed after those (so their values can
+ # override the ones specified by those 3 files).
+ #
+@@ -43,6 +43,7 @@
+   }
+   _sources = [
+     "//chrome/VERSION",
++    "//chrome/KRYPTON_VERSION",
+     branding_file_path,
+     lastchange_file,
+   ]
+
+--- a/chrome/app/version_assembly/BUILD.gn
++++ b/chrome/app/version_assembly/BUILD.gn
+@@ -13,7 +13,7 @@
+   process_only = true
+   visibility = [ ":*" ]
+   template_file = "chrome_exe_manifest.template"
+-  sources = [ "//chrome/VERSION" ]
++  sources = [ krypton_version_file ]
+   output = version_assembly_output_file
+ }
+ 
+@@ -39,7 +39,7 @@
+ # directory where Chrome finds chrome.dll.
+ process_version("version_assembly_manifest") {
+   template_file = "version_assembly_manifest.template"
+-  sources = [ "//chrome/VERSION" ]
++  sources = [ krypton_version_file ]
+   output = "$root_build_dir/$helium_version_full.manifest"
+   process_only = true
+ }
+
+--- a/chrome/version.gni
++++ b/chrome/version.gni
+@@ -19,9 +19,7 @@
+ # all values we need at once.
+ _version_dictionary_template = "full = \"@MAJOR@.@MINOR@.@BUILD@.@PATCH@\" " +
+                                "major = \"@MAJOR@\" minor = \"@MINOR@\" " +
+-                               "build = \"@BUILD@\" patch = \"@PATCH@\" " +
+-                               "helium_full = \"@HELIUM_MAJOR@.@HELIUM_MINOR@" +
+-                               ".@HELIUM_PATCH@.@HELIUM_PLATFORM@\" "
++                               "build = \"@BUILD@\" patch = \"@PATCH@\" "
+ 
+ # The file containing the Chrome version number.
+ chrome_version_file = "//chrome/VERSION"
+@@ -163,7 +161,20 @@
+ 
+ # Full version. For example "45.0.12321.0"
+ chrome_version_full = _result.full
+-helium_version_full = _result.helium_full
++
++# The manifest output has a versioned file name. Keep this out of the
++# engine version dictionary so all other version consumers stay independent.
++krypton_version_file = "//chrome/KRYPTON_VERSION"
++helium_version_full = exec_script(
++    "//build/util/version.py",
++    [
++      "-f",
++      rebase_path(krypton_version_file, root_build_dir),
++      "-t",
++      "@KRYPTON_MAJOR@.@KRYPTON_MINOR@.@KRYPTON_PATCH@.@KRYPTON_PLATFORM@",
++    ],
++    "trim string",
++    [ krypton_version_file ])
+ 
+ # The constituent parts of the full version.
+ chrome_version_major = _result.major
+
+--- a/chrome/installer/mini_installer/BUILD.gn
++++ b/chrome/installer/mini_installer/BUILD.gn
+@@ -154,6 +154,7 @@
+     "$root_out_dir/chrome.exe",
+     "$root_out_dir/locales/en-US.pak",
+     "$root_out_dir/setup.exe",
++    "//chrome/KRYPTON_VERSION",
+     "//chrome/tools/build/win/makecab.py",
+     release_file,
+   ]
+
+--- a/chrome/tools/build/win/create_installer_archive.py
++++ b/chrome/tools/build/win/create_installer_archive.py
+@@ -38,7 +38,7 @@
+ SETUP_EXEC = "setup.exe"
+ SETUP_PATCH_FILE_PREFIX = "setup_patch"
+ TEMP_ARCHIVE_DIR = "temp_installer_archive"
+-VERSION_FILE = "VERSION"
++VERSION_FILE = "KRYPTON_VERSION"
+ 
+ g_archive_inputs = []
+ 
+@@ -57,10 +57,10 @@
+         if sep:
+             values[key] = value
+     return '%s.%s.%s.%s' % (
+-        values.get('HELIUM_MAJOR', '0'),
+-        values.get('HELIUM_MINOR', '0'),
+-        values.get('HELIUM_PATCH', '0'),
+-        values.get('HELIUM_PLATFORM', '0'),
++        values.get('KRYPTON_MAJOR', '0'),
++        values.get('KRYPTON_MINOR', '0'),
++        values.get('KRYPTON_PATCH', '0'),
++        values.get('KRYPTON_PLATFORM', '0'),
+     )
+ 
+ 
+
+--- a/build/apple/tweak_info_plist.py
++++ b/build/apple/tweak_info_plist.py
+@@ -116,14 +116,14 @@
+     if not version:
+         # Pull in the Chrome version number.
+         VERSION_TOOL = os.path.join(TOP, 'build/util/version.py')
+-        VERSION_FILE = os.path.join(TOP, 'chrome/VERSION')
++        VERSION_FILE = os.path.join(TOP, 'chrome/KRYPTON_VERSION')
+         (stdout, retval) = _GetOutput(
+             [
+                 VERSION_TOOL,
+                 '-f',
+                 VERSION_FILE,
+                 '-t',
+-                '@HELIUM_MAJOR@.@HELIUM_MINOR@.@HELIUM_PATCH@.@HELIUM_PLATFORM@',
++                '@KRYPTON_MAJOR@.@KRYPTON_MINOR@.@KRYPTON_PATCH@.@KRYPTON_PLATFORM@',
+             ]
+         )
+ 
+
+--- a/build/apple/tweak_info_plist.gni
++++ b/build/apple/tweak_info_plist.gni
+@@ -79,7 +79,7 @@
+       script,
+       "//build/util/version.py",
+       lastchange_file,
+-      "//chrome/VERSION",
++      "//chrome/KRYPTON_VERSION",
+     ]
+     sources = [ _source_name ]
+     outputs = [ _output_name ]
+
+--- a/chrome/tools/build/win/create_installer_archive.py
++++ b/chrome/tools/build/win/create_installer_archive.py
+@@ -221,6 +221,8 @@
+             continue
+ 
+         src_subdir = option.replace('\\', os.sep)
++        if src_subdir == '*.*.*.*.manifest':
++            src_subdir = f'{BuildVersion()}.manifest'
+         dst_dir = os.path.join(staging_dir, config.get(section, option))
+         dst_dir = dst_dir.replace('\\', os.sep)
+         # There are specific issues with libEGL.dll and libGLESv2.dll which

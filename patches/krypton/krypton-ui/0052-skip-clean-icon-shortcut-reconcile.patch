@@ -1,0 +1,24 @@
+Krypton: Record when browser shortcuts need restoring
+
+--- a/chrome/browser/win/app_icon.h
++++ b/chrome/browser/win/app_icon.h
+@@ -25,6 +25,8 @@
+     "krypton_ui.appearance.browser_icon";
+ inline constexpr char kKryptonBrowserIconUserLinkPref[] =
+     "krypton_ui.appearance.browser_icon_user_link_created";
++inline constexpr char kKryptonBrowserIconShortcutsDirtyPref[] =
++    "krypton_ui.appearance.browser_icon_shortcuts_dirty";
+ 
+ void RegisterKryptonAppIconPrefs(PrefRegistrySimple* registry);
+ bool CanCustomizeKryptonShortcuts();
+--- a/chrome/browser/win/app_icon.cc
++++ b/chrome/browser/win/app_icon.cc
+@@ -66,6 +66,8 @@
+ void RegisterKryptonAppIconPrefs(PrefRegistrySimple* registry) {
+   registry->RegisterIntegerPref(kKryptonBrowserIconPref, 0);
+   registry->RegisterBooleanPref(kKryptonBrowserIconUserLinkPref, false);
++  // Existing installs may have customized shortcuts even with the default icon.
++  registry->RegisterBooleanPref(kKryptonBrowserIconShortcutsDirtyPref, true);
+ }
+ 
+ bool CanCustomizeKryptonShortcuts() {

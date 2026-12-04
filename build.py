@@ -182,7 +182,8 @@ def _prepare_fingerprint():
     for directory in (layout.KRYPTON_CHROMIUM_SRC, layout.KRYPTON_RESOURCES,
                       layout.HELIUM / 'resources', layout.HELIUM_WINDOWS / 'resources'):
         inputs.extend(p for p in directory.rglob('*') if p.is_file())
-    inputs.extend((layout.HELIUM / 'chromium_version.txt', layout.HELIUM / 'revision.txt',
+    inputs.extend((layout.HELIUM / 'version.txt', layout.HELIUM / 'chromium_version.txt',
+                   layout.HELIUM / 'revision.txt',
                    layout.HELIUM_WINDOWS / 'revision.txt'))
     for path in sorted(inputs, key=lambda p: p.as_posix().lower()):
         digest.update(path.relative_to(layout.ROOT).as_posix().encode() + b'\0')
@@ -371,6 +372,8 @@ def main():
                         help='prepare a separate source tree without touching the active build')
     parser.add_argument('--state-file', type=Path,
                         help='preparation checkpoint for a separately staged source tree')
+    parser.add_argument('--sync-version', action='store_true',
+                        help='sync only the release version in a prepared source tree')
     parser.add_argument('--krypton-ui-runtime', type=Path, metavar='DIR',
                         help='Use a complete, ABI/hash-verified prebuilt UI runtime')
     args = parser.parse_args()
@@ -389,6 +392,14 @@ def main():
 
     # Set common variables
     source_tree = args.source_tree.resolve() if args.source_tree else layout.SOURCE_TREE
+    if args.sync_version:
+        if not (source_tree / 'base/version_info/krypton_version_values.h.version').is_file():
+            parser.error('--sync-version requires the prepared product-version generator')
+        try:
+            product_version.sync(source_tree)
+        except ValueError as error:
+            parser.error(str(error))
+        return
     if args.source_tree and not args.state_file:
         parser.error('--source-tree requires a separate --state-file')
     state_file = args.state_file.resolve() if args.state_file else _STATE_PATH
@@ -518,15 +529,14 @@ def main():
         # Identifiers, legal text and website-visible identity are preserved.
         branding.apply(source_tree)
 
-        # Set version
+        # Keep source-base metadata separate from the release build input.
         version_parts = helium_version.get_version_parts(layout.HELIUM, layout.HELIUM_WINDOWS)
-        # Krypton: engine fields stay upstream; only the product version is independent.
-        version_parts.update(product_version.parts())
         chrome_version_path = source_tree / "chrome" / "VERSION"
         helium_version.check_existing_version(chrome_version_path)
         with open(chrome_version_path, "a") as f:
             for name, version in version_parts.items():
                 helium_version.append_version(f, name, version)
+        product_version.sync(source_tree)
 
         # Krypton: resources come from staged copies carrying Krypton's art.
         staged_core, staged_windows = _stage_resources()

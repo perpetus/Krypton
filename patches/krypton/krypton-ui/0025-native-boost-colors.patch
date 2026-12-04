@@ -1,4 +1,4 @@
-Apply document-scoped Oklab duotone coloring during Blink painting. Preserve original style/inheritance values, alpha, image pixels and input behavior. Gate palette lookups until an injected user stylesheet enables them, preserve the profiled style-diff CFG with an out-of-line invalidation helper, and avoid cross-palette gradient caches.
+Apply document-scoped Oklab duotone coloring during Blink painting. Preserve original style/inheritance values, alpha, image pixels and input behavior. Gate palette lookups until an injected user stylesheet enables them, preserve profiled color-reader and style-diff control flow with out-of-line helpers, and avoid cross-palette gradient caches.
 
 --- a/third_party/blink/renderer/core/css/css_gradient_value.cc
 +++ b/third_party/blink/renderer/core/css/css_gradient_value.cc
@@ -36,40 +36,26 @@ Apply document-scoped Oklab duotone coloring during Blink painting. Preserve ori
      PutImage(size, new_image);
    }
  
-@@ -396,18 +401,21 @@
+@@ -396,6 +401,7 @@
                                const CSSValue& stop_color,
                                const Document& document,
                                const ComputedStyle& style) {
--  mojom::blink::ColorScheme color_scheme = style.UsedColorScheme();
--  const ResolveColorValueContext context{
--      .length_resolver = conversion_data,
--      .text_link_colors = document.GetTextLinkColors(),
--      .theme_info = {
--          .color_provider = document.GetColorProviderForPainting(color_scheme),
--          .color_scheme = color_scheme,
--          .can_expose_system_accent_color =
--              document.IsInWebAppScope() && document.IsInitialProfile()}};
--  const StyleColor style_stop_color = ResolveColorValue(stop_color, context);
++  krypton_boost::ResolveScope resolve(style);
+   mojom::blink::ColorScheme color_scheme = style.UsedColorScheme();
+   const ResolveColorValueContext context{
+       .length_resolver = conversion_data,
+@@ -406,8 +412,8 @@
+           .can_expose_system_accent_color =
+               document.IsInWebAppScope() && document.IsInitialProfile()}};
+   const StyleColor style_stop_color = ResolveColorValue(stop_color, context);
 -  return style_stop_color.Resolve(
 -      style.VisitedDependentColor(GetCSSPropertyColor()), color_scheme);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    mojom::blink::ColorScheme color_scheme = style.UsedColorScheme();
-+    const ResolveColorValueContext context{
-+        .length_resolver = conversion_data,
-+        .text_link_colors = document.GetTextLinkColors(),
-+        .theme_info = {
-+            .color_provider =
-+                document.GetColorProviderForPainting(color_scheme),
-+            .color_scheme = color_scheme,
-+            .can_expose_system_accent_color =
-+                document.IsInWebAppScope() && document.IsInitialProfile()}};
-+    const StyleColor style_stop_color = ResolveColorValue(stop_color, context);
-+    return style_stop_color.Resolve(
-+        style.VisitedDependentColor(GetCSSPropertyColor()), color_scheme);
-+  });
++  return resolve.Finish(style_stop_color.Resolve(
++      style.VisitedDependentColor(GetCSSPropertyColor()), color_scheme));
  }
  
  void CSSGradientValue::AddDeprecatedStops(
+
 --- a/third_party/blink/renderer/core/css/properties/longhands/longhands_custom.cc
 +++ b/third_party/blink/renderer/core/css/properties/longhands/longhands_custom.cc
 @@ -77,6 +77,7 @@
@@ -80,73 +66,57 @@ Apply document-scoped Oklab duotone coloring during Blink painting. Preserve ori
  #include "third_party/blink/renderer/core/style/link_parameter_list.h"
  #include "third_party/blink/renderer/core/style/paint_order_array.h"
  #include "third_party/blink/renderer/core/style/reference_clip_path_operation.h"
-@@ -1169,23 +1170,25 @@
+@@ -1169,6 +1170,7 @@
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(!visited_link);
--  const StyleColor& background_color = style.BackgroundColor();
--  if (!style.InForcedColorsMode() && !background_color.HasColorKeyword() &&
--      !background_color.IsUnresolvedColorFunction()) {
--    // Fast path.
--    if (is_current_color) {
--      *is_current_color = false;
--    }
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(!visited_link);
+   const StyleColor& background_color = style.BackgroundColor();
+   if (!style.InForcedColorsMode() && !background_color.HasColorKeyword() &&
+@@ -1177,14 +1179,15 @@
+     if (is_current_color) {
+       *is_current_color = false;
+     }
 -    return background_color.GetColor();
--  } else {
--    if (style.ShouldForceColor(background_color)) {
++    return resolve.Finish(background_color.GetColor());
+   } else {
+     if (style.ShouldForceColor(background_color)) {
 -      return GetCSSPropertyInternalForcedBackgroundColor()
 -          .ColorIncludingFallback(false, style, is_current_color);
 -    }
 -    return background_color.Resolve(style.GetCurrentColor(),
 -                                    style.UsedColorScheme(), is_current_color);
--  }
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(!visited_link);
-+    const StyleColor& background_color = style.BackgroundColor();
-+    if (!style.InForcedColorsMode() && !background_color.HasColorKeyword() &&
-+        !background_color.IsUnresolvedColorFunction()) {
-+      // Fast path.
-+      if (is_current_color) {
-+        *is_current_color = false;
-+      }
-+      return background_color.GetColor();
-+    } else {
-+      if (style.ShouldForceColor(background_color)) {
-+        return GetCSSPropertyInternalForcedBackgroundColor()
-+            .ColorIncludingFallback(false, style, is_current_color);
-+      }
-+      return background_color.Resolve(
-+          style.GetCurrentColor(), style.UsedColorScheme(), is_current_color);
++      return resolve.Finish(
++          GetCSSPropertyInternalForcedBackgroundColor().ColorIncludingFallback(
++              false, style, is_current_color));
 +    }
-+  });
++    return resolve.Finish(background_color.Resolve(
++        style.GetCurrentColor(), style.UsedColorScheme(), is_current_color));
+   }
  }
  
- const CSSValue* BackgroundColor::CSSValueFromComputedStyleInternal(
 @@ -1432,15 +1435,17 @@
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(!visited_link);
--  const StyleColor& border_bottom_color = style.BorderBottomColor();
--  if (style.ShouldForceColor(border_bottom_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(!visited_link);
+   const StyleColor& border_bottom_color = style.BorderBottomColor();
+   if (style.ShouldForceColor(border_bottom_color)) {
 -    return GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
 -        false, style, is_current_color);
 -  }
 -  return ComputedStyleUtils::BorderSideColor(style, border_bottom_color,
 -                                             style.BorderBottomStyle(),
 -                                             visited_link, is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(!visited_link);
-+    const StyleColor& border_bottom_color = style.BorderBottomColor();
-+    if (style.ShouldForceColor(border_bottom_color)) {
-+      return GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
-+          false, style, is_current_color);
-+    }
-+    return ComputedStyleUtils::BorderSideColor(style, border_bottom_color,
-+                                               style.BorderBottomStyle(),
-+                                               visited_link, is_current_color);
-+  });
++    return resolve.Finish(
++        GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
++            false, style, is_current_color));
++  }
++  return resolve.Finish(ComputedStyleUtils::BorderSideColor(
++      style, border_bottom_color, style.BorderBottomStyle(), visited_link,
++      is_current_color));
  }
  
  const CSSValue* BorderBottomColor::CSSValueFromComputedStyleInternal(
@@ -154,26 +124,23 @@ Apply document-scoped Oklab duotone coloring during Blink painting. Preserve ori
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(!visited_link);
--  const StyleColor& border_left_color = style.BorderLeftColor();
--  if (style.ShouldForceColor(border_left_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(!visited_link);
+   const StyleColor& border_left_color = style.BorderLeftColor();
+   if (style.ShouldForceColor(border_left_color)) {
 -    return GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
 -        false, style, is_current_color);
 -  }
 -  return ComputedStyleUtils::BorderSideColor(style, border_left_color,
 -                                             style.BorderLeftStyle(),
 -                                             visited_link, is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(!visited_link);
-+    const StyleColor& border_left_color = style.BorderLeftColor();
-+    if (style.ShouldForceColor(border_left_color)) {
-+      return GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
-+          false, style, is_current_color);
-+    }
-+    return ComputedStyleUtils::BorderSideColor(style, border_left_color,
-+                                               style.BorderLeftStyle(),
-+                                               visited_link, is_current_color);
-+  });
++    return resolve.Finish(
++        GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
++            false, style, is_current_color));
++  }
++  return resolve.Finish(ComputedStyleUtils::BorderSideColor(
++      style, border_left_color, style.BorderLeftStyle(), visited_link,
++      is_current_color));
  }
  
  const CSSValue* BorderLeftColor::CSSValueFromComputedStyleInternal(
@@ -181,26 +148,23 @@ Apply document-scoped Oklab duotone coloring during Blink painting. Preserve ori
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(!visited_link);
--  const StyleColor& border_right_color = style.BorderRightColor();
--  if (style.ShouldForceColor(border_right_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(!visited_link);
+   const StyleColor& border_right_color = style.BorderRightColor();
+   if (style.ShouldForceColor(border_right_color)) {
 -    return GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
 -        false, style, is_current_color);
 -  }
 -  return ComputedStyleUtils::BorderSideColor(style, border_right_color,
 -                                             style.BorderRightStyle(), false,
 -                                             is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(!visited_link);
-+    const StyleColor& border_right_color = style.BorderRightColor();
-+    if (style.ShouldForceColor(border_right_color)) {
-+      return GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
-+          false, style, is_current_color);
-+    }
-+    return ComputedStyleUtils::BorderSideColor(style, border_right_color,
-+                                               style.BorderRightStyle(), false,
-+                                               is_current_color);
-+  });
++    return resolve.Finish(
++        GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
++            false, style, is_current_color));
++  }
++  return resolve.Finish(ComputedStyleUtils::BorderSideColor(
++      style, border_right_color, style.BorderRightStyle(), false,
++      is_current_color));
  }
  
  const CSSValue* BorderRightColor::CSSValueFromComputedStyleInternal(
@@ -208,59 +172,47 @@ Apply document-scoped Oklab duotone coloring during Blink painting. Preserve ori
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(!visited_link);
--  const StyleColor& border_top_color = style.BorderTopColor();
--  if (style.ShouldForceColor(border_top_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(!visited_link);
+   const StyleColor& border_top_color = style.BorderTopColor();
+   if (style.ShouldForceColor(border_top_color)) {
 -    return GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
 -        false, style, is_current_color);
 -  }
 -  return ComputedStyleUtils::BorderSideColor(style, border_top_color,
 -                                             style.BorderTopStyle(),
 -                                             visited_link, is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(!visited_link);
-+    const StyleColor& border_top_color = style.BorderTopColor();
-+    if (style.ShouldForceColor(border_top_color)) {
-+      return GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
-+          false, style, is_current_color);
-+    }
-+    return ComputedStyleUtils::BorderSideColor(style, border_top_color,
-+                                               style.BorderTopStyle(),
-+                                               visited_link, is_current_color);
-+  });
++    return resolve.Finish(
++        GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
++            false, style, is_current_color));
++  }
++  return resolve.Finish(ComputedStyleUtils::BorderSideColor(
++      style, border_top_color, style.BorderTopStyle(), visited_link,
++      is_current_color));
  }
  
  const CSSValue* BorderTopColor::CSSValueFromComputedStyleInternal(
-@@ -2253,18 +2264,20 @@
+@@ -2253,6 +2264,7 @@
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(!visited_link);
--  const StyleAutoColor& auto_color = style.CaretColor().FillColor();
--  // TODO(rego): We may want to adjust the caret color if it's the same as
--  // the background to ensure good visibility and contrast.
--  const StyleColor result = auto_color.IsAutoColor()
--                                ? StyleColor::CurrentColor()
--                                : auto_color.ToStyleColor();
--  if (style.ShouldForceColor(result)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(!visited_link);
+   const StyleAutoColor& auto_color = style.CaretColor().FillColor();
+   // TODO(rego): We may want to adjust the caret color if it's the same as
+@@ -2261,10 +2273,11 @@
+                                 ? StyleColor::CurrentColor()
+                                 : auto_color.ToStyleColor();
+   if (style.ShouldForceColor(result)) {
 -    return style.GetInternalForcedCurrentColor(is_current_color);
 -  }
 -  return result.Resolve(style.GetCurrentColor(), style.UsedColorScheme(),
 -                        is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(!visited_link);
-+    const StyleAutoColor& auto_color = style.CaretColor().FillColor();
-+    // TODO(rego): We may want to adjust the caret color if it's the same as
-+    // the background to ensure good visibility and contrast.
-+    const StyleColor result = auto_color.IsAutoColor()
-+                                  ? StyleColor::CurrentColor()
-+                                  : auto_color.ToStyleColor();
-+    if (style.ShouldForceColor(result)) {
-+      return style.GetInternalForcedCurrentColor(is_current_color);
-+    }
-+    return result.Resolve(style.GetCurrentColor(), style.UsedColorScheme(),
-+                          is_current_color);
-+  });
++    return resolve.Finish(
++        style.GetInternalForcedCurrentColor(is_current_color));
++  }
++  return resolve.Finish(result.Resolve(
++      style.GetCurrentColor(), style.UsedColorScheme(), is_current_color));
  }
  
  const CSSValue* CaretColor::CSSValueFromComputedStyleInternal(
@@ -268,20 +220,18 @@ Apply document-scoped Oklab duotone coloring during Blink painting. Preserve ori
  const blink::Color Color::ColorIncludingFallback(bool visited_link,
                                                   const ComputedStyle& style,
                                                   bool* is_current_color) const {
--  DCHECK(!visited_link);
--  if (style.ShouldForceColor(style.Color())) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(!visited_link);
+   if (style.ShouldForceColor(style.Color())) {
 -    return GetCSSPropertyInternalForcedColor().ColorIncludingFallback(
 -        false, style, is_current_color);
 -  }
 -  return style.GetCurrentColor(is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(!visited_link);
-+    if (style.ShouldForceColor(style.Color())) {
-+      return GetCSSPropertyInternalForcedColor().ColorIncludingFallback(
-+          false, style, is_current_color);
-+    }
-+    return style.GetCurrentColor(is_current_color);
-+  });
++    return resolve.Finish(
++        GetCSSPropertyInternalForcedColor().ColorIncludingFallback(
++            false, style, is_current_color));
++  }
++  return resolve.Finish(style.GetCurrentColor(is_current_color));
  }
  
  const CSSValue* Color::CSSValueFromComputedStyleInternal(
@@ -289,24 +239,20 @@ Apply document-scoped Oklab duotone coloring during Blink painting. Preserve ori
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(!visited_link);
--  const StyleColor& column_rule_color =
--      style.ColumnRuleColor().GetSingleValue();
--  if (style.ShouldForceColor(column_rule_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(!visited_link);
+   const StyleColor& column_rule_color =
+       style.ColumnRuleColor().GetSingleValue();
+   if (style.ShouldForceColor(column_rule_color)) {
 -    return style.GetInternalForcedCurrentColor(is_current_color);
 -  }
 -  return column_rule_color.Resolve(style.GetCurrentColor(),
 -                                   style.UsedColorScheme(), is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(!visited_link);
-+    const StyleColor& column_rule_color =
-+        style.ColumnRuleColor().GetSingleValue();
-+    if (style.ShouldForceColor(column_rule_color)) {
-+      return style.GetInternalForcedCurrentColor(is_current_color);
-+    }
-+    return column_rule_color.Resolve(style.GetCurrentColor(),
-+                                     style.UsedColorScheme(), is_current_color);
-+  });
++    return resolve.Finish(
++        style.GetInternalForcedCurrentColor(is_current_color));
++  }
++  return resolve.Finish(column_rule_color.Resolve(
++      style.GetCurrentColor(), style.UsedColorScheme(), is_current_color));
  }
  
  const CSSValue* ColumnRuleColor::CSSValueFromComputedStyleInternal(
@@ -314,24 +260,20 @@ Apply document-scoped Oklab duotone coloring during Blink painting. Preserve ori
  const blink::Color Fill::ColorIncludingFallback(bool visited_link,
                                                  const ComputedStyle& style,
                                                  bool* is_current_color) const {
--  DCHECK(!visited_link);
--  DCHECK(style.FillPaint().HasColor());
--  const StyleColor& fill_color = style.FillPaint().GetColor();
--  if (style.ShouldForceColor(fill_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(!visited_link);
+   DCHECK(style.FillPaint().HasColor());
+   const StyleColor& fill_color = style.FillPaint().GetColor();
+   if (style.ShouldForceColor(fill_color)) {
 -    return style.GetInternalForcedCurrentColor(is_current_color);
 -  }
 -  return fill_color.Resolve(style.GetCurrentColor(), style.UsedColorScheme(),
 -                            is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(!visited_link);
-+    DCHECK(style.FillPaint().HasColor());
-+    const StyleColor& fill_color = style.FillPaint().GetColor();
-+    if (style.ShouldForceColor(fill_color)) {
-+      return style.GetInternalForcedCurrentColor(is_current_color);
-+    }
-+    return fill_color.Resolve(style.GetCurrentColor(), style.UsedColorScheme(),
-+                              is_current_color);
-+  });
++    return resolve.Finish(
++        style.GetInternalForcedCurrentColor(is_current_color));
++  }
++  return resolve.Finish(fill_color.Resolve(
++      style.GetCurrentColor(), style.UsedColorScheme(), is_current_color));
  }
  
  void Fill::ApplyValue(StyleResolverState& state,
@@ -339,26 +281,20 @@ Apply document-scoped Oklab duotone coloring during Blink painting. Preserve ori
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  const StyleColor& flood_color = style.FloodColor();
--  if (style.ShouldForceColor(flood_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   const StyleColor& flood_color = style.FloodColor();
+   if (style.ShouldForceColor(flood_color)) {
 -    return style.GetInternalForcedCurrentColor(is_current_color);
--  }
--  blink::Color current_color = visited_link
--                                   ? style.GetInternalVisitedCurrentColor()
--                                   : style.GetCurrentColor();
++    return resolve.Finish(
++        style.GetInternalForcedCurrentColor(is_current_color));
+   }
+   blink::Color current_color = visited_link
+                                    ? style.GetInternalVisitedCurrentColor()
+                                    : style.GetCurrentColor();
 -  return flood_color.Resolve(current_color, style.UsedColorScheme(),
 -                             is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    const StyleColor& flood_color = style.FloodColor();
-+    if (style.ShouldForceColor(flood_color)) {
-+      return style.GetInternalForcedCurrentColor(is_current_color);
-+    }
-+    blink::Color current_color = visited_link
-+                                     ? style.GetInternalVisitedCurrentColor()
-+                                     : style.GetCurrentColor();
-+    return flood_color.Resolve(current_color, style.UsedColorScheme(),
-+                               is_current_color);
-+  });
++  return resolve.Finish(flood_color.Resolve(
++      current_color, style.UsedColorScheme(), is_current_color));
  }
  
  const CSSValue* FloodColor::CSSValueFromComputedStyleInternal(
@@ -366,903 +302,693 @@ Apply document-scoped Oklab duotone coloring during Blink painting. Preserve ori
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(visited_link);
--  if (style.ShouldForceColor(style.InternalVisitedColor())) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(visited_link);
+   if (style.ShouldForceColor(style.InternalVisitedColor())) {
 -    return GetCSSPropertyInternalForcedVisitedColor().ColorIncludingFallback(
 -        true, style, is_current_color);
 -  }
 -  return style.GetInternalVisitedCurrentColor(is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(visited_link);
-+    if (style.ShouldForceColor(style.InternalVisitedColor())) {
-+      return GetCSSPropertyInternalForcedVisitedColor().ColorIncludingFallback(
-+          true, style, is_current_color);
-+    }
-+    return style.GetInternalVisitedCurrentColor(is_current_color);
-+  });
++    return resolve.Finish(
++        GetCSSPropertyInternalForcedVisitedColor().ColorIncludingFallback(
++            true, style, is_current_color));
++  }
++  return resolve.Finish(style.GetInternalVisitedCurrentColor(is_current_color));
  }
  
  const CSSValue* GridAutoColumns::ParseSingleValue(
-@@ -5610,81 +5633,89 @@
+@@ -5610,13 +5633,15 @@
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(visited_link);
--
--  const StyleColor& visited_background_color =
--      style.InternalVisitedBackgroundColor();
--  if (style.ShouldForceColor(visited_background_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(visited_link);
+ 
+   const StyleColor& visited_background_color =
+       style.InternalVisitedBackgroundColor();
+   if (style.ShouldForceColor(visited_background_color)) {
 -    return GetCSSPropertyInternalForcedBackgroundColor().ColorIncludingFallback(
 -        true, style, is_current_color);
--  }
--  blink::Color color = visited_background_color.Resolve(
--      style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
--      is_current_color);
--
--  // TODO: Technically someone could explicitly specify the color
--  // transparent, but for now we'll just assume that if the background color
--  // is transparent that it wasn't set. Note that it's weird that we're
--  // returning unvisited info for a visited link, but given our restriction
--  // that the alpha values have to match, it makes more sense to return the
--  // unvisited background color if specified than it does to return black.
--  // This behavior matches what Firefox 4 does as well.
--  if (color == blink::Color::kTransparent) {
--    // Overwrite is_current_color based on the unvisited background color.
++    return resolve.Finish(
++        GetCSSPropertyInternalForcedBackgroundColor().ColorIncludingFallback(
++            true, style, is_current_color));
+   }
+   blink::Color color = visited_background_color.Resolve(
+       style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
+@@ -5631,49 +5656,54 @@
+   // This behavior matches what Firefox 4 does as well.
+   if (color == blink::Color::kTransparent) {
+     // Overwrite is_current_color based on the unvisited background color.
 -    return style.BackgroundColor().Resolve(
 -        style.GetCurrentColor(), style.UsedColorScheme(), is_current_color);
 -  }
 -
 -  return color;
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(visited_link);
++    return resolve.Finish(style.BackgroundColor().Resolve(
++        style.GetCurrentColor(), style.UsedColorScheme(), is_current_color));
++  }
 +
-+    const StyleColor& visited_background_color =
-+        style.InternalVisitedBackgroundColor();
-+    if (style.ShouldForceColor(visited_background_color)) {
-+      return GetCSSPropertyInternalForcedBackgroundColor()
-+          .ColorIncludingFallback(true, style, is_current_color);
-+    }
-+    blink::Color color = visited_background_color.Resolve(
-+        style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
-+        is_current_color);
-+
-+    // TODO: Technically someone could explicitly specify the color
-+    // transparent, but for now we'll just assume that if the background color
-+    // is transparent that it wasn't set. Note that it's weird that we're
-+    // returning unvisited info for a visited link, but given our restriction
-+    // that the alpha values have to match, it makes more sense to return the
-+    // unvisited background color if specified than it does to return black.
-+    // This behavior matches what Firefox 4 does as well.
-+    if (color == blink::Color::kTransparent) {
-+      // Overwrite is_current_color based on the unvisited background color.
-+      return style.BackgroundColor().Resolve(
-+          style.GetCurrentColor(), style.UsedColorScheme(), is_current_color);
-+    }
-+
-+    return color;
-+  });
++  return resolve.Finish(color);
  }
  
  const blink::Color InternalVisitedBorderLeftColor::ColorIncludingFallback(
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(visited_link);
--  const StyleColor& visited_border_left_color =
--      style.InternalVisitedBorderLeftColor();
--  if (style.ShouldForceColor(visited_border_left_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(visited_link);
+   const StyleColor& visited_border_left_color =
+       style.InternalVisitedBorderLeftColor();
+   if (style.ShouldForceColor(visited_border_left_color)) {
 -    return GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
 -        true, style, is_current_color);
 -  }
 -  return visited_border_left_color.Resolve(
--      style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
++    return resolve.Finish(
++        GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
++            true, style, is_current_color));
++  }
++  return resolve.Finish(visited_border_left_color.Resolve(
+       style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
 -      is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(visited_link);
-+    const StyleColor& visited_border_left_color =
-+        style.InternalVisitedBorderLeftColor();
-+    if (style.ShouldForceColor(visited_border_left_color)) {
-+      return GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
-+          true, style, is_current_color);
-+    }
-+    return visited_border_left_color.Resolve(
-+        style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
-+        is_current_color);
-+  });
++      is_current_color));
  }
  
  const blink::Color InternalVisitedBorderTopColor::ColorIncludingFallback(
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(visited_link);
--  const StyleColor& visited_border_top_color =
--      style.InternalVisitedBorderTopColor();
--  if (style.ShouldForceColor(visited_border_top_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(visited_link);
+   const StyleColor& visited_border_top_color =
+       style.InternalVisitedBorderTopColor();
+   if (style.ShouldForceColor(visited_border_top_color)) {
 -    return GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
 -        true, style, is_current_color);
 -  }
 -  return visited_border_top_color.Resolve(
--      style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
++    return resolve.Finish(
++        GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
++            true, style, is_current_color));
++  }
++  return resolve.Finish(visited_border_top_color.Resolve(
+       style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
 -      is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(visited_link);
-+    const StyleColor& visited_border_top_color =
-+        style.InternalVisitedBorderTopColor();
-+    if (style.ShouldForceColor(visited_border_top_color)) {
-+      return GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
-+          true, style, is_current_color);
-+    }
-+    return visited_border_top_color.Resolve(
-+        style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
-+        is_current_color);
-+  });
++      is_current_color));
  }
  
  const blink::Color InternalVisitedCaretColor::ColorIncludingFallback(
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(visited_link);
--  const StyleAutoColor& auto_color =
--      style.InternalVisitedCaretColor().FillColor();
--  const StyleColor result = auto_color.IsAutoColor()
--                                ? StyleColor::CurrentColor()
--                                : auto_color.ToStyleColor();
--  if (style.ShouldForceColor(result)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(visited_link);
+   const StyleAutoColor& auto_color =
+       style.InternalVisitedCaretColor().FillColor();
+@@ -5681,10 +5711,12 @@
+                                 ? StyleColor::CurrentColor()
+                                 : auto_color.ToStyleColor();
+   if (style.ShouldForceColor(result)) {
 -    return style.GetInternalForcedVisitedCurrentColor(is_current_color);
 -  }
 -  return result.Resolve(style.GetInternalVisitedCurrentColor(),
 -                        style.UsedColorScheme(), is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(visited_link);
-+    const StyleAutoColor& auto_color =
-+        style.InternalVisitedCaretColor().FillColor();
-+    const StyleColor result = auto_color.IsAutoColor()
-+                                  ? StyleColor::CurrentColor()
-+                                  : auto_color.ToStyleColor();
-+    if (style.ShouldForceColor(result)) {
-+      return style.GetInternalForcedVisitedCurrentColor(is_current_color);
-+    }
-+    return result.Resolve(style.GetInternalVisitedCurrentColor(),
-+                          style.UsedColorScheme(), is_current_color);
-+  });
++    return resolve.Finish(
++        style.GetInternalForcedVisitedCurrentColor(is_current_color));
++  }
++  return resolve.Finish(result.Resolve(style.GetInternalVisitedCurrentColor(),
++                                       style.UsedColorScheme(),
++                                       is_current_color));
  }
  
  const CSSValue* InternalVisitedCaretColor::ParseSingleValue(
-@@ -5699,92 +5730,105 @@
+@@ -5699,92 +5731,108 @@
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(visited_link);
--  const StyleColor& visited_border_right_color =
--      style.InternalVisitedBorderRightColor();
--  if (style.ShouldForceColor(visited_border_right_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(visited_link);
+   const StyleColor& visited_border_right_color =
+       style.InternalVisitedBorderRightColor();
+   if (style.ShouldForceColor(visited_border_right_color)) {
 -    return GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
 -        true, style, is_current_color);
 -  }
 -  return visited_border_right_color.Resolve(
--      style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
++    return resolve.Finish(
++        GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
++            true, style, is_current_color));
++  }
++  return resolve.Finish(visited_border_right_color.Resolve(
+       style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
 -      is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(visited_link);
-+    const StyleColor& visited_border_right_color =
-+        style.InternalVisitedBorderRightColor();
-+    if (style.ShouldForceColor(visited_border_right_color)) {
-+      return GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
-+          true, style, is_current_color);
-+    }
-+    return visited_border_right_color.Resolve(
-+        style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
-+        is_current_color);
-+  });
++      is_current_color));
  }
  
  const blink::Color InternalVisitedBorderBottomColor::ColorIncludingFallback(
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(visited_link);
--  const StyleColor& visited_border_bottom_color =
--      style.InternalVisitedBorderBottomColor();
--  if (style.ShouldForceColor(visited_border_bottom_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(visited_link);
+   const StyleColor& visited_border_bottom_color =
+       style.InternalVisitedBorderBottomColor();
+   if (style.ShouldForceColor(visited_border_bottom_color)) {
 -    return GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
 -        true, style, is_current_color);
 -  }
 -  return visited_border_bottom_color.Resolve(
--      style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
++    return resolve.Finish(
++        GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
++            true, style, is_current_color));
++  }
++  return resolve.Finish(visited_border_bottom_color.Resolve(
+       style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
 -      is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(visited_link);
-+    const StyleColor& visited_border_bottom_color =
-+        style.InternalVisitedBorderBottomColor();
-+    if (style.ShouldForceColor(visited_border_bottom_color)) {
-+      return GetCSSPropertyInternalForcedBorderColor().ColorIncludingFallback(
-+          true, style, is_current_color);
-+    }
-+    return visited_border_bottom_color.Resolve(
-+        style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
-+        is_current_color);
-+  });
++      is_current_color));
  }
  
  const blink::Color InternalVisitedFill::ColorIncludingFallback(
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(visited_link);
--  const SVGPaint& paint = style.InternalVisitedFillPaint();
--
--  // FIXME: This code doesn't support the uri component of the visited link
--  // paint, https://bugs.webkit.org/show_bug.cgi?id=70006
--  if (!paint.HasColor()) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(visited_link);
+   const SVGPaint& paint = style.InternalVisitedFillPaint();
+ 
+   // FIXME: This code doesn't support the uri component of the visited link
+   // paint, https://bugs.webkit.org/show_bug.cgi?id=70006
+   if (!paint.HasColor()) {
 -    return GetCSSPropertyFill().ColorIncludingFallback(false, style,
 -                                                       is_current_color);
--  }
--  const StyleColor& visited_fill_color = paint.GetColor();
--  if (style.ShouldForceColor(visited_fill_color)) {
++    return resolve.Finish(GetCSSPropertyFill().ColorIncludingFallback(
++        false, style, is_current_color));
+   }
+   const StyleColor& visited_fill_color = paint.GetColor();
+   if (style.ShouldForceColor(visited_fill_color)) {
 -    return style.GetInternalForcedVisitedCurrentColor(is_current_color);
 -  }
 -  return visited_fill_color.Resolve(style.GetInternalVisitedCurrentColor(),
 -                                    style.UsedColorScheme(), is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(visited_link);
-+    const SVGPaint& paint = style.InternalVisitedFillPaint();
-+
-+    // FIXME: This code doesn't support the uri component of the visited link
-+    // paint, https://bugs.webkit.org/show_bug.cgi?id=70006
-+    if (!paint.HasColor()) {
-+      return GetCSSPropertyFill().ColorIncludingFallback(false, style,
-+                                                         is_current_color);
-+    }
-+    const StyleColor& visited_fill_color = paint.GetColor();
-+    if (style.ShouldForceColor(visited_fill_color)) {
-+      return style.GetInternalForcedVisitedCurrentColor(is_current_color);
-+    }
-+    return visited_fill_color.Resolve(style.GetInternalVisitedCurrentColor(),
-+                                      style.UsedColorScheme(),
-+                                      is_current_color);
-+  });
++    return resolve.Finish(
++        style.GetInternalForcedVisitedCurrentColor(is_current_color));
++  }
++  return resolve.Finish(
++      visited_fill_color.Resolve(style.GetInternalVisitedCurrentColor(),
++                                 style.UsedColorScheme(), is_current_color));
  }
  
  const blink::Color InternalVisitedFloodColor::ColorIncludingFallback(
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(visited_link);
--  const StyleColor& flood_color = style.InternalVisitedFloodColor();
--  if (style.ShouldForceColor(flood_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(visited_link);
+   const StyleColor& flood_color = style.InternalVisitedFloodColor();
+   if (style.ShouldForceColor(flood_color)) {
 -    return style.GetInternalForcedCurrentColor(is_current_color);
 -  }
 -  return flood_color.Resolve(style.GetInternalVisitedCurrentColor(),
 -                             style.UsedColorScheme(), is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(visited_link);
-+    const StyleColor& flood_color = style.InternalVisitedFloodColor();
-+    if (style.ShouldForceColor(flood_color)) {
-+      return style.GetInternalForcedCurrentColor(is_current_color);
-+    }
-+    return flood_color.Resolve(style.GetInternalVisitedCurrentColor(),
-+                               style.UsedColorScheme(), is_current_color);
-+  });
++    return resolve.Finish(
++        style.GetInternalForcedCurrentColor(is_current_color));
++  }
++  return resolve.Finish(
++      flood_color.Resolve(style.GetInternalVisitedCurrentColor(),
++                          style.UsedColorScheme(), is_current_color));
  }
  
  const blink::Color InternalVisitedLightingColor::ColorIncludingFallback(
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(visited_link);
--  const StyleColor& lighting_color = style.InternalVisitedLightingColor();
--  if (style.ShouldForceColor(lighting_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(visited_link);
+   const StyleColor& lighting_color = style.InternalVisitedLightingColor();
+   if (style.ShouldForceColor(lighting_color)) {
 -    return style.GetInternalForcedCurrentColor(is_current_color);
 -  }
 -  return lighting_color.Resolve(style.GetInternalVisitedCurrentColor(),
 -                                style.UsedColorScheme(), is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(visited_link);
-+    const StyleColor& lighting_color = style.InternalVisitedLightingColor();
-+    if (style.ShouldForceColor(lighting_color)) {
-+      return style.GetInternalForcedCurrentColor(is_current_color);
-+    }
-+    return lighting_color.Resolve(style.GetInternalVisitedCurrentColor(),
-+                                  style.UsedColorScheme(), is_current_color);
-+  });
++    return resolve.Finish(
++        style.GetInternalForcedCurrentColor(is_current_color));
++  }
++  return resolve.Finish(
++      lighting_color.Resolve(style.GetInternalVisitedCurrentColor(),
++                             style.UsedColorScheme(), is_current_color));
  }
  
  const blink::Color InternalVisitedStopColor::ColorIncludingFallback(
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(visited_link);
--  const StyleColor& stop_color = style.InternalVisitedStopColor();
--  if (style.ShouldForceColor(stop_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(visited_link);
+   const StyleColor& stop_color = style.InternalVisitedStopColor();
+   if (style.ShouldForceColor(stop_color)) {
 -    return style.GetInternalForcedCurrentColor(is_current_color);
 -  }
 -  return stop_color.Resolve(style.GetInternalVisitedCurrentColor(),
 -                            style.UsedColorScheme(), is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(visited_link);
-+    const StyleColor& stop_color = style.InternalVisitedStopColor();
-+    if (style.ShouldForceColor(stop_color)) {
-+      return style.GetInternalForcedCurrentColor(is_current_color);
-+    }
-+    return stop_color.Resolve(style.GetInternalVisitedCurrentColor(),
-+                              style.UsedColorScheme(), is_current_color);
-+  });
++    return resolve.Finish(
++        style.GetInternalForcedCurrentColor(is_current_color));
++  }
++  return resolve.Finish(
++      stop_color.Resolve(style.GetInternalVisitedCurrentColor(),
++                         style.UsedColorScheme(), is_current_color));
  }
  
  const CSSValue* ColumnRuleBreak::CSSValueFromComputedStyleInternal(
-@@ -6007,34 +6051,39 @@
+@@ -6007,6 +6055,7 @@
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(visited_link);
--  // Visited column rule colors only support a single value. For multi-value
--  // lists inside links, style resolution uses the default color instead.
--  // TODO(crbug.com/411367099): Remove this restriction once visited styles
--  // support multiple values.
--  const StyleColor& visited_column_rule_color =
--      style.InternalVisitedColumnRuleColor().GetSingleValue();
--  if (style.ShouldForceColor(visited_column_rule_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(visited_link);
+   // Visited column rule colors only support a single value. For multi-value
+   // lists inside links, style resolution uses the default color instead.
+@@ -6015,26 +6064,29 @@
+   const StyleColor& visited_column_rule_color =
+       style.InternalVisitedColumnRuleColor().GetSingleValue();
+   if (style.ShouldForceColor(visited_column_rule_color)) {
 -    return style.GetInternalForcedVisitedCurrentColor(is_current_color);
 -  }
 -  return visited_column_rule_color.Resolve(
--      style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
++    return resolve.Finish(
++        style.GetInternalForcedVisitedCurrentColor(is_current_color));
++  }
++  return resolve.Finish(visited_column_rule_color.Resolve(
+       style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
 -      is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(visited_link);
-+    // Visited column rule colors only support a single value. For multi-value
-+    // lists inside links, style resolution uses the default color instead.
-+    // TODO(crbug.com/411367099): Remove this restriction once visited styles
-+    // support multiple values.
-+    const StyleColor& visited_column_rule_color =
-+        style.InternalVisitedColumnRuleColor().GetSingleValue();
-+    if (style.ShouldForceColor(visited_column_rule_color)) {
-+      return style.GetInternalForcedVisitedCurrentColor(is_current_color);
-+    }
-+    return visited_column_rule_color.Resolve(
-+        style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
-+        is_current_color);
-+  });
++      is_current_color));
  }
  
  const blink::Color InternalVisitedOutlineColor::ColorIncludingFallback(
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(visited_link);
--  const StyleColor& visited_outline_color = style.InternalVisitedOutlineColor();
--  if (style.ShouldForceColor(visited_outline_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(visited_link);
+   const StyleColor& visited_outline_color = style.InternalVisitedOutlineColor();
+   if (style.ShouldForceColor(visited_outline_color)) {
 -    return GetCSSPropertyInternalForcedOutlineColor().ColorIncludingFallback(
 -        true, style, is_current_color);
 -  }
 -  return visited_outline_color.Resolve(style.GetInternalVisitedCurrentColor(),
 -                                       style.UsedColorScheme(),
 -                                       is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(visited_link);
-+    const StyleColor& visited_outline_color =
-+        style.InternalVisitedOutlineColor();
-+    if (style.ShouldForceColor(visited_outline_color)) {
-+      return GetCSSPropertyInternalForcedOutlineColor().ColorIncludingFallback(
-+          true, style, is_current_color);
-+    }
-+    return visited_outline_color.Resolve(style.GetInternalVisitedCurrentColor(),
-+                                         style.UsedColorScheme(),
-+                                         is_current_color);
-+  });
++    return resolve.Finish(
++        GetCSSPropertyInternalForcedOutlineColor().ColorIncludingFallback(
++            true, style, is_current_color));
++  }
++  return resolve.Finish(
++      visited_outline_color.Resolve(style.GetInternalVisitedCurrentColor(),
++                                    style.UsedColorScheme(), is_current_color));
  }
  
  const CSSValue* InternalVisitedOutlineColor::ParseSingleValue(
-@@ -6049,116 +6098,129 @@
+@@ -6049,88 +6101,99 @@
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(visited_link);
--  const SVGPaint& paint = style.InternalVisitedStrokePaint();
--
--  // FIXME: This code doesn't support the uri component of the visited link
--  // paint, https://bugs.webkit.org/show_bug.cgi?id=70006
--  if (!paint.HasColor()) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(visited_link);
+   const SVGPaint& paint = style.InternalVisitedStrokePaint();
+ 
+   // FIXME: This code doesn't support the uri component of the visited link
+   // paint, https://bugs.webkit.org/show_bug.cgi?id=70006
+   if (!paint.HasColor()) {
 -    return GetCSSPropertyStroke().ColorIncludingFallback(false, style,
 -                                                         is_current_color);
--  }
--  const StyleColor& visited_stroke_color = paint.GetColor();
--  if (style.ShouldForceColor(visited_stroke_color)) {
++    return resolve.Finish(GetCSSPropertyStroke().ColorIncludingFallback(
++        false, style, is_current_color));
+   }
+   const StyleColor& visited_stroke_color = paint.GetColor();
+   if (style.ShouldForceColor(visited_stroke_color)) {
 -    return style.GetInternalForcedVisitedCurrentColor(is_current_color);
 -  }
 -  return visited_stroke_color.Resolve(style.GetInternalVisitedCurrentColor(),
 -                                      style.UsedColorScheme(),
 -                                      is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(visited_link);
-+    const SVGPaint& paint = style.InternalVisitedStrokePaint();
-+
-+    // FIXME: This code doesn't support the uri component of the visited link
-+    // paint, https://bugs.webkit.org/show_bug.cgi?id=70006
-+    if (!paint.HasColor()) {
-+      return GetCSSPropertyStroke().ColorIncludingFallback(false, style,
-+                                                           is_current_color);
-+    }
-+    const StyleColor& visited_stroke_color = paint.GetColor();
-+    if (style.ShouldForceColor(visited_stroke_color)) {
-+      return style.GetInternalForcedVisitedCurrentColor(is_current_color);
-+    }
-+    return visited_stroke_color.Resolve(style.GetInternalVisitedCurrentColor(),
-+                                        style.UsedColorScheme(),
-+                                        is_current_color);
-+  });
++    return resolve.Finish(
++        style.GetInternalForcedVisitedCurrentColor(is_current_color));
++  }
++  return resolve.Finish(
++      visited_stroke_color.Resolve(style.GetInternalVisitedCurrentColor(),
++                                   style.UsedColorScheme(), is_current_color));
  }
  
  const blink::Color InternalVisitedTextDecorationColor::ColorIncludingFallback(
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(visited_link);
--  const StyleColor& visited_decoration_color =
--      style.DecorationColorIncludingFallback(visited_link);
--  if (style.ShouldForceColor(visited_decoration_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(visited_link);
+   const StyleColor& visited_decoration_color =
+       style.DecorationColorIncludingFallback(visited_link);
+   if (style.ShouldForceColor(visited_decoration_color)) {
 -    return style.GetInternalForcedVisitedCurrentColor(is_current_color);
 -  }
 -  return visited_decoration_color.Resolve(
--      style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
++    return resolve.Finish(
++        style.GetInternalForcedVisitedCurrentColor(is_current_color));
++  }
++  return resolve.Finish(visited_decoration_color.Resolve(
+       style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
 -      is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(visited_link);
-+    const StyleColor& visited_decoration_color =
-+        style.DecorationColorIncludingFallback(visited_link);
-+    if (style.ShouldForceColor(visited_decoration_color)) {
-+      return style.GetInternalForcedVisitedCurrentColor(is_current_color);
-+    }
-+    return visited_decoration_color.Resolve(
-+        style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
-+        is_current_color);
-+  });
++      is_current_color));
  }
  
  const blink::Color InternalVisitedTextEmphasisColor::ColorIncludingFallback(
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(visited_link);
--  const StyleColor& visited_text_emphasis_color =
--      style.InternalVisitedTextEmphasisColor();
--  if (style.ShouldForceColor(visited_text_emphasis_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(visited_link);
+   const StyleColor& visited_text_emphasis_color =
+       style.InternalVisitedTextEmphasisColor();
+   if (style.ShouldForceColor(visited_text_emphasis_color)) {
 -    return style.GetInternalForcedVisitedCurrentColor(is_current_color);
 -  }
 -  return visited_text_emphasis_color.Resolve(
--      style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
++    return resolve.Finish(
++        style.GetInternalForcedVisitedCurrentColor(is_current_color));
++  }
++  return resolve.Finish(visited_text_emphasis_color.Resolve(
+       style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
 -      is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(visited_link);
-+    const StyleColor& visited_text_emphasis_color =
-+        style.InternalVisitedTextEmphasisColor();
-+    if (style.ShouldForceColor(visited_text_emphasis_color)) {
-+      return style.GetInternalForcedVisitedCurrentColor(is_current_color);
-+    }
-+    return visited_text_emphasis_color.Resolve(
-+        style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
-+        is_current_color);
-+  });
++      is_current_color));
  }
  
  const blink::Color InternalVisitedTextFillColor::ColorIncludingFallback(
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(visited_link);
--  const StyleColor& visited_text_fill_color =
--      style.InternalVisitedTextFillColor();
--  if (style.ShouldForceColor(visited_text_fill_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(visited_link);
+   const StyleColor& visited_text_fill_color =
+       style.InternalVisitedTextFillColor();
+   if (style.ShouldForceColor(visited_text_fill_color)) {
 -    return style.GetInternalForcedVisitedCurrentColor(is_current_color);
 -  }
 -  return visited_text_fill_color.Resolve(style.GetInternalVisitedCurrentColor(),
 -                                         style.UsedColorScheme(),
 -                                         is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(visited_link);
-+    const StyleColor& visited_text_fill_color =
-+        style.InternalVisitedTextFillColor();
-+    if (style.ShouldForceColor(visited_text_fill_color)) {
-+      return style.GetInternalForcedVisitedCurrentColor(is_current_color);
-+    }
-+    return visited_text_fill_color.Resolve(
-+        style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
-+        is_current_color);
-+  });
++    return resolve.Finish(
++        style.GetInternalForcedVisitedCurrentColor(is_current_color));
++  }
++  return resolve.Finish(visited_text_fill_color.Resolve(
++      style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
++      is_current_color));
  }
  
  const blink::Color InternalVisitedTextStrokeColor::ColorIncludingFallback(
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(visited_link);
--  const StyleColor& visited_text_stroke_color =
--      style.InternalVisitedTextStrokeColor();
--  if (style.ShouldForceColor(visited_text_stroke_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(visited_link);
+   const StyleColor& visited_text_stroke_color =
+       style.InternalVisitedTextStrokeColor();
+   if (style.ShouldForceColor(visited_text_stroke_color)) {
 -    return style.GetInternalForcedVisitedCurrentColor(is_current_color);
 -  }
 -  return visited_text_stroke_color.Resolve(
--      style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
++    return resolve.Finish(
++        style.GetInternalForcedVisitedCurrentColor(is_current_color));
++  }
++  return resolve.Finish(visited_text_stroke_color.Resolve(
+       style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
 -      is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(visited_link);
-+    const StyleColor& visited_text_stroke_color =
-+        style.InternalVisitedTextStrokeColor();
-+    if (style.ShouldForceColor(visited_text_stroke_color)) {
-+      return style.GetInternalForcedVisitedCurrentColor(is_current_color);
-+    }
-+    return visited_text_stroke_color.Resolve(
-+        style.GetInternalVisitedCurrentColor(), style.UsedColorScheme(),
-+        is_current_color);
-+  });
++      is_current_color));
  }
  
  const blink::Color InternalForcedBackgroundColor::ColorIncludingFallback(
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  blink::Color forced_current_color;
--  float alpha;
--  bool alpha_is_current_color;
--  if (visited_link) {
--    forced_current_color = style.GetInternalForcedVisitedCurrentColor(
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    blink::Color forced_current_color;
-+    float alpha;
-+    bool alpha_is_current_color;
-+    if (visited_link) {
-+      forced_current_color = style.GetInternalForcedVisitedCurrentColor(
-         /* No is_current_color because we might not be forced_current_color */);
--    alpha = style.InternalVisitedBackgroundColor()
--                .Resolve(style.GetInternalVisitedCurrentColor(),
--                         style.UsedColorScheme(), &alpha_is_current_color)
--                .Alpha();
--  } else {
--    forced_current_color = style.GetInternalForcedCurrentColor(
-+      alpha = style.InternalVisitedBackgroundColor()
-+                  .Resolve(style.GetInternalVisitedCurrentColor(),
-+                           style.UsedColorScheme(), &alpha_is_current_color)
-+                  .Alpha();
-+    } else {
-+      forced_current_color = style.GetInternalForcedCurrentColor(
-         /* No is_current_color because we might not be forced_current_color */);
--    alpha = style.BackgroundColor()
--                .Resolve(style.GetCurrentColor(), style.UsedColorScheme(),
--                         &alpha_is_current_color)
--                .Alpha();
--  }
--
--  bool result_is_current_color;
--  blink::Color result = style.InternalForcedBackgroundColor().Resolve(
--      forced_current_color, style.UsedColorScheme(), &result_is_current_color);
--  result.SetAlpha(alpha);
--
--  if (is_current_color) {
--    *is_current_color = alpha_is_current_color || result_is_current_color;
--  }
++  krypton_boost::ResolveScope resolve(style);
+   blink::Color forced_current_color;
+   float alpha;
+   bool alpha_is_current_color;
+@@ -6158,7 +6221,7 @@
+   if (is_current_color) {
+     *is_current_color = alpha_is_current_color || result_is_current_color;
+   }
 -  return result;
-+      alpha = style.BackgroundColor()
-+                  .Resolve(style.GetCurrentColor(), style.UsedColorScheme(),
-+                           &alpha_is_current_color)
-+                  .Alpha();
-+    }
-+
-+    bool result_is_current_color;
-+    blink::Color result = style.InternalForcedBackgroundColor().Resolve(
-+        forced_current_color, style.UsedColorScheme(),
-+        &result_is_current_color);
-+    result.SetAlpha(alpha);
-+
-+    if (is_current_color) {
-+      *is_current_color = alpha_is_current_color || result_is_current_color;
-+    }
-+    return result;
-+  });
++  return resolve.Finish(result);
  }
  
  const CSSValue*
-@@ -6177,13 +6239,15 @@
+@@ -6177,13 +6240,14 @@
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  // Don’t pass is_current_color here because we might not be current_color
--  blink::Color current_color =
--      visited_link ? style.GetInternalForcedVisitedCurrentColor()
--                   : style.GetInternalForcedCurrentColor();
--
++  krypton_boost::ResolveScope resolve(style);
+   // Don’t pass is_current_color here because we might not be current_color
+   blink::Color current_color =
+       visited_link ? style.GetInternalForcedVisitedCurrentColor()
+                    : style.GetInternalForcedCurrentColor();
+ 
 -  return style.InternalForcedBorderColor().Resolve(
 -      current_color, style.UsedColorScheme(), is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    // Don’t pass is_current_color here because we might not be current_color
-+    blink::Color current_color =
-+        visited_link ? style.GetInternalForcedVisitedCurrentColor()
-+                     : style.GetInternalForcedCurrentColor();
-+
-+    return style.InternalForcedBorderColor().Resolve(
-+        current_color, style.UsedColorScheme(), is_current_color);
-+  });
++  return resolve.Finish(style.InternalForcedBorderColor().Resolve(
++      current_color, style.UsedColorScheme(), is_current_color));
  }
  
  const CSSValue* InternalForcedBorderColor::CSSValueFromComputedStyleInternal(
-@@ -6231,8 +6295,10 @@
+@@ -6231,8 +6295,9 @@
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(!visited_link);
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(!visited_link);
 -  return style.GetInternalForcedCurrentColor(is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(!visited_link);
-+    return style.GetInternalForcedCurrentColor(is_current_color);
-+  });
++  return resolve.Finish(style.GetInternalForcedCurrentColor(is_current_color));
  }
  
  const CSSValue* InternalForcedColor::CSSValueFromComputedStyleInternal(
-@@ -6249,13 +6315,15 @@
+@@ -6249,13 +6314,14 @@
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  // No is_current_color here because we might not be current_color
--  blink::Color current_color =
--      visited_link ? style.GetInternalForcedVisitedCurrentColor()
--                   : style.GetInternalForcedCurrentColor();
--
++  krypton_boost::ResolveScope resolve(style);
+   // No is_current_color here because we might not be current_color
+   blink::Color current_color =
+       visited_link ? style.GetInternalForcedVisitedCurrentColor()
+                    : style.GetInternalForcedCurrentColor();
+ 
 -  return style.InternalForcedOutlineColor().Resolve(
 -      current_color, style.UsedColorScheme(), is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    // No is_current_color here because we might not be current_color
-+    blink::Color current_color =
-+        visited_link ? style.GetInternalForcedVisitedCurrentColor()
-+                     : style.GetInternalForcedCurrentColor();
-+
-+    return style.InternalForcedOutlineColor().Resolve(
-+        current_color, style.UsedColorScheme(), is_current_color);
-+  });
++  return resolve.Finish(style.InternalForcedOutlineColor().Resolve(
++      current_color, style.UsedColorScheme(), is_current_color));
  }
  
  const CSSValue* InternalForcedOutlineColor::CSSValueFromComputedStyleInternal(
-@@ -6303,8 +6371,10 @@
+@@ -6303,8 +6369,10 @@
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(visited_link);
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(visited_link);
 -  return style.GetInternalForcedVisitedCurrentColor(is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(visited_link);
-+    return style.GetInternalForcedVisitedCurrentColor(is_current_color);
-+  });
++  return resolve.Finish(
++      style.GetInternalForcedVisitedCurrentColor(is_current_color));
  }
  
  const CSSValue* Interactivity::CSSValueFromComputedStyleInternal(
-@@ -6462,15 +6532,17 @@
+@@ -6462,15 +6530,17 @@
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  const StyleColor& lighting_color = style.LightingColor();
--  if (style.ShouldForceColor(lighting_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   const StyleColor& lighting_color = style.LightingColor();
+   if (style.ShouldForceColor(lighting_color)) {
 -    return style.GetInternalForcedCurrentColor(is_current_color);
--  }
--  blink::Color current_color = visited_link
--                                   ? style.GetInternalVisitedCurrentColor()
--                                   : style.GetCurrentColor();
++    return resolve.Finish(
++        style.GetInternalForcedCurrentColor(is_current_color));
+   }
+   blink::Color current_color = visited_link
+                                    ? style.GetInternalVisitedCurrentColor()
+                                    : style.GetCurrentColor();
 -  return lighting_color.Resolve(current_color, style.UsedColorScheme(),
 -                                is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    const StyleColor& lighting_color = style.LightingColor();
-+    if (style.ShouldForceColor(lighting_color)) {
-+      return style.GetInternalForcedCurrentColor(is_current_color);
-+    }
-+    blink::Color current_color = visited_link
-+                                     ? style.GetInternalVisitedCurrentColor()
-+                                     : style.GetCurrentColor();
-+    return lighting_color.Resolve(current_color, style.UsedColorScheme(),
-+                                  is_current_color);
-+  });
++  return resolve.Finish(lighting_color.Resolve(
++      current_color, style.UsedColorScheme(), is_current_color));
  }
  
  const CSSValue* LightingColor::CSSValueFromComputedStyleInternal(
-@@ -7707,14 +7779,16 @@
+@@ -7707,14 +7777,16 @@
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(!visited_link);
--  const StyleColor& outline_color = style.OutlineColor();
--  if (style.ShouldForceColor(outline_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(!visited_link);
+   const StyleColor& outline_color = style.OutlineColor();
+   if (style.ShouldForceColor(outline_color)) {
 -    return GetCSSPropertyInternalForcedOutlineColor().ColorIncludingFallback(
 -        false, style, is_current_color);
 -  }
 -  return outline_color.Resolve(style.GetCurrentColor(), style.UsedColorScheme(),
 -                               is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(!visited_link);
-+    const StyleColor& outline_color = style.OutlineColor();
-+    if (style.ShouldForceColor(outline_color)) {
-+      return GetCSSPropertyInternalForcedOutlineColor().ColorIncludingFallback(
-+          false, style, is_current_color);
-+    }
-+    return outline_color.Resolve(style.GetCurrentColor(),
-+                                 style.UsedColorScheme(), is_current_color);
-+  });
++    return resolve.Finish(
++        GetCSSPropertyInternalForcedOutlineColor().ColorIncludingFallback(
++            false, style, is_current_color));
++  }
++  return resolve.Finish(outline_color.Resolve(
++      style.GetCurrentColor(), style.UsedColorScheme(), is_current_color));
  }
  
  const CSSValue* OutlineColor::CSSValueFromComputedStyleInternal(
-@@ -9691,15 +9765,17 @@
+@@ -9691,15 +9763,17 @@
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  const StyleColor& stop_color = style.StopColor();
--  if (style.ShouldForceColor(stop_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   const StyleColor& stop_color = style.StopColor();
+   if (style.ShouldForceColor(stop_color)) {
 -    return style.GetInternalForcedCurrentColor(is_current_color);
--  }
--  blink::Color current_color = visited_link
--                                   ? style.GetInternalVisitedCurrentColor()
--                                   : style.GetCurrentColor();
++    return resolve.Finish(
++        style.GetInternalForcedCurrentColor(is_current_color));
+   }
+   blink::Color current_color = visited_link
+                                    ? style.GetInternalVisitedCurrentColor()
+                                    : style.GetCurrentColor();
 -  return stop_color.Resolve(current_color, style.UsedColorScheme(),
 -                            is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    const StyleColor& stop_color = style.StopColor();
-+    if (style.ShouldForceColor(stop_color)) {
-+      return style.GetInternalForcedCurrentColor(is_current_color);
-+    }
-+    blink::Color current_color = visited_link
-+                                     ? style.GetInternalVisitedCurrentColor()
-+                                     : style.GetCurrentColor();
-+    return stop_color.Resolve(current_color, style.UsedColorScheme(),
-+                              is_current_color);
-+  });
++  return resolve.Finish(stop_color.Resolve(
++      current_color, style.UsedColorScheme(), is_current_color));
  }
  
  const CSSValue* StopColor::CSSValueFromComputedStyleInternal(
-@@ -9736,14 +9812,16 @@
+@@ -9736,14 +9810,16 @@
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(!visited_link);
--  DCHECK(style.StrokePaint().HasColor());
--  const StyleColor& stroke_color = style.StrokePaint().GetColor();
--  if (style.ShouldForceColor(stroke_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(!visited_link);
+   DCHECK(style.StrokePaint().HasColor());
+   const StyleColor& stroke_color = style.StrokePaint().GetColor();
+   if (style.ShouldForceColor(stroke_color)) {
 -    return style.GetInternalForcedCurrentColor(is_current_color);
 -  }
 -  return stroke_color.Resolve(style.GetCurrentColor(), style.UsedColorScheme(),
 -                              is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(!visited_link);
-+    DCHECK(style.StrokePaint().HasColor());
-+    const StyleColor& stroke_color = style.StrokePaint().GetColor();
-+    if (style.ShouldForceColor(stroke_color)) {
-+      return style.GetInternalForcedCurrentColor(is_current_color);
-+    }
-+    return stroke_color.Resolve(style.GetCurrentColor(),
-+                                style.UsedColorScheme(), is_current_color);
-+  });
++    return resolve.Finish(
++        style.GetInternalForcedCurrentColor(is_current_color));
++  }
++  return resolve.Finish(stroke_color.Resolve(
++      style.GetCurrentColor(), style.UsedColorScheme(), is_current_color));
  }
  
  void Stroke::ApplyValue(StyleResolverState& state,
-@@ -10037,14 +10115,16 @@
+@@ -10037,14 +10113,16 @@
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(!visited_link);
--  const StyleColor& decoration_color =
--      style.DecorationColorIncludingFallback(visited_link);
--  if (style.ShouldForceColor(decoration_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(!visited_link);
+   const StyleColor& decoration_color =
+       style.DecorationColorIncludingFallback(visited_link);
+   if (style.ShouldForceColor(decoration_color)) {
 -    return style.GetInternalForcedCurrentColor(is_current_color);
 -  }
 -  return decoration_color.Resolve(style.GetCurrentColor(),
 -                                  style.UsedColorScheme(), is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(!visited_link);
-+    const StyleColor& decoration_color =
-+        style.DecorationColorIncludingFallback(visited_link);
-+    if (style.ShouldForceColor(decoration_color)) {
-+      return style.GetInternalForcedCurrentColor(is_current_color);
-+    }
-+    return decoration_color.Resolve(style.GetCurrentColor(),
-+                                    style.UsedColorScheme(), is_current_color);
-+  });
++    return resolve.Finish(
++        style.GetInternalForcedCurrentColor(is_current_color));
++  }
++  return resolve.Finish(decoration_color.Resolve(
++      style.GetCurrentColor(), style.UsedColorScheme(), is_current_color));
  }
  
  const CSSValue* TextDecorationColor::CSSValueFromComputedStyleInternal(
-@@ -12021,17 +12101,19 @@
+@@ -12021,17 +12099,19 @@
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  const StyleColor& highlight_color = style.TapHighlightColor();
--  if (style.ShouldForceColor(highlight_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   const StyleColor& highlight_color = style.TapHighlightColor();
+   if (style.ShouldForceColor(highlight_color)) {
 -    return visited_link
 -               ? style.GetInternalForcedVisitedCurrentColor(is_current_color)
 -               : style.GetInternalForcedCurrentColor(is_current_color);
--  }
--  blink::Color current_color = visited_link
--                                   ? style.GetInternalVisitedCurrentColor()
--                                   : style.GetCurrentColor();
++    return resolve.Finish(
++        visited_link
++            ? style.GetInternalForcedVisitedCurrentColor(is_current_color)
++            : style.GetInternalForcedCurrentColor(is_current_color));
+   }
+   blink::Color current_color = visited_link
+                                    ? style.GetInternalVisitedCurrentColor()
+                                    : style.GetCurrentColor();
 -  return highlight_color.Resolve(current_color, style.UsedColorScheme(),
 -                                 is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    const StyleColor& highlight_color = style.TapHighlightColor();
-+    if (style.ShouldForceColor(highlight_color)) {
-+      return visited_link
-+                 ? style.GetInternalForcedVisitedCurrentColor(is_current_color)
-+                 : style.GetInternalForcedCurrentColor(is_current_color);
-+    }
-+    blink::Color current_color = visited_link
-+                                     ? style.GetInternalVisitedCurrentColor()
-+                                     : style.GetCurrentColor();
-+    return highlight_color.Resolve(current_color, style.UsedColorScheme(),
-+                                   is_current_color);
-+  });
++  return resolve.Finish(highlight_color.Resolve(
++      current_color, style.UsedColorScheme(), is_current_color));
  }
  
  const CSSValue* WebkitTapHighlightColor::CSSValueFromComputedStyleInternal(
-@@ -12080,13 +12162,15 @@
+@@ -12080,13 +12160,15 @@
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(!visited_link);
--  const StyleColor& text_emphasis_color = style.TextEmphasisColor();
--  if (style.ShouldForceColor(text_emphasis_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(!visited_link);
+   const StyleColor& text_emphasis_color = style.TextEmphasisColor();
+   if (style.ShouldForceColor(text_emphasis_color)) {
 -    return style.GetInternalForcedCurrentColor(is_current_color);
 -  }
 -  return text_emphasis_color.Resolve(style.GetCurrentColor(),
 -                                     style.UsedColorScheme(), is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(!visited_link);
-+    const StyleColor& text_emphasis_color = style.TextEmphasisColor();
-+    if (style.ShouldForceColor(text_emphasis_color)) {
-+      return style.GetInternalForcedCurrentColor(is_current_color);
-+    }
-+    return text_emphasis_color.Resolve(
-+        style.GetCurrentColor(), style.UsedColorScheme(), is_current_color);
-+  });
++    return resolve.Finish(
++        style.GetInternalForcedCurrentColor(is_current_color));
++  }
++  return resolve.Finish(text_emphasis_color.Resolve(
++      style.GetCurrentColor(), style.UsedColorScheme(), is_current_color));
  }
  
  const CSSValue* TextEmphasisColor::CSSValueFromComputedStyleInternal(
-@@ -12334,13 +12418,15 @@
+@@ -12334,13 +12416,15 @@
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(!visited_link);
--  const StyleColor& text_fill_color = style.TextFillColor();
--  if (style.ShouldForceColor(text_fill_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(!visited_link);
+   const StyleColor& text_fill_color = style.TextFillColor();
+   if (style.ShouldForceColor(text_fill_color)) {
 -    return style.GetInternalForcedCurrentColor(is_current_color);
 -  }
 -  return text_fill_color.Resolve(style.GetCurrentColor(),
 -                                 style.UsedColorScheme(), is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(!visited_link);
-+    const StyleColor& text_fill_color = style.TextFillColor();
-+    if (style.ShouldForceColor(text_fill_color)) {
-+      return style.GetInternalForcedCurrentColor(is_current_color);
-+    }
-+    return text_fill_color.Resolve(style.GetCurrentColor(),
-+                                   style.UsedColorScheme(), is_current_color);
-+  });
++    return resolve.Finish(
++        style.GetInternalForcedCurrentColor(is_current_color));
++  }
++  return resolve.Finish(text_fill_color.Resolve(
++      style.GetCurrentColor(), style.UsedColorScheme(), is_current_color));
  }
  
  const CSSValue* WebkitTextFillColor::CSSValueFromComputedStyleInternal(
-@@ -12375,13 +12461,15 @@
+@@ -12375,13 +12459,15 @@
      bool visited_link,
      const ComputedStyle& style,
      bool* is_current_color) const {
--  DCHECK(!visited_link);
--  const StyleColor& text_stroke_color = style.TextStrokeColor();
--  if (style.ShouldForceColor(text_stroke_color)) {
++  krypton_boost::ResolveScope resolve(style);
+   DCHECK(!visited_link);
+   const StyleColor& text_stroke_color = style.TextStrokeColor();
+   if (style.ShouldForceColor(text_stroke_color)) {
 -    return style.GetInternalForcedCurrentColor(is_current_color);
 -  }
 -  return text_stroke_color.Resolve(style.GetCurrentColor(),
 -                                   style.UsedColorScheme(), is_current_color);
-+  return krypton_boost::Resolve(style, [&]() -> blink::Color {
-+    DCHECK(!visited_link);
-+    const StyleColor& text_stroke_color = style.TextStrokeColor();
-+    if (style.ShouldForceColor(text_stroke_color)) {
-+      return style.GetInternalForcedCurrentColor(is_current_color);
-+    }
-+    return text_stroke_color.Resolve(style.GetCurrentColor(),
-+                                     style.UsedColorScheme(), is_current_color);
-+  });
++    return resolve.Finish(
++        style.GetInternalForcedCurrentColor(is_current_color));
++  }
++  return resolve.Finish(text_stroke_color.Resolve(
++      style.GetCurrentColor(), style.UsedColorScheme(), is_current_color));
  }
  
  const CSSValue* WebkitTextStrokeColor::CSSValueFromComputedStyleInternal(
+
 --- a/third_party/blink/renderer/core/paint/paint_layer_painter.cc
 +++ b/third_party/blink/renderer/core/paint/paint_layer_painter.cc
 @@ -32,6 +32,7 @@

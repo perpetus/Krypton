@@ -90,7 +90,22 @@
                                 viz::SharedImageFormat format,
 --- a/chrome/browser/browser_features.cc
 +++ b/chrome/browser/browser_features.cc
-@@ -234,7 +234,13 @@
+@@ -193,7 +193,13 @@
+ // `kEagerlyResolveCoreDllsImportsTiming`. This avoids UI-thread jank from
+ // contending on the apphelp.dll critical section (SE_GetProcAddressForCaller)
+ // during lazy delay-load resolution.
+-BASE_FEATURE(kEagerlyResolveCoreDllsImports, base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE(kEagerlyResolveCoreDllsImports,
++#if BUILDFLAG(IS_WIN)
++             base::FEATURE_ENABLED_BY_DEFAULT
++#else
++             base::FEATURE_DISABLED_BY_DEFAULT
++#endif
++);
+ 
+ constexpr base::FeatureParam<EagerlyResolveCoreDllsImportsTiming>::Option
+     kEagerlyResolveCoreDllsImportsTimingOptions[] = {
+@@ -234,7 +240,13 @@
  // startup. In that case, the browser process has recently pre-read the DLL so
  // pre-reading again is thought to be counter-productive (CPU consumption for no
  // gains).
@@ -105,6 +120,7 @@
  
  // Time after browser startup during which child processes don't pre-read the
  // Chrome DLL when `kNoPreReadMainDllStartup` is enabled.
+
 --- a/components/persistent_cache/persistent_cache_collection.cc
 +++ b/components/persistent_cache/persistent_cache_collection.cc
 @@ -3,6 +3,8 @@
@@ -298,7 +314,7 @@
  
 --- a/gin/v8_initializer.cc
 +++ b/gin/v8_initializer.cc
-@@ -298,7 +298,14 @@
+@@ -298,7 +298,16 @@
  // However, some features must be shipped from the blink side because they add
  // new globals, which requires updating web tests that cannot be skipped (to
  // safeguard against accidentally breaking the web).
@@ -308,12 +324,15 @@
 +  // Krypton: memory-reducer defaults from the Windows field trial. The
 +  // V8Flag_ visitor below still applies explicit enable/disable overrides.
 +  SetV8Flags(
-+      "--memory-reducer-limit-based --freeze-forces-marking-finalization");
++      "--memory-reducer-limit-based --freeze-forces-marking-finalization "
++      "--sqrt-allocation-limits "
++      "--intl-date-time-pattern-generator-cache-eviction");
 +#endif
 +}
  
  // Sets feature controlled V8 flags.
  void SetFeatureFlags() {
+
 --- a/gpu/config/gpu_finch_features.cc
 +++ b/gpu/config/gpu_finch_features.cc
 @@ -411,7 +411,12 @@
@@ -345,6 +364,22 @@
  
  // Prune transfer cache entries not accessed recently. This also turns off
  // similar logic in cc::GpuImageDecodeCache which is the largest (often single)
+@@ -876,7 +887,13 @@
+ // Enables the optimization where GPU channels are sent to renderer processes
+ // early when the renderer process is being initialized, instead of waiting
+ // for the renderer to request the GPU channel to the browser process.
+-BASE_FEATURE(kSendGPUChannelEarly, base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE(kSendGPUChannelEarly,
++#if BUILDFLAG(IS_WIN)
++             base::FEATURE_ENABLED_BY_DEFAULT
++#else
++             base::FEATURE_DISABLED_BY_DEFAULT
++#endif
++);
+ // If true, only enable the early GPU channel optimization for topchrome WebUI
+ // renderers.
+ const base::FeatureParam<bool> kSendGPUChannelEarlyTopChromeOnly{
+
 --- a/net/base/features.cc
 +++ b/net/base/features.cc
 @@ -1144,7 +1144,13 @@
@@ -533,3 +568,98 @@
  
  #if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
  BASE_FEATURE(kAsyncFontconfigInitialization, base::FEATURE_ENABLED_BY_DEFAULT);
+
+--- a/mojo/core/embedder/features.cc
++++ b/mojo/core/embedder/features.cc
+@@ -27,7 +27,13 @@
+ 
+ BASE_FEATURE(kMojoFixGeometricBufferGrowth, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+-BASE_FEATURE(kMojoFixGeometricBufferGrowth2, base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE(kMojoFixGeometricBufferGrowth2,
++#if BUILDFLAG(IS_WIN)
++             base::FEATURE_ENABLED_BY_DEFAULT
++#else
++             base::FEATURE_DISABLED_BY_DEFAULT
++#endif
++);
+ 
+ #if BUILDFLAG(IS_WIN)
+ // If enabled, then only handles of types Section, File, Directory and
+
+--- a/url/url_features.cc
++++ b/url/url_features.cc
+@@ -4,6 +4,7 @@
+ 
+ #include "url/url_features.h"
+ #include "base/feature_list.h"
++#include "build/build_config.h"
+ 
+ namespace url {
+ 
+@@ -56,6 +57,11 @@
+ }
+ 
+ BASE_FEATURE(kCacheGurlSchemeIsHttpOrHttpsResult,
+-             base::FEATURE_DISABLED_BY_DEFAULT);
++#if BUILDFLAG(IS_WIN)
++             base::FEATURE_ENABLED_BY_DEFAULT
++#else
++             base::FEATURE_DISABLED_BY_DEFAULT
++#endif
++);
+ 
+ }  // namespace url
+
+--- a/content/browser/renderer_host/render_widget_host_view_aura.cc
++++ b/content/browser/renderer_host/render_widget_host_view_aura.cc
+@@ -174,7 +174,12 @@
+ namespace content {
+ 
+ BASE_FEATURE(kPreventReentrantInternalSetBounds,
+-             base::FEATURE_DISABLED_BY_DEFAULT);
++#if BUILDFLAG(IS_WIN)
++             base::FEATURE_ENABLED_BY_DEFAULT
++#else
++             base::FEATURE_DISABLED_BY_DEFAULT
++#endif
++);
+ 
+ namespace {
+ // Guards CHECKing that the UI compositor LSI is only ever invalid when
+
+--- a/extensions/common/extension_features.cc
++++ b/extensions/common/extension_features.cc
+@@ -278,7 +278,13 @@
+ BASE_FEATURE(kSearchEngineUnconditionalDialog,
+              base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+-BASE_FEATURE(kShareEventArgsOnDispatch, base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE(kShareEventArgsOnDispatch,
++#if BUILDFLAG(IS_WIN)
++             base::FEATURE_ENABLED_BY_DEFAULT
++#else
++             base::FEATURE_DISABLED_BY_DEFAULT
++#endif
++);
+ 
+ BASE_FEATURE(kOptimizeWebRequestProxy, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+
+--- a/ui/native_theme/native_theme_win.cc
++++ b/ui/native_theme/native_theme_win.cc
+@@ -72,7 +72,13 @@
+ namespace {
+ 
+ // Gates caching the system caption style in CaptionStyle::FromSystemSettings().
+-BASE_FEATURE(kSystemCaptionStyleCaching, base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE(kSystemCaptionStyleCaching,
++#if BUILDFLAG(IS_WIN)
++             base::FEATURE_ENABLED_BY_DEFAULT
++#else
++             base::FEATURE_DISABLED_BY_DEFAULT
++#endif
++);
+ 
+ using ThemeHandles = base::flat_map<base::wcstring_view, HANDLE>;
+ 

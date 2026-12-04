@@ -209,6 +209,19 @@ void BrowserServices::PublishSettings() {
       std::string(version_info::GetOSType()) + " x64 · " +
       std::string(version_info::GetLastChange());
   value.build = Borrow(build);
+  value.base_product = Borrow("Helium");
+  value.base_version = Borrow(version_info::GetUpstreamVersionNumber());
+  value.engine_product = Borrow("Chromium");
+  value.engine_version = Borrow(version_info::GetVersionNumber());
+#if defined(ARCH_CPU_ARM64)
+  value.platform = Borrow("Windows ARM64");
+#elif defined(ARCH_CPU_X86_64)
+  value.platform = Borrow("Windows x64");
+#elif defined(ARCH_CPU_X86)
+  value.platform = Borrow("Windows x86");
+#else
+  value.platform = Borrow(version_info::GetOSType());
+#endif
   api->set_settings_snapshot(api->self, &value);
 }
 

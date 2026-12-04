@@ -1,0 +1,120 @@
+Overlap the initial web renderer launch with native shell creation.
+
+--- a/chrome/browser/ui/startup/startup_browser_creator_impl.cc
++++ b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
+@@ -74,6 +74,7 @@
+ #include "components/tab_groups/tab_group_id.h"
+ #include "content/public/browser/child_process_security_policy.h"
+ #include "content/public/browser/dom_storage_context.h"
++#include "content/public/browser/spare_render_process_host_manager.h"
+ #include "content/public/browser/storage_partition.h"
+ #include "content/public/common/content_switches.h"
+ #include "ui/base/page_transition_types.h"
+@@ -332,6 +333,7 @@
+   const bool open_in_background =
+       command_line_->HasSwitch(switches::kOpenInBackground);
+ 
++  const bool process_headless_commands = headless::ShouldProcessHeadlessCommands();
+   const bool create_new_browser =
+       !browser ||
+       browser->GetType() != BrowserWindowInterface::Type::TYPE_NORMAL;
+@@ -345,6 +347,20 @@
+         BrowserWindowInterface::CreationStatus::kOk) {
+       return nullptr;
+     }
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++    // For an imminent web navigation, let the sandboxed renderer start
++    // while the native shell is being created. Window and tab creation
++    // still follow their normal order.
++    if (process_startup == chrome::startup::IsProcessStartup::kYes &&
++        !process_headless_commands && profile_->IsRegularProfile() &&
++        !tabs.empty() && tabs.front().type == StartupTab::Type::kNormal &&
++        !tabs.front().is_untrusted_launch &&
++        !tabs.front().storage_partition_config &&
++        tabs.front().url.SchemeIsHTTPOrHTTPS()) {
++      content::SpareRenderProcessHostManager::WarmupSpareForStartup(profile_);
++    }
++#endif
++
+     // Startup browsers are not counted as being created by a user_gesture
+     // because of historical accident, even though the startup browser was
+     // created in response to the user clicking on chrome. There was an
+@@ -374,7 +390,6 @@
+   CHECK(profile_);
+ 
+   bool first_tab = true;
+-  bool process_headless_commands = headless::ShouldProcessHeadlessCommands();
+   custom_handlers::ProtocolHandlerRegistry* registry =
+       ProtocolHandlerRegistryFactory::GetForBrowserContext(profile_);
+   for (auto& tab : tabs) {
+
+--- a/content/public/browser/spare_render_process_host_manager.h
++++ b/content/public/browser/spare_render_process_host_manager.h
+@@ -29,6 +29,9 @@
+ class CONTENT_EXPORT SpareRenderProcessHostManager {
+  public:
+   static SpareRenderProcessHostManager& Get();
++
++  // Starts one spare with a short deadline, leaving existing spares alone.
++  static void WarmupSpareForStartup(BrowserContext* browser_context);
+ 
+   class Observer : public base::CheckedObserver {
+    public:
+
+--- a/content/browser/renderer_host/spare_render_process_host_manager_impl.cc
++++ b/content/browser/renderer_host/spare_render_process_host_manager_impl.cc
+@@ -390,6 +390,15 @@
+ // static
+ SpareRenderProcessHostManager& SpareRenderProcessHostManager::Get() {
+   return SpareRenderProcessHostManagerImpl::Get();
++}
++
++// static
++void SpareRenderProcessHostManager::WarmupSpareForStartup(
++    BrowserContext* browser_context) {
++  auto& manager = SpareRenderProcessHostManagerImpl::Get();
++  if (manager.GetSpares().empty()) {
++    manager.WarmupSpare(browser_context, base::Seconds(5));
++  }
+ }
+ 
+ // static
+
+--- a/chrome/browser/sessions/session_restore.cc
++++ b/chrome/browser/sessions/session_restore.cc
+@@ -117,6 +117,7 @@
+ #include "content/public/browser/render_widget_host.h"
+ #include "content/public/browser/render_widget_host_view.h"
+ #include "content/public/browser/session_storage_namespace_handle.h"
++#include "content/public/browser/spare_render_process_host_manager.h"
+ #include "content/public/browser/storage_partition.h"
+ #include "content/public/browser/web_contents.h"
+ #include "extensions/browser/extension_registry.h"
+@@ -907,6 +908,27 @@
+           show_state = ui::mojom::WindowShowState::kNormal;
+           has_visible_browser = true;
+         }
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++        if (is_first_window && is_normal_window &&
++            !is_foreign_session_restore_ &&
++            !AfterStartupTaskUtils::IsBrowserStartupComplete() &&
++            profile_->IsRegularProfile() && !window->tabs.empty() &&
++            !window->extra_data.contains(krypton_ui::kSpaceHostSessionKey)) {
++          const int selected = std::clamp(
++              window->selected_tab_index, 0,
++              static_cast<int>(window->tabs.size() - 1));
++          const auto& tab = *window->tabs[selected];
++          if (tab.extension_app_id.empty() && !tab.navigations.empty()) {
++            const auto& navigation =
++                tab.navigations[GetNavigationIndexToSelect(tab)];
++            if (!navigation.storage_partition_key() &&
++                navigation.virtual_url().SchemeIsHTTPOrHTTPS()) {
++              content::SpareRenderProcessHostManager::WarmupSpareForStartup(
++                  profile_);
++            }
++          }
++        }
++#endif
+         browser = CreateRestoredBrowser(
+             BrowserTypeForWindowType(window->type), window->bounds,
+             window->workspace, window->visible_on_all_workspaces, show_state,
