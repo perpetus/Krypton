@@ -67,7 +67,16 @@ void ContentsLayout::Layout(views::View* host) {
   if (!session_ || failed_) {
     return;
   }
+  if (!host->GetWidget()) {
+    return;
+  }
   const auto weak = weak_factory_.GetWeakPtr();
+  const bool bookmark_visible =
+      views().bookmark_bar && delegate().IsBookmarkBarVisible();
+  const bool infobar_visible =
+      views().infobar_container && delegate().IsInfobarVisible();
+  session_->geometry().set_has_content_rows(bookmark_visible ||
+                                            infobar_visible);
   const auto flags = window_flags_.Run();
   if (!weak || !session_) {
     return;
@@ -100,7 +109,22 @@ void ContentsLayout::Layout(views::View* host) {
                             module_content.width, module_content.height);
   native_content.Offset(screen_origin.x() - host_origin.x(),
                         screen_origin.y() - host_origin.y());
-  auto available = gfx::ToEnclosedRect(native_content);
+  const auto& geometry = session_->geometry();
+  const bool joined_top =
+      geometry.corner_radius() == 0 && geometry.bottom_radius() > 0;
+  // The module places the island on this same integral client DIP row.
+  // Round the joined edge explicitly before Views converts it to pixels.
+  gfx::Rect available;
+  if (joined_top) {
+    const int left = base::ClampCeil<int>(native_content.x());
+    const int top = base::ClampRound<int>(native_content.y());
+    available = gfx::Rect(
+        left, top,
+        std::max(0, base::ClampFloor<int>(native_content.right()) - left),
+        std::max(0, base::ClampFloor<int>(native_content.bottom()) - top));
+  } else {
+    available = gfx::ToEnclosedRect(native_content);
+  }
   available.Intersect(host->GetLocalBounds());
 
   SetPhysicalBounds(views().window_scrim, host->GetLocalBounds());
@@ -120,11 +144,10 @@ void ContentsLayout::Layout(views::View* host) {
   }
   const int service_width = available.width() - panel_width;
   const int bookmark_height =
-      views().bookmark_bar && delegate().IsBookmarkBarVisible()
-          ? views().bookmark_bar->GetHeightForWidth(service_width)
-          : 0;
+      bookmark_visible ? views().bookmark_bar->GetHeightForWidth(service_width)
+                       : 0;
   const int infobar_height =
-      views().infobar_container && delegate().IsInfobarVisible()
+      infobar_visible
           ? views().infobar_container->GetHeightForWidth(service_width)
           : 0;
   const auto regions =
@@ -153,9 +176,15 @@ void ContentsLayout::Layout(views::View* host) {
   // just sized to nothing: its views keep their last size and would paint
   // the blank tab's background over the chat.
   SetViewVisibility(contents, !contents_bounds_.IsEmpty());
-  contents->SetShouldShowTopSeparator(false);
-  contents->SetBackgroundRadii(
-      gfx::RoundedCornersF(session_->geometry().corner_radius()));
+  const bool top_obstructed =
+      !regions.bookmarks.IsEmpty() || !regions.infobars.IsEmpty();
+  const float top_radius = joined_top && top_obstructed
+                               ? geometry.bottom_radius()
+                               : geometry.corner_radius();
+  contents->SetShouldShowTopSeparator(joined_top && top_obstructed);
+  contents->SetBackgroundRadii(gfx::RoundedCornersF(top_radius, top_radius,
+                                                    geometry.bottom_radius(),
+                                                    geometry.bottom_radius()));
   SetPhysicalBounds(contents, contents_bounds_);
   if (auto* browser = views::AsViewClass<BrowserView>(host)) {
     if (auto* adapter = browser->krypton_ui()) {

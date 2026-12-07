@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/auto_reset.h"
 #include "base/check.h"
 #include "base/functional/bind.h"
 #include "base/location.h"
@@ -35,6 +36,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/bubble_anchor_util_views.h"
 #include "components/omnibox/browser/autocomplete_controller.h"
+#include "components/omnibox/browser/autocomplete_match.h"
 #include "components/omnibox/browser/autocomplete_match_type.h"
 #include "components/omnibox/browser/autocomplete_provider.h"
 #include "components/omnibox/browser/autocomplete_provider_client.h"
@@ -64,6 +66,43 @@ constexpr char kSavedStateKey[] = "KryptonUI.OmniboxState";
 
 KrStr Borrow(const std::string& text) {
   return {text.data(), text.size()};
+}
+
+bool IsBrowserSavedMatch(const AutocompleteMatch& match) {
+  if (!match.deletable || !match.provider) {
+    return false;
+  }
+  using Type = AutocompleteProvider::Type;
+  switch (match.provider->type()) {
+    case Type::kHistoryQuick:
+    case Type::kHistoryUrl:
+    case Type::kShortcuts:
+    case Type::kZeroSuggestLocalHistory:
+      return true;
+    case Type::kSearch:
+      // BaseSearchProvider uses this metadata key for remote deletions.
+      return match.type == omnibox::AutocompleteMatchType::kSearchHistory &&
+             match.GetAdditionalInfoForDebugging("deletion_url").empty();
+    default:
+      return false;
+  }
+}
+
+bool CanDeleteBrowserSavedMatch(const AutocompleteMatch& match) {
+  // The controller deletes supported duplicates as well as the visible match.
+  return IsBrowserSavedMatch(match) &&
+         std::ranges::all_of(
+             match.duplicate_matches, [](const auto& duplicate) {
+               return !duplicate.deletable || IsBrowserSavedMatch(duplicate);
+             });
+}
+
+bool SameSuggestion(const AutocompleteMatch& lhs,
+                    const AutocompleteMatch& rhs) {
+  return lhs.provider == rhs.provider && lhs.type == rhs.type &&
+         lhs.destination_url == rhs.destination_url &&
+         lhs.fill_into_edit == rhs.fill_into_edit &&
+         lhs.contents == rhs.contents && lhs.keyword == rhs.keyword;
 }
 
 // How an open tab matches typed words: 0 when each word starts a word of its
@@ -177,7 +216,7 @@ class NativeLocationBar::Editor final : public OmniboxView {
                                 size_t caret,
                                 bool update_popup,
                                 bool notify_text_changed) override {
-    if (composing_) {
+    if (composing_ || owner_->deleting_suggestion_) {
       return;
     }
     text_ = text;
@@ -207,7 +246,7 @@ class NativeLocationBar::Editor final : public OmniboxView {
   gfx::Range GetSelectionBounds() const override { return selection_; }
   void SetSelectionBounds(gfx::Range selection) override {
     if (!selection.IsValid() || selection.GetMax() > text_.size() ||
-        composing_) {
+        composing_ || owner_->deleting_suggestion_) {
       return;
     }
     selection_ = selection;
@@ -241,6 +280,9 @@ class NativeLocationBar::Editor final : public OmniboxView {
                                    const AutocompleteMatch& match,
                                    bool save_selection,
                                    bool notify_text_changed) override {
+    if (owner_->deleting_suggestion_) {
+      return;
+    }
     if (save_selection) {
       saved_selection_ = selection_;
     }
@@ -249,7 +291,7 @@ class NativeLocationBar::Editor final : public OmniboxView {
   void OnInlineAutocompleteTextMaybeChanged(
       const std::u16string& user_text,
       const std::u16string& inline_text) override {
-    if (composing_) {
+    if (composing_ || owner_->deleting_suggestion_) {
       return;
     }
     std::u16string display_text = user_text + inline_text;
@@ -264,6 +306,9 @@ class NativeLocationBar::Editor final : public OmniboxView {
     owner_->PublishEdit();
   }
   void OnInlineAutocompleteTextCleared() override {
+    if (owner_->deleting_suggestion_) {
+      return;
+    }
     if (inline_start_ && selection_.GetMin() == *inline_start_ &&
         selection_.GetMax() == text_.size()) {
       text_.resize(*inline_start_);
@@ -532,9 +577,16 @@ bool NativeLocationBar::CommandQuery() const {
 }
 
 void NativeLocationBar::PublishSuggestions() {
+  PublishSuggestionSnapshot(nullptr, std::nullopt);
+}
+
+void NativeLocationBar::PublishSuggestionSnapshot(
+    const CommandBarEntry* selected_command,
+    std::optional<size_t> deleted_selection) {
   suggestions_pending_ = false;
   const auto* ui = session_->api();
-  if (!ui || !open_ || !request_ || editor_->composing()) {
+  if (!ui || !open_ || !request_ || editor_->composing() ||
+      deleting_suggestion_) {
     return;
   }
   auto snapshot = std::make_unique<Snapshot>();
@@ -648,7 +700,7 @@ void NativeLocationBar::PublishSuggestions() {
     description_classes.push_back(classes(display.description_class));
     uint32_t flags =
         &match == result.default_match() ? KR_SUGGESTION_DEFAULT : 0;
-    if (match.deletable) {
+    if (CanDeleteBrowserSavedMatch(match)) {
       flags |= KR_SUGGESTION_DELETABLE;
     }
     if (controller_->edit_model()->GetPopupSelection().line == index) {
@@ -749,6 +801,36 @@ void NativeLocationBar::PublishSuggestions() {
       }
     }
   }
+  std::optional<size_t> rebased_command;
+  if (selected_command) {
+    const auto& commands = snapshot->commands;
+    const auto command =
+        std::ranges::find_if(commands, [&](const CommandBarEntry& entry) {
+          return entry.kind == selected_command->kind &&
+                 entry.url == selected_command->url &&
+                 entry.title == selected_command->title &&
+                 entry.description == selected_command->description;
+        });
+    if (command != commands.end()) {
+      const size_t source = std::numeric_limits<size_t>::max() -
+                            static_cast<size_t>(command - commands.begin());
+      const auto& indices = snapshot->source_indices;
+      const auto index = std::ranges::find(indices, source);
+      if (index != indices.end()) {
+        rebased_command = static_cast<size_t>(index - indices.begin());
+      }
+    }
+  }
+  std::optional<size_t> next_line;
+  if (deleted_selection && !items.empty()) {
+    const size_t index = std::min(*deleted_selection, items.size() - 1);
+    const size_t source = snapshot->source_indices[index];
+    if (source < result.size()) {
+      next_line = source;
+    } else {
+      rebased_command = index;
+    }
+  }
   const auto previous_generation = generation_;
   if (++generation_ == 0) {
     ++generation_;
@@ -765,6 +847,15 @@ void NativeLocationBar::PublishSuggestions() {
     snapshots_.erase(generation);
     generation_ = previous_generation;
     return;
+  }
+  if (selected_command || deleted_selection) {
+    selected_command_ = rebased_command;
+  }
+  if (next_line) {
+    base::AutoReset<bool> preserve_edit(&deleting_suggestion_, true);
+    controller_->edit_model()->SetPopupSelection(
+        OmniboxPopupSelection(*next_line), /*reset_to_default=*/true,
+        /*force_update_ui=*/true, /*native_update=*/false);
   }
   constexpr size_t kRetainedSuggestionSnapshots = 8;
   while (snapshots_.size() > kRetainedSuggestionSnapshots) {
@@ -809,7 +900,7 @@ void NativeLocationBar::SelectSuggestion(uint32_t request,
 void NativeLocationBar::PublishSelection() {
   const auto* api = session_->api();
   const auto found = snapshots_.find(generation_);
-  if (!open_ || !api ||
+  if (!open_ || !api || deleting_suggestion_ ||
       !KR_HAS_SLOT(api, KrShellUI, set_suggestion_selection) ||
       !api->set_suggestion_selection || found == snapshots_.end()) {
     return;
@@ -892,12 +983,25 @@ bool NativeLocationBar::HandleKey(uint32_t key, uint32_t modifiers) {
     case KR_ADDRESS_KEY_ESCAPE:
       return model->OnEscapeKeyPressed();
     case KR_ADDRESS_KEY_DELETE_MATCH: {
-      const auto index = model->GetPopupSelection().line;
-      const auto& result = controller_->autocomplete_controller()->result();
-      if (index >= result.size() || !result.match_at(index).deletable) {
+      // A highlighted Krypton row leaves the omnibox selection where it was,
+      // on a row the user doesn't see selected.
+      if (selected_command_ || CommandQuery()) {
         return false;
       }
-      model->TryDeletingPopupLine(index);
+      const auto source = model->GetPopupSelection().line;
+      const auto& result = controller_->autocomplete_controller()->result();
+      if (source >= result.size() || !result.match_at(source).deletable) {
+        return false;
+      }
+      size_t display_index = source;
+      if (snapshot != snapshots_.end()) {
+        const auto& indices = snapshot->second->source_indices;
+        const auto row = std::ranges::find(indices, source);
+        if (row != indices.end()) {
+          display_index = static_cast<size_t>(row - indices.begin());
+        }
+      }
+      DeletePopupLine(source, display_index);
       return true;
     }
     case KR_ADDRESS_KEY_CONTROL:
@@ -906,6 +1010,114 @@ bool NativeLocationBar::HandleKey(uint32_t key, uint32_t modifiers) {
     default:
       return false;
   }
+}
+
+base::OnceClosure NativeLocationBar::CaptureSuggestionDeletion(
+    uint32_t request,
+    uint64_t generation,
+    size_t index) {
+  auto* tab = browser_->GetActiveTabInterface();
+  const auto snapshot = snapshots_.find(generation);
+  if (!open_ || !request || request != request_ || generation != generation_ ||
+      !tab || snapshot == snapshots_.end() ||
+      index >= snapshot->second->source_indices.size()) {
+    return {};
+  }
+  return base::BindOnce(
+      [](base::WeakPtr<NativeLocationBar> bar,
+         base::WeakPtr<tabs::TabInterface> tab, uint32_t request,
+         uint64_t generation, uint64_t edit_revision, size_t index) {
+        if (bar && tab && bar->browser_->GetActiveTabInterface() == tab.get()) {
+          bar->DeleteSuggestionBySnapshot(request, generation, edit_revision,
+                                          index);
+        }
+      },
+      weak_factory_.GetWeakPtr(), tab->GetWeakPtr(), request, generation,
+      edit_revision_, index);
+}
+
+void NativeLocationBar::DeleteSuggestionBySnapshot(uint32_t request,
+                                                   uint64_t generation,
+                                                   uint64_t edit_revision,
+                                                   size_t index) {
+  const auto snapshot = snapshots_.find(generation);
+  if (!controller_ || !open_ || request != request_ ||
+      generation != generation_ || edit_revision != edit_revision_ ||
+      composing() || snapshot == snapshots_.end() ||
+      index >= snapshot->second->source_indices.size()) {
+    return;
+  }
+  const size_t source = snapshot->second->source_indices[index];
+  const auto& captured = snapshot->second->autocomplete.result;
+  const auto& result = controller_->autocomplete_controller()->result();
+  if (source >= captured.size() || source >= result.size() ||
+      !CanDeleteBrowserSavedMatch(captured.match_at(source)) ||
+      !CanDeleteBrowserSavedMatch(result.match_at(source)) ||
+      !SameSuggestion(captured.match_at(source), result.match_at(source))) {
+    return;
+  }
+  DeletePopupLine(source, index);
+}
+
+void NativeLocationBar::DeletePopupLine(size_t source, size_t display_index) {
+  const auto& result = controller_->autocomplete_controller()->result();
+  auto* model = controller_->edit_model();
+  const auto selection = model->GetPopupSelection();
+  std::optional<AutocompleteMatch> selected;
+  if (selection.line < result.size() && selection.line != source) {
+    selected = result.match_at(selection.line);
+  }
+  const bool temporary_text = model->has_temporary_text();
+  std::optional<CommandBarEntry> command;
+  const auto snapshot = snapshots_.find(generation_);
+  if (selected_command_ && snapshot != snapshots_.end() &&
+      *selected_command_ < snapshot->second->source_indices.size()) {
+    const size_t command_index =
+        std::numeric_limits<size_t>::max() -
+        snapshot->second->source_indices[*selected_command_];
+    if (command_index < snapshot->second->commands.size()) {
+      const auto& entry = snapshot->second->commands[command_index];
+      command.emplace();
+      command->kind = entry.kind;
+      command->title = entry.title;
+      command->description = entry.description;
+      command->url = entry.url;
+    }
+  }
+  {
+    // Result notifications during deletion reset the line and can replace the
+    // displayed edit. Publish only after restoring the surviving selection.
+    base::AutoReset<bool> preserve_edit(&deleting_suggestion_, true);
+    model->TryDeletingPopupLine(source);
+    auto restored = selection;
+    if (selected) {
+      const auto found = std::ranges::find_if(result, [&](const auto& match) {
+        return SameSuggestion(match, *selected);
+      });
+      restored.line = found == result.end()
+                          ? OmniboxPopupSelection::kNoMatch
+                          : static_cast<size_t>(found - result.begin());
+    } else {
+      restored.line = OmniboxPopupSelection::kNoMatch;
+    }
+    if (restored.state != OmniboxPopupSelection::LineState::kNormal &&
+        (restored.line == OmniboxPopupSelection::kNoMatch ||
+         !model->IsPopupControlPresentOnMatch(restored))) {
+      restored = OmniboxPopupSelection(restored.line);
+    }
+    const bool keep_temporary_text =
+        temporary_text && restored.line != OmniboxPopupSelection::kNoMatch;
+    if (!keep_temporary_text && model->has_temporary_text()) {
+      model->RevertTemporaryTextAndPopup();
+    }
+    model->SetPopupSelection(restored, !keep_temporary_text,
+                             /*force_update_ui=*/true,
+                             /*native_update=*/false);
+  }
+  PublishSuggestionSnapshot(command ? &*command : nullptr,
+                            !command && selection.line == source
+                                ? std::optional(display_index)
+                                : std::nullopt);
 }
 
 base::OnceClosure NativeLocationBar::CaptureSuggestion(

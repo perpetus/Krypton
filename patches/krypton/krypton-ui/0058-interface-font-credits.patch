@@ -1,0 +1,19 @@
+Subject: [Krypton] Include bundled interface font notices in browser credits
+
+--- a/components/resources/BUILD.gn
++++ b/components/resources/BUILD.gn
+@@ -178,6 +178,14 @@
+       "//third_party/krypton_agent_kit/preact/README.chromium",
+       "//third_party/krypton_agent_kit/three/LICENSE",
+       "//third_party/krypton_agent_kit/three/README.chromium",
++      "//third_party/krypton_ui_fonts/atkinson-hyperlegible-next-OFL.txt",
++      "//third_party/krypton_ui_fonts/dm-sans-OFL.txt",
++      "//third_party/krypton_ui_fonts/geist-OFL.txt",
++      "//third_party/krypton_ui_fonts/ibm-plex-sans-OFL.txt",
++      "//third_party/krypton_ui_fonts/inter-OFL.txt",
++      "//third_party/krypton_ui_fonts/manrope-OFL.txt",
++      "//third_party/krypton_ui_fonts/plus-jakarta-sans-OFL.txt",
++      "//third_party/krypton_ui_fonts/README.chromium",
+       "//tools/licenses/spdx_writer.py",
+     ]
+ 

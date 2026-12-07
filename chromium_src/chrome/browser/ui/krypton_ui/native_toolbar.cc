@@ -1,9 +1,6 @@
 // Copyright 2026 The Krypton Authors
 // Use of this source code is governed by the GPL-3.0 license in LICENSE.
 #include "chrome/browser/ui/krypton_ui/native_toolbar.h"
-#include "chrome/browser/profiles/profile.h"
-#include "chrome/browser/ui/krypton_ui/quick_window.h"
-#include "chrome/browser/ui/krypton_ui/shortcut_settings.h"
 
 #include <algorithm>
 #include <utility>
@@ -14,6 +11,7 @@
 #include "base/logging.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/command_updater.h"
+#include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_actions.h"
 #include "chrome/browser/ui/browser_command_controller.h"
 #include "chrome/browser/ui/browser_element_identifiers.h"
@@ -21,6 +19,8 @@
 #include "chrome/browser/ui/krypton_ui/control_anchors.h"
 #include "chrome/browser/ui/krypton_ui/menu_glyphs.h"
 #include "chrome/browser/ui/krypton_ui/menu_model_snapshot.h"
+#include "chrome/browser/ui/krypton_ui/quick_window.h"
+#include "chrome/browser/ui/krypton_ui/shortcut_settings.h"
 #include "chrome/browser/ui/krypton_ui/window_session.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/toolbar/app_menu_model.h"
@@ -38,6 +38,7 @@
 #include "ui/base/window_open_disposition_utils.h"
 #include "ui/events/event_utils.h"
 #include "ui/gfx/geometry/rect_conversions.h"
+#include "ui/gfx/text_utils.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/view_class_properties.h"
 
@@ -153,11 +154,16 @@ class NativeToolbar::PageAction final
   }
   std::u16string GetTooltipText() const override {
     auto* item = owner_->GetActionItemFor(id_);
-    return item ? std::u16string(item->GetTooltipText()) : std::u16string();
+    if (!item) {
+      return {};
+    }
+    return item->GetTooltipText() == item->GetText()
+               ? gfx::RemoveAccelerator(item->GetText())
+               : std::u16string(item->GetTooltipText());
   }
   std::u16string GetAccessibleName() const override {
     auto* item = owner_->GetActionItemFor(id_);
-    return item ? std::u16string(item->GetText()) : std::u16string();
+    return item ? gfx::RemoveAccelerator(item->GetText()) : std::u16string();
   }
   void SetVisible(bool visible) override {
     owner_->ShowActionEphemerallyInToolbar(id_, visible);

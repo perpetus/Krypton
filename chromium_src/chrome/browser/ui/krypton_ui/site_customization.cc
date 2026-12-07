@@ -469,7 +469,8 @@ class SiteCustomization::Impl {
     if (!nav.HasCommitted() || nav.IsErrorPage()) {
       return;
     }
-    if (nav.IsSameDocument()) {
+    if (nav.IsSameDocument() || nav.IsServedFromBackForwardCache() ||
+        nav.IsPrerenderedPageActivation()) {
       ApplyStyles(*nav.GetRenderFrameHost(), nav.GetURL());
     }
     if (Private() || !nav.IsInPrimaryMainFrame() || nav.IsSameDocument() ||
@@ -1107,12 +1108,12 @@ class SiteCustomization::Impl {
       picker_remote_->CancelKryptonBoostPicker();
       picker_remote_.reset();
     }
+    if (kind == KR_BOOST_COMMIT &&
+        !Save(true, value->data.id, value->data.revision, value->Record())) {
+      return KR_ERR_INVALID_ARGUMENT;
+    }
     preview_.reset();
-    if (kind == KR_BOOST_COMMIT) {
-      if (!Save(true, value->data.id, value->data.revision, value->Record())) {
-        return KR_ERR_INVALID_ARGUMENT;
-      }
-    } else if (kind == KR_BOOST_REMOVE && value->data.id) {
+    if (kind == KR_BOOST_REMOVE && value->data.id) {
       Mutate(true, value->data.id, true);
     }
     RefreshPreviewPage(id);

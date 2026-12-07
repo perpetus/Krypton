@@ -1,0 +1,10 @@
+# Copyright 2026 The Krypton Authors
+# Use of this source code is governed by the GPL-3.0 license in LICENSE.
+
+import("//mojo/public/tools/bindings/mojom.gni")
+
+mojom("krypton_top_edge") {
+  sources = [ "top_edge_color.mojom" ]
+  generate_blink = true
+}
+

@@ -17,6 +17,7 @@ namespace krypton_ui {
 
 // The shell layout belongs to the profile, so every window shows the same one.
 inline constexpr char kLayoutFlagsPref[] = "krypton_ui.layout_flags";
+inline constexpr char kExtensionOrderPref[] = "krypton_ui.extension_order";
 inline constexpr char kSidebarWidthPref[] = "krypton_ui.sidebar_width";
 inline constexpr char kColorSchemePref[] = "krypton_ui.appearance.color_scheme";
 inline constexpr char kMenuMaterialPref[] =
@@ -28,6 +29,8 @@ inline constexpr char kAgentChatNewTabOverridePref[] =
     "krypton_ui.appearance.agent_chat_new_tab_overridden";
 inline constexpr char kIconPackPref[] = "krypton_ui.appearance.icon_pack";
 inline constexpr char kGlassModePref[] = "krypton_ui.appearance.glass_mode";
+inline constexpr char kInterfaceFontPref[] =
+    "krypton_ui.appearance.interface_font";
 inline constexpr char kLibraryMediaEnabledPref[] =
     "krypton_ui.library.media_enabled";
 

@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "base/containers/flat_map.h"
 #include "base/functional/callback_helpers.h"
@@ -47,6 +48,7 @@ class NativeMenus {
           workspace_menu,
       base::RepeatingCallback<std::unique_ptr<ui::MenuModel>(KrActionId)>
           extension_menu,
+      base::RepeatingCallback<std::vector<KrActionId>()> extension_order,
       base::RepeatingCallback<std::unique_ptr<
           ui::MenuModel>(uint32_t, uint64_t, tabs::TabInterface*)> context_menu,
       ToggleEssential toggle_essential);
@@ -97,6 +99,7 @@ class NativeMenus {
       workspace_menu_;
   const base::RepeatingCallback<std::unique_ptr<ui::MenuModel>(KrActionId)>
       extension_menu_;
+  const base::RepeatingCallback<std::vector<KrActionId>()> extension_order_;
   const base::RepeatingCallback<
       std::unique_ptr<ui::MenuModel>(uint32_t, uint64_t, tabs::TabInterface*)>
       context_menu_;

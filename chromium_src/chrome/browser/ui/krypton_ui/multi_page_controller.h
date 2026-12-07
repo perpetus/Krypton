@@ -49,6 +49,7 @@ class BrowserAdapter;
 class PaneDivider;
 class PaneHeader;
 class PaneOutline;
+class PaneDropPreview;
 class MultiPageMenuModel;
 class GlanceControlsView;
 class GlanceBackdrop;
@@ -188,6 +189,9 @@ class MultiPageController {
   void BindVisible(tabs::TabInterface* selected);
   void EnsureChrome();
   void ClearPaneDrag();
+  // Re-anchors the drop preview after the host applied new page bounds.
+  void OnPaneDropPreviewMoved();
+  bool ShowPaneDropPreview(size_t target);
   std::optional<size_t> PaneDropIndex(KrTabId tab,
                                       KrSplitGroupId group,
                                       uint64_t revision,
@@ -217,11 +221,12 @@ class MultiPageController {
   std::array<size_t, 4> pane_containers_{};
   std::array<raw_ptr<PaneDivider>, 3> dividers_{};
   raw_ptr<PaneOutline> outline_ = nullptr;
-  raw_ptr<PaneOutline> drop_outline_ = nullptr;
+  raw_ptr<PaneDropPreview> drop_preview_ = nullptr;
   struct PaneDrag {
     KrTabId tab;
     KrSplitGroupId group;
     uint64_t revision;
+    gfx::Rect page;
     std::optional<size_t> target;
   };
   std::optional<PaneDrag> pane_drag_;

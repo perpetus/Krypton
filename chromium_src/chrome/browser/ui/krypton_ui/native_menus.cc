@@ -537,6 +537,7 @@ NativeMenus::NativeMenus(
         workspace_menu,
     base::RepeatingCallback<std::unique_ptr<ui::MenuModel>(KrActionId)>
         extension_menu,
+    base::RepeatingCallback<std::vector<KrActionId>()> extension_order,
     base::RepeatingCallback<
         std::unique_ptr<ui::MenuModel>(uint32_t, uint64_t, tabs::TabInterface*)>
         context_menu,
@@ -547,6 +548,7 @@ NativeMenus::NativeMenus(
       release_image_(std::move(release_image)),
       workspace_menu_(std::move(workspace_menu)),
       extension_menu_(std::move(extension_menu)),
+      extension_order_(std::move(extension_order)),
       context_menu_(std::move(context_menu)),
       toggle_essential_(std::move(toggle_essential)) {}
 NativeMenus::~NativeMenus() {
@@ -922,11 +924,16 @@ base::expected<void, std::string> NativeMenus::Publish(
   }
   auto& root = source.Root();
   source.Open(root);
+  const auto extension_order = source.has_extension_grid
+                                   ? extension_order_.Run()
+                                   : std::vector<KrActionId>();
   auto captured = source.snapshot.Capture(
       root, colors, source.glyphs, source.root_commands,
       source.kind == KR_MENU_SECURITY ? &SiteInfoKeepsOpen
       : source.translation_panel      ? &TranslationMenuKeepsOpen
-                                      : nullptr);
+                                      : nullptr,
+      source.has_extension_grid ? &NativeExtensions::TileActionId : nullptr,
+      extension_order);
   if (!captured.has_value()) {
     return captured;
   }

@@ -2,7 +2,7 @@
 // License, v. 2.0. If a copy of the MPL was not distributed with this
 // file, You can obtain one at http://mozilla.org/MPL/2.0/.
 //
-// Path data converted from Zen's screenshot overlay artwork: the selection
+// Path data for the screenshot overlay: the selection
 // face, the full-page and visible-page icons, and the close, copy and download
 // glyphs. Krypton paints these paths natively instead of loading SVG files.
 

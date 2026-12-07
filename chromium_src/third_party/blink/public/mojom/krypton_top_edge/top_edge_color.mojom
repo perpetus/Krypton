@@ -1,0 +1,14 @@
+// Copyright 2026 The Krypton Authors
+// Use of this source code is governed by the GPL-3.0 license in LICENSE.
+
+module krypton.mojom;
+
+interface TopEdgeColorClient {
+  OnColorChanged(uint32 argb);
+};
+
+// Bound on the primary main frame only while its visible page is sampled.
+interface TopEdgeColorSampler {
+  Subscribe(pending_associated_remote<TopEdgeColorClient> client);
+};
+

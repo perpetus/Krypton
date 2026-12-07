@@ -21,7 +21,7 @@
 <p align="center">
   <a href="https://github.com/perpetus/krypton-windows/releases/latest"><img src="https://img.shields.io/github/v/release/perpetus/krypton-windows?label=release&color=3b5bdb" alt="Latest Krypton release"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6" alt="Windows 10 and 11">
-  <img src="https://img.shields.io/badge/Chromium-158-3b5bdb" alt="Chromium 158">
+  <img src="https://img.shields.io/badge/Engine-158-3b5bdb" alt="Engine 158">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="GPL-3.0 license"></a>
 </p>
 
@@ -31,10 +31,9 @@
 
 Krypton keeps every tab in a sidebar, opens pages side by side and blocks ads
 before they load. It's free, open source, and made for Windows. Krypton
-0.22.5.2 uses Chromium 158.0.8127.88.
+0.22.6.3 uses engine version 158.0.8127.107.
 
-This repository holds the browser itself: Krypton's Chromium changes, privacy
-features and build tools. The interface lives in
+This repository holds Krypton's browser source, privacy features and build tools. The interface lives in
 [KryptonUI](https://github.com/perpetus/KryptonUI), and downloads in
 [krypton-windows](https://github.com/perpetus/krypton-windows).
 
@@ -61,8 +60,8 @@ features and build tools. The interface lives in
   write local Markdown notes, and sketch on a canvas.
 - **Make it yours.** Workspace themes, compact layouts, and Boosts to change how
   individual websites look.
-- **Extensions.** Install Chromium extensions and keep using the ones you rely
-  on.
+- **Extensions.** Install extensions from the Web Store and keep using the
+  ones you rely on.
 - **Quiet, signed updates.** Updates are verified and install after you close
   Krypton, often as a small delta download.
 
@@ -89,7 +88,7 @@ crash report, and you can turn reports off.
 
 ### Will my extensions work?
 
-Yes. Krypton is Chromium-based, so Chromium extensions install as usual.
+Yes. Krypton supports standard Web Store extensions.
 
 ### Is there a Mac, Linux or phone version?
 
@@ -99,7 +98,7 @@ Not yet. Krypton is made for Windows.
 
 | Repository | What it holds |
 | --- | --- |
-| [Krypton](https://github.com/perpetus/Krypton) | The browser: Chromium changes, privacy features and build tools. |
+| [Krypton](https://github.com/perpetus/Krypton) | Browser source, privacy features and build tools. |
 | [KryptonUI](https://github.com/perpetus/KryptonUI) | The native interface: tabs, workspaces, menus and window controls, in WinUI 3 and C++. |
 | [KryptonUpdater](https://github.com/perpetus/KryptonUpdater) | The Windows installers and signed automatic updates. |
 | [krypton-windows](https://github.com/perpetus/krypton-windows) | Every release: installers, checksums, source archives and update packages. |

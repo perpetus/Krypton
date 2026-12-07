@@ -2,3 +2,4 @@
 * text=auto
 chromium_src/chrome/browser/ui/krypton_ui/include/krypton_ui/abi.h text eol=lf
 chromium_src/third_party/krypton_agent_kit/** -text
+chromium_src/third_party/krypton_ui_fonts/*-OFL.txt -text

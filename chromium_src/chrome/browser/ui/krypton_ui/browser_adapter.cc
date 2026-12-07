@@ -67,9 +67,9 @@
 #include "chrome/browser/ui/exclusive_access/exclusive_access_manager.h"
 #include "chrome/browser/ui/exclusive_access/fullscreen_controller.h"
 #include "chrome/browser/ui/krypton_ui/agent_panel.h"
+#include "chrome/browser/ui/krypton_ui/browser_icon.h"
 #include "chrome/browser/ui/krypton_ui/browser_service_model.h"
 #include "chrome/browser/ui/krypton_ui/browser_services.h"
-#include "chrome/browser/ui/krypton_ui/browser_icon.h"
 #include "chrome/browser/ui/krypton_ui/command_bar_entry.h"
 #include "chrome/browser/ui/krypton_ui/document_store.h"
 #include "chrome/browser/ui/krypton_ui/essential_prefs.h"
@@ -89,6 +89,7 @@
 #include "chrome/browser/ui/krypton_ui/sidebar_services.h"
 #include "chrome/browser/ui/krypton_ui/site_data_menu_model.h"
 #include "chrome/browser/ui/krypton_ui/site_permissions.h"
+#include "chrome/browser/ui/krypton_ui/top_edge_color.h"
 #include "chrome/browser/ui/krypton_ui/workspace_session.h"
 #include "chrome/browser/ui/page_info/page_info_dialog.h"
 #include "chrome/browser/ui/performance_controls/tab_resource_usage_collector.h"
@@ -142,6 +143,7 @@
 #include "ui/events/event_constants.h"
 #include "ui/events/win/events_win_utils.h"
 #include "ui/gfx/image/image_skia_operations.h"
+#include "ui/gfx/text_utils.h"
 #include "ui/native_theme/native_theme.h"
 #include "ui/native_theme/os_settings_provider.h"
 #include "ui/views/widget/widget.h"
@@ -189,6 +191,20 @@ public:
         discard_(tab.RegisterWillDiscardContents(
             base::BindRepeating(&Tab::Discard, base::Unretained(this)))) {}
   ~Tab() override { owner_->images_.Release(icon); }
+  void SetTopEdgeSampling(bool enabled) {
+    auto* contents = web_contents();
+    if (!enabled) {
+      top_edge_color_.reset();
+      if (contents) {
+        TopEdgeColor::ClearCache(*contents);
+      }
+      PublishTopEdgeColor(0);
+    } else if (contents && !top_edge_color_) {
+      top_edge_color_ =
+          TopEdgeColor::Observe(*contents, base::BindRepeating(
+              &Tab::PublishTopEdgeColor, base::Unretained(this)));
+    }
+  }
   void Replaced(content::WebContents *contents) {
     if (auto* previous = web_contents(); previous && previous != contents) {
       primary_loading = false;
@@ -207,7 +223,7 @@ public:
     if (!WorkspaceForTab(contents)) {
       SetWorkspaceForTab(contents, space);
     }
-    Observe(contents);
+    ObserveTopEdgeContents(contents);
   }
   base::WeakPtr<tabs::TabInterface> tab() const { return tab_; }
   std::string title;
@@ -243,8 +259,28 @@ private:
     primary_loading = false;
     navigation = 0;
     progress = 1;
-    Observe(next);
+    ObserveTopEdgeContents(next);
   }
+  void ObserveTopEdgeContents(content::WebContents* contents) {
+    if (web_contents() != contents) {
+      top_edge_color_.reset();
+      PublishTopEdgeColor(0);
+      Observe(contents);
+      SetTopEdgeSampling(owner_->sample_top_edge_color_);
+    }
+  }
+  void PublishTopEdgeColor(uint32_t color) {
+    const auto* api = owner_->session_.api();
+    if (!tab_ || owner_->closed_ || !KR_HAS_SLOT(api, KrShellUI, set_tab_page_color) ||
+        !api->set_tab_page_color || published_top_edge_color_ == color) {
+      return;
+    }
+    published_top_edge_color_ = color;
+    api->set_tab_page_color(api->self, Identity(*tab_), color);
+  }
+  uint32_t published_top_edge_color_ = 0;
+  std::unique_ptr<TopEdgeColor> top_edge_color_;
+
   void Changed() {
     if (tab_) {
       owner_->PublishTab(*tab_);
@@ -647,14 +683,21 @@ BrowserAdapter::BrowserAdapter(BrowserView &view)
           },
           weak_factory_.GetWeakPtr()),
       base::BindRepeating(
+          [](base::WeakPtr<BrowserAdapter> owner) {
+            return owner && owner->extensions_
+                       ? owner->extensions_->UnpinnedOrder()
+                       : std::vector<KrActionId>();
+          },
+          weak_factory_.GetWeakPtr()),
+      base::BindRepeating(
           [](base::WeakPtr<BrowserAdapter> owner, uint32_t kind, uint64_t zone,
-             tabs::TabInterface *target) -> std::unique_ptr<ui::MenuModel> {
+             tabs::TabInterface* target) -> std::unique_ptr<ui::MenuModel> {
             return owner ? owner->CreateContextMenu(kind, target, zone)
                          : nullptr;
           },
           weak_factory_.GetWeakPtr()),
       base::BindRepeating(
-          [](base::WeakPtr<BrowserAdapter> owner, tabs::TabInterface &tab) {
+          [](base::WeakPtr<BrowserAdapter> owner, tabs::TabInterface& tab) {
             if (owner) {
               owner->SetEssential(tab, !EssentialForTab(tab.GetContents()));
             }
@@ -789,7 +832,7 @@ base::expected<void, std::string> BrowserAdapter::Attach() {
   for (const char* name :
        {kColorSchemePref, kMenuMaterialPref, kWindowMaterialPref,
         kAppearanceFlagsPref, kIconPackPref, kGlassModePref,
-        kAgentChatNewTabOverridePref}) {
+        kAgentChatNewTabOverridePref, kInterfaceFontPref}) {
     layout_prefs_.Add(name, publish_layout);
   }
   if (!hosted_) {
@@ -1013,6 +1056,7 @@ void BrowserAdapter::Insert(tabs::TabInterface &tab, size_t index) {
   const auto *api = session_.api();
   api->tab_inserted(api->self, index, &initial);
   PublishTab(tab);
+  tabs_.at(Identity(tab))->SetTopEdgeSampling(sample_top_edge_color_);
   if (base::FeatureList::IsEnabled(kKryptonMultiPage) &&
       SplitSessionForTab(tab.GetContents()) && MultiPageEnabled()) {
     if (!multi_page_) {
@@ -1478,8 +1522,10 @@ void BrowserAdapter::PublishActions() {
       state->subscription = item->AddActionChangedCallback(base::BindRepeating(
           &BrowserAdapter::ScheduleActions, weak_factory_.GetWeakPtr()));
     }
-    state->label = base::UTF16ToUTF8(item->GetText());
-    state->tooltip = base::UTF16ToUTF8(item->GetTooltipText());
+    state->label = base::UTF16ToUTF8(gfx::RemoveAccelerator(item->GetText()));
+    state->tooltip = item->GetTooltipText() == item->GetText()
+                         ? state->label
+                         : base::UTF16ToUTF8(item->GetTooltipText());
     if (state->image_dirty || state->image != item->GetImage()) {
       auto image = AcquireImage(item->GetImage());
       if (image.has_value()) {
@@ -1513,8 +1559,8 @@ void BrowserAdapter::PublishActions() {
     extensions_->AppendActions(action_views_);
   }
   if (copy_link_label_.empty()) {
-    copy_link_label_ =
-        base::UTF16ToUTF8(l10n_util::GetStringUTF16(IDS_APP_MENU_COPY_LINK));
+    copy_link_label_ = base::UTF16ToUTF8(gfx::RemoveAccelerator(
+        l10n_util::GetStringUTF16(IDS_APP_MENU_COPY_LINK)));
   }
   static constexpr char copy_glyph[] = "\uE8C8";
   action_views_.push_back(
@@ -1577,8 +1623,8 @@ void BrowserAdapter::PublishActions() {
     }
   }
   if (site_tools_label_.empty()) {
-    site_tools_label_ =
-        base::UTF16ToUTF8(l10n_util::GetStringUTF16(IDS_MORE_TOOLS_MENU));
+    site_tools_label_ = base::UTF16ToUTF8(
+        gfx::RemoveAccelerator(l10n_util::GetStringUTF16(IDS_MORE_TOOLS_MENU)));
   }
   static constexpr char tools_glyph[] = "\uE713";
   const auto *tools_tab = browser_->GetActiveTabInterface();
@@ -1633,6 +1679,16 @@ void BrowserAdapter::PublishLayout() {
   }
   const auto layout = ReadLayoutPrefs(WindowPrefs());
   api->set_layout_prefs(api->self, &layout);
+  const bool sample_top_edge =
+      view_->GetIsNormalType() && !browser_->GetProfile()->IsOffTheRecord() &&
+      ShouldSampleTopEdgeColor(layout.flags) &&
+                               KR_HAS_SLOT(api, KrShellUI, set_tab_page_color) &&
+                               api->set_tab_page_color;
+  if (std::exchange(sample_top_edge_color_, sample_top_edge) != sample_top_edge) {
+    for (const auto& [id, tab] : tabs_) {
+      tab->SetTopEdgeSampling(sample_top_edge);
+    }
+  }
   UpdateFrameCornerPreference(WindowFlags(), layout.flags);
   if (KR_HAS_SLOT(api, KrShellUI, set_appearance_prefs) &&
       api->set_appearance_prefs) {
@@ -1641,6 +1697,9 @@ void BrowserAdapter::PublishLayout() {
         regular_profile && krypton_agent::IsProductionAgentEnabled();
     auto appearance = ReadAppearancePrefs(WindowPrefs(), agent_enabled);
     appearance.browser_icon = SelectedBrowserIcon();
+    const std::string interface_font =
+        WindowPrefs().GetString(kInterfaceFontPref);
+    appearance.interface_font = Borrow(interface_font);
     if (regular_profile) {
       appearance.flags |= KR_APPEARANCE_BROWSER_ICON_AVAILABLE;
     }
@@ -2097,6 +2156,9 @@ uint32_t BrowserAdapter::WindowFlags(std::optional<bool> active) const {
   if (!widget) {
     return flags;
   }
+  if (session_.geometry().has_content_rows()) {
+    flags |= KR_WINDOW_CONTENT_ROWS;
+  }
   if (active ? *active : widget->IsActive()) {
     flags |= KR_WINDOW_ACTIVE;
   }
@@ -2384,10 +2446,12 @@ void BrowserAdapter::UpdatePageCornerOverlays() {
   if (!contents) {
     return;
   }
-  const float radius = contents->GetBackgroundRadii().upper_left();
+  const auto& radii = contents->GetBackgroundRadii();
+  const float top_radius = radii.upper_left();
+  const float bottom_radius = radii.lower_left();
   const bool enabled =
       !backdrop_->transparent() && !backdrop_->native_material_active() &&
-      radius > 0 &&
+      (top_radius > 0 || bottom_radius > 0) &&
       !(WindowFlags() & (KR_WINDOW_FULLSCREEN | KR_WINDOW_TAB_FULLSCREEN)) &&
       !contents->IsInSplitView() && !(multi_page_ && multi_page_->active());
   if (enabled && !page_corner_overlays_) {
@@ -2395,7 +2459,7 @@ void BrowserAdapter::UpdatePageCornerOverlays() {
         std::make_unique<PageCornerOverlays>(*view_, *backdrop_);
   }
   if (page_corner_overlays_) {
-    page_corner_overlays_->Update(*contents, enabled, radius);
+    page_corner_overlays_->Update(*contents, enabled, top_radius, bottom_radius);
   }
 }
 
@@ -2584,10 +2648,16 @@ KrBrowser BrowserAdapter::MakeBrowser() {
         0,
         KR_HAS_FIELD(value, KrAppearancePrefs, browser_icon)
             ? value->browser_icon
-            : KR_BROWSER_ICON_DEFAULT};
+            : KR_BROWSER_ICON_DEFAULT,
+        {}};
+    std::string interface_font;
+    if (KR_HAS_FIELD(value, KrAppearancePrefs, interface_font)) {
+      interface_font = Read(value->interface_font);
+    }
     auto &owner = *static_cast<BrowserAdapter *>(self);
     std::ignore = owner.session_.Defer(base::BindOnce(
-        [](base::WeakPtr<BrowserAdapter> owner, KrAppearancePrefs value) {
+        [](base::WeakPtr<BrowserAdapter> owner, KrAppearancePrefs value,
+           std::string interface_font) {
           if (!owner) {
             return;
           }
@@ -2595,6 +2665,7 @@ KrBrowser BrowserAdapter::MakeBrowser() {
               owner->browser_->GetProfile()->IsRegularProfile();
           const bool agent_enabled =
               regular_profile && krypton_agent::IsProductionAgentEnabled();
+          value.interface_font = Borrow(interface_font);
           if (WriteAppearancePrefs(owner->WindowPrefs(), &value,
                                    agent_enabled) &&
               regular_profile &&
@@ -2603,7 +2674,7 @@ KrBrowser BrowserAdapter::MakeBrowser() {
           }
           owner->PublishLayout();
         },
-        owner.weak_factory_.GetWeakPtr(), copy));
+        owner.weak_factory_.GetWeakPtr(), copy, std::move(interface_font)));
   };
   if (!privacy_features_) {
     privacy_features_ = std::make_unique<PrivacyFeaturesBridge>(
@@ -3071,6 +3142,19 @@ KrBrowser BrowserAdapter::MakeBrowser() {
       std::ignore = owner.session_.Defer(std::move(command));
     }
   };
+  host.delete_suggestion_snapshot = [](void* self, uint32_t request,
+                                       uint64_t generation,
+                                       size_t index) noexcept {
+    auto& owner = *static_cast<BrowserAdapter*>(self);
+    if (owner.closed_ || !owner.presented_ || !owner.location_) {
+      return;
+    }
+    auto command =
+        owner.location_->CaptureSuggestionDeletion(request, generation, index);
+    if (command) {
+      std::ignore = owner.session_.Defer(std::move(command));
+    }
+  };
   host.request_menu = [](void *self, uint32_t request, uint32_t kind,
                          uint64_t target, KrRect) noexcept {
     auto &owner = *static_cast<BrowserAdapter *>(self);
@@ -3177,6 +3261,28 @@ KrBrowser BrowserAdapter::MakeBrowser() {
     if (owner.session_.geometry().SetContent(bounds, radius)) {
       owner.view_->InvalidateLayout();
     }
+  };
+  host.set_content_bounds_with_radii = [](void *self, KrRect bounds,
+                                          float top_radius,
+                                          float bottom_radius) noexcept {
+    auto &owner = *static_cast<BrowserAdapter *>(self);
+    if (!owner.closed_ && owner.session_.geometry().SetContent(
+                              bounds, top_radius, bottom_radius)) {
+      owner.view_->InvalidateLayout();
+    }
+  };
+  host.move_extension_action = [](void* self, KrActionId action, bool pinned,
+                                  size_t to_index) noexcept {
+    auto& owner = *static_cast<BrowserAdapter*>(self);
+    std::ignore = owner.session_.Defer(base::BindOnce(
+        [](base::WeakPtr<BrowserAdapter> owner, KrActionId action, bool pinned,
+           size_t to_index) {
+          if (owner && owner->ready() && !owner->closed_ && owner->presented_ &&
+              owner->extensions_) {
+            owner->extensions_->MoveAction(action, pinned, to_index);
+          }
+        },
+        owner.weak_factory_.GetWeakPtr(), action, pinned, to_index));
   };
   host.set_shell_metrics = [](void *self,
                               const KrShellMetrics *metrics) noexcept {

@@ -1,5 +1,7 @@
 #include "chrome/browser/ui/krypton_ui/layout_prefs.h"
 
+#include <string_view>
+
 #include "chrome/browser/ui/krypton_ui/include/krypton_ui/abi.h"
 #include "components/pref_registry/pref_registry_syncable.h"
 #include "components/prefs/pref_service.h"
@@ -22,6 +24,7 @@ void RegisterAppearanceProfilePrefs(
   registry->RegisterIntegerPref(kAppearanceFlagsPref, 0);
   registry->RegisterBooleanPref(kAgentChatNewTabOverridePref, false);
   registry->RegisterIntegerPref(kIconPackPref, KR_ICON_PACK_FLUENT);
+  registry->RegisterStringPref(kInterfaceFontPref, {});
   // Retain the stored key for compatibility. Liquid Glass is disabled
   // for this release; reads and writes intentionally use KR_GLASS_OFF.
   registry->RegisterIntegerPref(kGlassModePref, KR_GLASS_OFF);
@@ -49,7 +52,8 @@ KrAppearancePrefs ReadAppearancePrefs(const PrefService& prefs,
           KR_GLASS_OFF,
           bounded(kWindowMaterialPref, KR_WINDOW_MATERIAL_ACRYLIC),
           0,
-          KR_BROWSER_ICON_DEFAULT};
+          KR_BROWSER_ICON_DEFAULT,
+          {}};
 }
 bool WriteAppearancePrefs(PrefService& prefs,
                           const KrAppearancePrefs* appearance,
@@ -98,6 +102,12 @@ bool WriteAppearancePrefs(PrefService& prefs,
   prefs.SetInteger(kAppearanceFlagsPref, static_cast<int>(flags));
   prefs.SetInteger(kIconPackPref, static_cast<int>(icon_pack));
   prefs.SetInteger(kGlassModePref, KR_GLASS_OFF);
+  if (KR_HAS_FIELD(appearance, KrAppearancePrefs, interface_font)) {
+    const KrStr font = appearance->interface_font;
+    prefs.SetString(kInterfaceFontPref,
+                    font.data ? std::string_view(font.data, font.size)
+                              : std::string_view());
+  }
   return true;
 }
 }  // namespace krypton_ui

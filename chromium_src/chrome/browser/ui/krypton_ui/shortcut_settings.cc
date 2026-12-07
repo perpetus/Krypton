@@ -26,6 +26,7 @@
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/events/event_constants.h"
+#include "ui/gfx/text_utils.h"
 
 namespace krypton_ui {
 namespace {
@@ -252,7 +253,7 @@ void PublishShortcutCatalog(const KrShellUI &ui, const PrefService &local_state,
                                                *browser_command->replacement)
                   : l10n_util::GetStringUTF16(browser_command->message_id);
     }
-    std::erase(label, u'&');
+    label = gfx::RemoveAccelerator(label);
     entries.push_back({static_cast<uint32_t>(id), Group(id),
                        base::UTF16ToUTF8(label), std::move(chords),
                        base::JoinString(current_text[id], " / ")});

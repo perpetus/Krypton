@@ -369,7 +369,28 @@ test("krypton_ui_menu_tests") {
 }
 
 if (krypton_ui_enabled) {
+  font_runtime_deps = []
+  bundled_font_families = [
+    "atkinson-hyperlegible-next",
+    "dm-sans",
+    "geist",
+    "ibm-plex-sans",
+    "inter",
+    "manrope",
+    "plus-jakarta-sans",
+  ]
+  foreach(family, bundled_font_families) {
+    copy("runtime_font_$family") {
+      sources = [
+        "$krypton_ui_runtime_dir/fonts/$family/OFL.txt",
+        "$krypton_ui_runtime_dir/fonts/$family/$family-variable.ttf",
+      ]
+      outputs = [ "$root_out_dir/fonts/$family/{{source_file_part}}" ]
+    }
+    font_runtime_deps += [ ":runtime_font_$family" ]
+  }
   copy("runtime_files") {
+    deps = font_runtime_deps
     sources = [
       "$krypton_ui_runtime_dir/Microsoft.WindowsAppRuntime.Bootstrap.dll",
       "$krypton_ui_runtime_dir/krypton_ui.dll",
@@ -555,6 +576,8 @@ source_set("native_windows") {
       "site_customization.cc",
       "site_info_menu.cc",
       "site_permissions.cc",
+      "top_edge_color.cc",
+      "top_edge_color.h",
       "space_hosts.cc",
       "space_hosts.h",
       "space_profiles.cc",
@@ -570,6 +593,9 @@ source_set("native_windows") {
       ":document_webui",
       ":embed_url_rules",
       ":native_headers",
+      "//components/security_interstitials/content:security_interstitial_page",
+      "//mojo/public/cpp/bindings",
+      "//third_party/blink/public/mojom/krypton_top_edge",
       "//base",
       "//base:i18n",
       "//base/i18n:language_tag",

@@ -1,7 +1,7 @@
 /*
  * Krypton UI contract.
  *
- * The only interface between a browser host (Chromium/Krypton) and a platform
+ * The only interface between the Krypton browser host and a platform
  * UI module (krypton_ui.dll on Windows, a framework on macOS later). Plain C
  * so the host never needs the module's language, compiler or C++ standard.
  *
@@ -321,7 +321,10 @@ enum KrActionFlags {
   KR_ACTION_VISIBLE = 1u << 0,
   KR_ACTION_ENABLED = 1u << 1,
   KR_ACTION_ACTIVE = 1u << 2,   /* toggled on, e.g. page bookmarked */
-  KR_ACTION_ATTENTION = 1u << 3 /* highlight, e.g. update available */
+  KR_ACTION_ATTENTION = 1u << 3, /* highlight, e.g. update available */
+  /* Persistent pinned extension, eligible for move_extension_action.
+   * Temporary toolbar popouts do not set this bit. */
+  KR_ACTION_REORDERABLE_EXTENSION = 1u << 4
 };
 
 typedef struct KrAction {
@@ -392,7 +395,9 @@ enum KrWindowFlags {
   KR_WINDOW_MAXIMIZED = 1u << 1,
   KR_WINDOW_FULLSCREEN = 1u << 2,    /* browser full screen (F11) */
   KR_WINDOW_TAB_FULLSCREEN = 1u << 3, /* a page went full screen */
-  KR_WINDOW_QUICK = 1u << 4 /* quick window: slim bar only; fixed for the window's lifetime */
+  KR_WINDOW_QUICK = 1u << 4, /* quick window: slim bar only; fixed for the window's lifetime */
+  /* The host shows native rows between the top bar and the page. */
+  KR_WINDOW_CONTENT_ROWS = 1u << 5,
 };
 
 typedef struct KrWindowState {
@@ -445,6 +450,8 @@ enum KrLayoutFlags {
   KR_LAYOUT_FRAMELESS_MODE = 1u << 24,
   /* Selects minimal page margins, taking precedence over compact borders. */
   KR_LAYOUT_MINIMAL_MARGINS = 1u << 25,
+  /* Match a docked top bar to the active page when its color is known. */
+  KR_LAYOUT_SEAMLESS_TOOLBAR = 1u << 26,
 };
 
 typedef struct KrLayoutPrefs {
@@ -467,7 +474,7 @@ enum KrSuggestionFlags {
   KR_SUGGESTION_DEFAULT = 1u << 0, /* what Enter picks */
   KR_SUGGESTION_DELETABLE = 1u << 1,
   KR_SUGGESTION_SELECTED = 1u << 2,   /* authoritative omnibox selection */
-  KR_SUGGESTION_RICH_IMAGE = 1u << 3, /* larger Chromium suggestion image */
+  KR_SUGGESTION_RICH_IMAGE = 1u << 3, /* larger suggestion image */
   /* Choosing it activates an already open tab; description is the action
      label shown at the row's end rather than after the contents. */
   KR_SUGGESTION_TAB_SWITCH = 1u << 4
@@ -637,6 +644,9 @@ typedef struct KrMenuItem {
   /* Optional tile badge, copied during delivery. Empty hides the badge. */
   KrStr badge;
   KrColor badge_color;
+  /* Optional. Stable action id for an unpinned extension tile in the
+   * More tools grid. Zero for pinned tiles and unrelated menu items. */
+  KrActionId reorderable_extension;
 } KrMenuItem;
 
 typedef struct KrMenu {
@@ -825,9 +835,14 @@ enum KrSettingsControl {
   KR_SETTINGS_DOWNLOAD_LOCATION,
   KR_SETTINGS_ASK_DOWNLOAD,
   KR_SETTINGS_VERSION,
-  KR_SETTINGS_SEARCH_ENGINE
+  KR_SETTINGS_SEARCH_ENGINE,
+  KR_SETTINGS_RELEASE_NOTES
 };
-enum KrBrowserSetting { KR_SETTING_STARTUP, KR_SETTING_ASK_DOWNLOAD };
+enum KrBrowserSetting {
+  KR_SETTING_STARTUP,
+  KR_SETTING_ASK_DOWNLOAD,
+  KR_SETTING_RELEASE_NOTES = 2 /* 0 off, 1 on */
+};
 enum KrSettingsAction {
   KR_SETTINGS_ACTION_MAKE_DEFAULT,
   KR_SETTINGS_ACTION_CHOOSE_DOWNLOAD_FOLDER,
@@ -865,6 +880,8 @@ typedef struct KrSettingsSnapshot {
   KrStr base_product, base_version;     /* upstream display name and version */
   KrStr engine_product, engine_version; /* display name and version */
   KrStr platform;                       /* OS and architecture display text */
+  /* Optional. Whether Krypton opens its release notes once after an update. */
+  bool show_release_notes;
 } KrSettingsSnapshot;
 typedef struct KrSettingsEdit {
   uint32_t struct_size;
@@ -888,6 +905,7 @@ typedef struct KrAppearancePrefs {
   uint32_t window_material; /* KrWindowMaterial; absent means Solid. */
   uint32_t browser_icon_reserved; /* Legacy x64 tail padding; ignored. */
   uint32_t browser_icon; /* KrBrowserIcon; absent means Default. */
+  KrStr interface_font; /* Optional UTF-8 family name; empty means Default. */
 } KrAppearancePrefs;
 
 /* Live glass: BGRA8 premultiplied NT shared D3D11 texture, no CPU pixels.
@@ -1548,7 +1566,7 @@ typedef struct KrMultiPageMetrics {
   float glance_toolbar_height;
   uint32_t motion_ms;
   float outline_width; /* appended; KrWindowBackdrop.pane_outline's stroke */
-  /* Appended Zen-style Glance metrics; DIPs, scales and finite motion. */
+  /* Appended Glance metrics; DIPs, scales and finite motion. */
   float glance_button_size;
   float glance_button_gap;
   float glance_controls_padding;
@@ -2272,6 +2290,30 @@ typedef struct KrBrowser {
   void (*dismiss_quick_window_notice)(void* self, KrDownloadId download);
   /* Optional. Answers the current Glance prompt. Dismissal counts as keep. */
   void (*answer_glance_prompt)(void* self, bool keep);
+  /* Optional replacement for set_content_bounds. Same client DIP bounds and
+   * delivery semantics. Each radius applies to both corners on that edge.
+   * Zero makes that edge square. */
+  void (*set_content_bounds_with_radii)(void* self,
+                                        KrRect bounds,
+                                        float top_radius,
+                                        float bottom_radius);
+  /* Optional. Move an extension to its zero-based final index among the
+   * extensions in the indicated area. pinned=true selects the pinned area;
+   * false selects unpinned extensions in More tools. Reject a stale id or
+   * membership mismatch. Publish the authoritative new order through
+   * set_actions and republish the affected open More tools menu, if any. */
+  void (*move_extension_action)(void* self,
+                                KrActionId action,
+                                bool pinned,
+                                size_t to_index);
+  /* Optional. Delete a deletable suggestion from the current published
+   * snapshot. Uses the same request, generation and index as
+   * accept_suggestion_snapshot. Ignore stale identities. Keep the editor
+   * and its text open, then publish the updated results and selection. */
+  void (*delete_suggestion_snapshot)(void* self,
+                                     uint32_t request_id,
+                                     uint64_t generation,
+                                     size_t index);
 } KrBrowser;
 
 /* Module side. Filled by kr_ui_create, read by the host. */
@@ -2482,7 +2524,7 @@ typedef struct KrShellUI {
   KrResult (*layout_glance)(void* self,
                             KrRect parent,
                             KrGlanceGeometry* output);
-  /* Optional Zen-style full-height card and side controls. layout_glance
+  /* Optional full-height card and side controls. layout_glance
    * retains its original inset/toolbar geometry for older hosts. */
   KrResult (*layout_glance_card)(void* self,
                                  KrRect parent,
@@ -2571,6 +2613,10 @@ typedef struct KrShellUI {
   KrResult (*show_tab_rename_editor)(void* self, KrTabId tab, KrStr title);
   /* Optional. Enables the Space chooser and publishes quick-window metadata. */
   KrResult (*set_quick_window_info)(void* self, const KrQuickWindowInfo* info);
+  /* Optional. Publish a changed top-edge color for an existing tab. Opaque
+   * ARGB, or zero for unknown, including on navigation reset, interstitials
+   * and errors. Publish again when a tab is added to another attachment. */
+  KrResult (*set_tab_page_color)(void* self, KrTabId tab, KrColor color);
 } KrShellUI;
 
 typedef struct KrCreateParams {

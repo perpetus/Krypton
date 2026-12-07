@@ -228,7 +228,7 @@ void OpenLanguageSettings(content::WebContents& contents) {
                    {});
 }
 
-// Layout follows Zen's panel: header and settings, captioned language
+// The translation panel shows a header, settings and captioned language
 // dropdowns, one message box and the footer buttons. Downloads stay separate
 // rows, because only that named action may use the network.
 class TranslationMenu final : public ui::SimpleMenuModel,

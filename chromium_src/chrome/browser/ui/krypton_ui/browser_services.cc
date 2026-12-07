@@ -19,6 +19,7 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/krypton_ui/browser_service_model.h"
 #include "chrome/browser/ui/krypton_ui/local_model_settings.h"
+#include "chrome/browser/ui/krypton_ui/release_notes_prefs.h"
 #include "chrome/browser/ui/krypton_ui/window_session.h"
 #include "chrome/browser/ui/profiles/profile_picker.h"
 #include "chrome/browser/ui/select_file_policy/chrome_select_file_policy.h"
@@ -133,6 +134,7 @@ void BrowserServices::UpdateObservation() {
         prefs_.Add(key, changed);
       local_prefs_.Init(g_browser_process->local_state());
       local_prefs_.Add(prefs::kBrowserAddPersonEnabled, changed);
+    local_prefs_.Add(kShowReleaseNotesPref, changed);
       local_prefs_.Add(prefs::kDefaultBrowserSettingEnabled,
                        base::BindRepeating(&BrowserServices::QueryDefault,
                                            base::Unretained(this)));
@@ -173,6 +175,11 @@ void BrowserServices::PublishSettings() {
     auto* downloads = DownloadPrefs::FromBrowserContext(&*profile_);
     location = downloads->DownloadPath().AsUTF8Unsafe();
     value.ask_download_location = downloads->PromptForDownload();
+    const auto& local_state = *g_browser_process->local_state();
+    value.controls |= Bit(KR_SETTINGS_RELEASE_NOTES);
+    value.show_release_notes = local_state.GetBoolean(kShowReleaseNotesPref);
+    if (Managed(local_state, kShowReleaseNotesPref))
+      value.managed |= Bit(KR_SETTINGS_RELEASE_NOTES);
     value.controls |=
         Bit(KR_SETTINGS_PROFILE) | Bit(KR_SETTINGS_DEFAULT_BROWSER) |
         Bit(KR_SETTINGS_DOWNLOAD_LOCATION) | Bit(KR_SETTINGS_ASK_DOWNLOAD);
@@ -235,7 +242,7 @@ void BrowserServices::Complete(uint64_t request, KrResult result) {
 
 KrResult BrowserServices::EditSetting(const KrSettingsEdit& edit) {
   if (!settings_visible_ || !observing_ || !edit.request_id ||
-      edit.setting > KR_SETTING_ASK_DOWNLOAD ||
+      edit.setting > KR_SETTING_RELEASE_NOTES ||
       edit.value > (edit.setting == KR_SETTING_STARTUP ? 2u : 1u))
     return KR_ERR_INVALID_ARGUMENT;
   return session_->Defer(base::BindOnce(&BrowserServices::ApplySetting,
@@ -269,6 +276,13 @@ void BrowserServices::ApplySetting(KrSettingsEdit edit) {
                   ->IsDownloadPathManaged()) {
     prefs->SetBoolean(prefs::kPromptForDownload, edit.value != 0);
     result = KR_OK;
+  } else if (edit.setting == KR_SETTING_RELEASE_NOTES &&
+             settings_section_ == KR_SETTINGS_ABOUT) {
+    auto* local_state = g_browser_process->local_state();
+    if (!Managed(*local_state, kShowReleaseNotesPref)) {
+      local_state->SetBoolean(kShowReleaseNotesPref, edit.value != 0);
+      result = KR_OK;
+    }
   }
   PublishSettings();  // Authoritative value always precedes completion.
   Complete(edit.request_id, result);

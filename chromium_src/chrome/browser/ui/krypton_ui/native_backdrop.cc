@@ -162,9 +162,9 @@ PageCornerOverlays::~PageCornerOverlays() = default;
 
 void PageCornerOverlays::Update(MultiContentsView& contents,
                                 bool enabled,
-                                float radius) {
-  enabled = enabled && std::isfinite(radius) && radius > 0 &&
-            !contents.size().IsEmpty();
+                                float top_radius,
+                                float bottom_radius) {
+  enabled = enabled && !contents.size().IsEmpty();
   contents.SetKryptonPageCornersOverlaid(enabled);
   if (!enabled) {
     for (auto& tracker : state_->corners) {
@@ -175,9 +175,7 @@ void PageCornerOverlays::Update(MultiContentsView& contents,
     state_->enabled = false;
     return;
   }
-  radius =
-      std::min(radius, std::min(contents.width(), contents.height()) / 2.0f);
-  const int extent = base::ClampCeil<int>(radius);
+  const float max_radius = std::min(contents.width(), contents.height()) / 2.0f;
   const float scale =
       state_->browser->GetWidget()->GetCompositor()->device_scale_factor();
   auto card_origin = ViewOriginInRoot(contents);
@@ -193,13 +191,21 @@ void PageCornerOverlays::Update(MultiContentsView& contents,
   const auto browser_origin = ViewOriginInRoot(*state_->browser);
   for (size_t index = 0; index < state_->corners.size(); ++index) {
     auto& tracker = state_->corners[index];
+    const bool right = index & 1;
+    const bool bottom = index & 2;
+    const float radius = std::min(bottom ? bottom_radius : top_radius, max_radius);
+    if (radius <= 0) {
+      if (auto* corner = tracker.view()) {
+        corner->SetVisible(false);
+      }
+      continue;
+    }
+    const int extent = base::ClampCeil<int>(radius);
     if (!tracker) {
       tracker.SetView(contents.AddChildView(std::make_unique<PageCornerView>(
           *state_->browser, *state_->backdrop)));
     }
     auto* corner = static_cast<PageCornerView*>(tracker.view());
-    const bool right = index & 1;
-    const bool bottom = index & 2;
     gfx::Rect bounds(right ? contents.width() - extent : 0,
                      bottom ? contents.height() - extent : 0, extent, extent);
     bounds.set_x(contents.GetMirroredXForRect(bounds));

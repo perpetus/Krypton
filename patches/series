@@ -133,3 +133,8 @@ krypton/build/retained-windows-clang.patch
 krypton/build/independent-product-version.patch
 krypton/krypton-ui/0053-prewarm-startup-renderer.patch
 krypton/privacy-features/0007-search-suggestions-new-profiles.patch
+krypton/krypton-ui/0054-seamless-toolbar-sampler.patch
+krypton/krypton-ui/0055-clear-boost-styles-after-url-change.patch
+krypton/krypton-ui/0056-extension-move-labels.patch
+krypton/krypton-ui/0057-release-notes-after-update.patch
+krypton/krypton-ui/0058-interface-font-credits.patch

@@ -470,6 +470,7 @@ class BrowserAdapter final : public TabStripModelObserver {
   bool page_backgrounds_scheduled_ = false;
   bool services_initialized_ = false;
   bool closed_ = false;
+  bool sample_top_edge_color_ = false;
   bool url_drag_preview_active_ = false;
   float image_scale_ = 0;
   // Profiles per Space. Durable identity of this window across restarts.

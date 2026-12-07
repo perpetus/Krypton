@@ -24,15 +24,23 @@ namespace krypton_ui {
 class WindowGeometry {
  public:
   [[nodiscard]] bool SetContent(KrRect content, float corner_radius);
+  [[nodiscard]] bool SetContent(KrRect content,
+                                float top_radius,
+                                float bottom_radius);
   [[nodiscard]] bool SetMetrics(const KrShellMetrics& metrics);
   [[nodiscard]] KrRect content() const { return content_; }
-  [[nodiscard]] float corner_radius() const { return corner_radius_; }
+  [[nodiscard]] float corner_radius() const { return top_radius_; }
+  [[nodiscard]] float bottom_radius() const { return bottom_radius_; }
+  void set_has_content_rows(bool value) { has_content_rows_ = value; }
+  [[nodiscard]] bool has_content_rows() const { return has_content_rows_; }
   [[nodiscard]] float minimum_width() const { return minimum_width_; }
   [[nodiscard]] float minimum_height() const { return minimum_height_; }
 
  private:
   KrRect content_{};
-  float corner_radius_ = 0;
+  float top_radius_ = 0;
+  float bottom_radius_ = 0;
+  bool has_content_rows_ = false;
   float minimum_width_ = 0;
   float minimum_height_ = 0;
 };

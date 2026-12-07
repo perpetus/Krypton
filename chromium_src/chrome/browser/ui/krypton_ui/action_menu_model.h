@@ -35,7 +35,8 @@ class ActionMenuModel final : public ui::MenuModel {
   explicit ActionMenuModel(
       ui::MenuModel& source,
       std::optional<Action> action = std::nullopt,
-      base::RepeatingCallback<ui::ImageModel()> action_icon = {});
+      base::RepeatingCallback<ui::ImageModel()> action_icon = {},
+      std::vector<Action> footer = {});
   ~ActionMenuModel() override;
   base::WeakPtr<ui::MenuModel> AsWeakPtr() override;
   size_t GetItemCount() const override;
@@ -77,6 +78,7 @@ class ActionMenuModel final : public ui::MenuModel {
 
  private:
   bool IsSource(size_t index) const;
+  const Action* FooterAction(size_t index) const;
   size_t Offset() const {
     return submenus_.empty() ? (action_ ? 2 : 0) : submenus_.size() + 1;
   }
@@ -85,6 +87,7 @@ class ActionMenuModel final : public ui::MenuModel {
   const base::WeakPtr<ui::MenuModel> source_;
   const std::optional<Action> action_;
   const base::RepeatingCallback<ui::ImageModel()> action_icon_;
+  const std::vector<Action> footer_;
   base::WeakPtrFactory<ActionMenuModel> weak_factory_{this};
 };
 }  // namespace krypton_ui

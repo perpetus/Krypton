@@ -28,12 +28,14 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   RegisterWorkspacePrefs(registry);
   RegisterEssentialPrefs(registry);
   RegisterAppearanceProfilePrefs(registry);
+  registry->RegisterListPref(kExtensionOrderPref);
   registry->RegisterBooleanPref(kLibraryMediaEnabledPref, false);
   registry->RegisterBooleanPref(kQuickWindowIntroDismissedPref, false);
   registry->RegisterBooleanPref(kGlancePromptAnsweredPref, false);
   registry->RegisterIntegerPref(kQuickWindowWidthPref, 1200);
   registry->RegisterIntegerPref(kQuickWindowHeightPref, 800);
-  registry->RegisterIntegerPref(kLayoutFlagsPref, KR_LAYOUT_WORKSPACE_SWIPE);
+  registry->RegisterIntegerPref(
+      kLayoutFlagsPref, KR_LAYOUT_WORKSPACE_SWIPE | KR_LAYOUT_MINIMAL_MARGINS);
   registry->RegisterIntegerPref(kWorkspaceSwipeDefaultsVersionPref, 0);
   registry->RegisterBooleanPref(kFramelessMigratedPref, false);
   // Zero leaves the width to KryptonUI's default.

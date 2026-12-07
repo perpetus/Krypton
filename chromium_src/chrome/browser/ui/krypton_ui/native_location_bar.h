@@ -72,6 +72,9 @@ class NativeLocationBar final : public LocationBar {
       uint64_t generation,
       size_t index,
       WindowOpenDisposition disposition);
+  [[nodiscard]] base::OnceClosure CaptureSuggestionDeletion(uint32_t request,
+                                                            uint64_t generation,
+                                                            size_t index);
   [[nodiscard]] base::OnceClosure CaptureNavigation(
       std::string_view text,
       WindowOpenDisposition disposition);
@@ -121,8 +124,15 @@ class NativeLocationBar final : public LocationBar {
   struct Snapshot;
   void PublishEdit();
   void PublishSuggestions();
+  void PublishSuggestionSnapshot(const CommandBarEntry* selected_command,
+                                 std::optional<size_t> deleted_selection);
   void ScheduleSuggestions();
   void PublishSelection();
+  void DeleteSuggestionBySnapshot(uint32_t request,
+                                  uint64_t generation,
+                                  uint64_t edit_revision,
+                                  size_t index);
+  void DeletePopupLine(size_t source, size_t display_index);
   bool CommandQuery() const;
   std::optional<size_t> selected_command_;
   CommandProvider command_provider_;
@@ -139,6 +149,7 @@ class NativeLocationBar final : public LocationBar {
       images_;
   const base::RepeatingCallback<void(KrImageId)> release_image_;
   bool suggestions_pending_ = false;
+  bool deleting_suggestion_ = false;
   std::unique_ptr<OmniboxController> controller_;
   std::unique_ptr<Editor> editor_;
   std::unique_ptr<Popup> popup_;

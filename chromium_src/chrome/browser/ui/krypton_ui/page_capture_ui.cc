@@ -59,7 +59,7 @@ namespace krypton_ui {
 namespace {
 using capture_icons::Shape;
 
-// Values from Zen's overlay: a half-dimmed page, a white 20% hover fill with a
+// The capture overlay dims the page and draws a white 20% hover fill with a
 // 2px white 40% outline and 6px corners, and a dashed white selection.
 constexpr SkColor kScrim = SkColorSetARGB(0x80, 0, 0, 0);
 constexpr SkColor kHoverFill = SkColorSetARGB(0x33, 0xFF, 0xFF, 0xFF);
@@ -98,8 +98,8 @@ struct Palette {
   SkColor accent;
   SkColor accent_text;
 };
-// The dark set is measured from Zen's dark panel; the light set follows its
-// light panel. The page itself is always dimmed, so the face stays white.
+// The two palettes match the capture panel's dark and light themes.
+// The page itself is always dimmed, so the face stays white.
 constexpr Palette kDarkPalette{
     .panel = SkColorSetRGB(0x42, 0x41, 0x4D),
     .button = SkColorSetRGB(0x55, 0x54, 0x5F),

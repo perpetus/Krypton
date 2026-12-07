@@ -1,0 +1,40 @@
+Register a dedicated main-frame color sampler for Krypton's seamless toolbar.
+Keep sampling behind a distinct interface and existing lifecycle observer.
+
+--- a/third_party/blink/renderer/core/frame/local_frame_mojo_handler.cc
++++ b/third_party/blink/renderer/core/frame/local_frame_mojo_handler.cc
+@@ -50,6 +50,7 @@
+ #include "third_party/blink/renderer/core/frame/frame_owner.h"
+ #include "third_party/blink/renderer/core/frame/frame_swap_scope.h"
+ #include "third_party/blink/renderer/core/frame/intervention.h"
++#include "third_party/blink/renderer/core/frame/krypton_top_edge_color_sampler.h"
+ #include "third_party/blink/renderer/core/frame/local_dom_window.h"
+ #include "third_party/blink/renderer/core/frame/local_frame.h"
+ #include "third_party/blink/renderer/core/frame/local_frame_client.h"
+@@ -389,6 +390,7 @@
+ }
+ 
+ void LocalFrameMojoHandler::WasAttachedAsLocalMainFrame() {
++  RegisterKryptonTopEdgeColorSampler(*frame_);
+   frame_->GetInterfaceRegistry()->AddAssociatedInterface(
+       BindRepeating(&LocalFrameMojoHandler::BindToMainFrameReceiver,
+                     WrapWeakPersistent(this)));
+--- a/third_party/blink/renderer/core/BUILD.gn
++++ b/third_party/blink/renderer/core/BUILD.gn
+@@ -264,6 +264,8 @@
+   sources = [
+     "core_initializer.cc",
+     "core_initializer.h",
++    "frame/krypton_top_edge_color_sampler.cc",
++    "frame/krypton_top_edge_color_sampler.h",
+   ]
+ 
+   sources += blink_core_sources_bindings
+@@ -439,6 +441,7 @@
+     "//third_party/blink/public:resources",
+     "//third_party/blink/public/common",
+     "//third_party/blink/public/mojom:web_feature_mojo_bindings",
++    "//third_party/blink/public/mojom/krypton_top_edge:krypton_top_edge_blink",
+     "//third_party/blink/public/strings",
+     "//third_party/blink/public/strings:generate_permission_element_strings_mono_grd",
+     "//third_party/blink/public/strings:permission_element_generated_strings",

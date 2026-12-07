@@ -9,10 +9,12 @@ namespace krypton_ui {
 ActionMenuModel::ActionMenuModel(
     ui::MenuModel& source,
     std::optional<Action> action,
-    base::RepeatingCallback<ui::ImageModel()> action_icon)
+    base::RepeatingCallback<ui::ImageModel()> action_icon,
+    std::vector<Action> footer)
     : source_(source.AsWeakPtr()),
       action_(std::move(action)),
-      action_icon_(std::move(action_icon)) {}
+      action_icon_(std::move(action_icon)),
+      footer_(std::move(footer)) {}
 ActionMenuModel::ActionMenuModel(std::unique_ptr<ui::MenuModel> source,
                                  std::vector<Submenu> submenus)
     : owned_source_(std::move(source)),
@@ -26,15 +28,28 @@ bool ActionMenuModel::IsSource(size_t index) const {
   return source_ && index >= Offset() &&
          index - Offset() < source_->GetItemCount();
 }
+const ActionMenuModel::Action* ActionMenuModel::FooterAction(
+    size_t index) const {
+  if (!source_ || footer_.empty()) {
+    return nullptr;
+  }
+  const size_t start = Offset() + source_->GetItemCount() + 1;
+  return index >= start && index - start < footer_.size()
+             ? &footer_[index - start]
+             : nullptr;
+}
 size_t ActionMenuModel::GetItemCount() const {
-  return source_ ? source_->GetItemCount() + Offset() : 0;
+  return source_ ? source_->GetItemCount() + Offset() +
+                       (footer_.empty() ? 0 : footer_.size() + 1)
+                 : 0;
 }
 ui::MenuModel::ItemType ActionMenuModel::GetTypeAt(size_t index) const {
   if (IsSource(index))
     return source_->GetTypeAt(index - Offset());
   if (index < submenus_.size())
     return TYPE_SUBMENU;
-  return action_ && index == 0 ? TYPE_COMMAND : TYPE_SEPARATOR;
+  return (action_ && index == 0) || FooterAction(index) ? TYPE_COMMAND
+                                                        : TYPE_SEPARATOR;
 }
 ui::MenuSeparatorType ActionMenuModel::GetSeparatorTypeAt(size_t index) const {
   return IsSource(index) ? source_->GetSeparatorTypeAt(index - Offset())
@@ -45,11 +60,18 @@ int ActionMenuModel::GetCommandIdAt(size_t index) const {
     return source_->GetCommandIdAt(index - Offset());
   if (index < submenus_.size())
     return submenus_[index].command;
+  if (const auto* action = FooterAction(index)) {
+    return std::numeric_limits<int>::max() - 1 -
+           static_cast<int>(action - footer_.data());
+  }
   return action_ && index == 0 ? std::numeric_limits<int>::max() : -1;
 }
 std::u16string ActionMenuModel::GetLabelAt(size_t index) const {
   if (index < submenus_.size())
     return submenus_[index].label;
+  if (const auto* action = FooterAction(index)) {
+    return action->label;
+  }
   return IsSource(index)
              ? source_->GetLabelAt(index - Offset())
              : (action_ && index == 0 ? action_->label : std::u16string());
@@ -117,12 +139,14 @@ bool ActionMenuModel::IsEnabledAt(size_t index) const {
   if (index < submenus_.size())
     return source_ && submenus_[index].model &&
            submenus_[index].model->GetItemCount();
+  if (const auto* action = FooterAction(index)) {
+    return action->enabled.Run();
+  }
   return source_ && action_ && index == 0 && action_->enabled.Run();
 }
 bool ActionMenuModel::IsVisibleAt(size_t index) const {
-  return IsSource(index)
-             ? source_->IsVisibleAt(index - Offset())
-             : source_ && (action_ || !submenus_.empty()) && index < Offset();
+  return IsSource(index) ? source_->IsVisibleAt(index - Offset())
+                         : index < GetItemCount();
 }
 bool ActionMenuModel::IsAlertedAt(size_t index) const {
   return IsSource(index) && source_->IsAlertedAt(index - Offset());
@@ -156,6 +180,9 @@ void ActionMenuModel::ActivatedAt(size_t index, int event_flags) {
     source_->ActivatedAt(index - Offset(), event_flags);
   else if (action_ && index == 0)
     action_->invoke.Run();
+  else if (const auto* action = FooterAction(index)) {
+    action->invoke.Run();
+  }
 }
 void ActionMenuModel::MenuWillShow() {
   if (source_)

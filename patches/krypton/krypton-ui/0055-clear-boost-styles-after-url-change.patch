@@ -1,0 +1,23 @@
+Clear empty Boost styles on the current document after same-document URL changes.
+
+--- a/chrome/renderer/chrome_render_frame_observer.cc
++++ b/chrome/renderer/chrome_render_frame_observer.cc
+@@ -389,7 +389,7 @@
+   }
+   const auto url = document_url.GetWithoutRef();
+   if (krypton_style_url_ == url && krypton_site_css_ == css &&
+-      (!krypton_style_keys_.empty() || css.empty()))
++      (css.empty() == krypton_style_keys_.empty()))
+     return;
+   krypton_style_url_ = url;
+   krypton_site_css_ = css;
+@@ -400,7 +400,8 @@
+     return;
+   auto document = render_frame()->GetWebFrame()->GetDocument();
+   if (document.IsNull() ||
+-      GURL(document.Url()).GetWithoutRef() != krypton_style_url_)
++      (!krypton_site_css_.empty() &&
++       GURL(document.Url()).GetWithoutRef() != krypton_style_url_))
+     return;
+   for (const auto& key : krypton_style_keys_)
+     document.RemoveInsertedStyleSheet(key, blink::WebCssOrigin::kUser);

@@ -1,8 +1,6 @@
 // Copyright 2026 The Krypton Authors
 // Use of this source code is governed by the GPL-3.0 license in LICENSE.
 #include "chrome/browser/ui/krypton_ui/native_extensions.h"
-#include "chrome/browser/ui/krypton_ui/command_bar_entry.h"
-#include "components/tabs/public/tab_interface.h"
 
 #include <algorithm>
 #include <utility>
@@ -11,13 +9,16 @@
 #include "base/functional/bind.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/values.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/accelerator_utils.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
 #include "chrome/browser/ui/krypton_ui/action_menu_model.h"
+#include "chrome/browser/ui/krypton_ui/command_bar_entry.h"
 #include "chrome/browser/ui/krypton_ui/control_anchors.h"
+#include "chrome/browser/ui/krypton_ui/layout_prefs.h"
 #include "chrome/browser/ui/krypton_ui/site_data_menu_model.h"
 #include "chrome/browser/ui/krypton_ui/window_session.h"
 #include "chrome/browser/ui/layout_constants.h"
@@ -25,9 +26,12 @@
 #include "chrome/browser/ui/toolbar/app_menu_model.h"
 #include "chrome/browser/ui/views/extensions/extension_action_delegate_desktop.h"
 #include "chrome/grit/generated_resources.h"
+#include "components/prefs/pref_service.h"
 #include "components/sessions/content/session_tab_helper.h"
+#include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/web_contents.h"
 #include "extensions/browser/extension_action.h"
+#include "extensions/common/extension.h"
 #include "ui/base/interaction/element_identifier.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/color/color_provider.h"
@@ -41,6 +45,7 @@ namespace krypton_ui {
 namespace {
 DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kNativeExtensionButton);
 DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kNativeExtensionsMenuButton);
+DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kNativeExtensionTile);
 constexpr AnchorKey kMenuAnchor{AnchorKind::kAction,
                                 NativeExtensions::kMenuAction};
 KrStr Borrow(std::string_view text) {
@@ -51,6 +56,7 @@ class ExtensionsMenu final : public ui::SimpleMenuModel,
                              public ui::SimpleMenuModel::Delegate {
  public:
   ExtensionsMenu() : ui::SimpleMenuModel(this) {}
+  KrActionId TileAt(size_t index) const { return tile_ids[index]; }
 
   ui::ImageModel GetIconAt(size_t index) const override {
     return index < actions.size() ? actions[index]->GetIconAt(0)
@@ -70,6 +76,7 @@ class ExtensionsMenu final : public ui::SimpleMenuModel,
   }
 
   std::vector<std::unique_ptr<ui::MenuModel>> actions;
+  std::vector<KrActionId> tile_ids;
   std::unique_ptr<AppMenuModel> app;
 };
 }  // namespace
@@ -115,6 +122,17 @@ NativeExtensions::NativeExtensions(
       this, &*browser_, ToolbarActionsModel::Get(browser.GetProfile()));
   registration_.emplace(browser.GetUnownedUserDataHost(), *model_);
   model_->AddObserver(this);
+  auto* profile = browser.GetProfile();
+  order_pref_.Init(profile->GetPrefs());
+  order_pref_.Add(kExtensionOrderPref, base::BindRepeating(
+                                           [](NativeExtensions* owner) {
+                                             owner->changed_.Run();
+                                             owner->refresh_menus_.Run();
+                                           },
+                                           base::Unretained(this)));
+  if (!profile->IsOffTheRecord()) {
+    registry_observation_.Observe(extensions::ExtensionRegistry::Get(profile));
+  }
   OnActionsInitialized();
 }
 NativeExtensions::~NativeExtensions() {
@@ -135,6 +153,8 @@ void NativeExtensions::Attach() {
 void NativeExtensions::Close() {
   if (std::exchange(closed_, true))
     return;
+  order_pref_.RemoveAll();
+  registry_observation_.Reset();
   weak_factory_.InvalidateWeakPtrs();
   HideActivePopup();
   model_->RemoveObserver(this);
@@ -204,6 +224,9 @@ void NativeExtensions::AppendAction(const std::string& id,
     }
   }
   uint32_t flags = KR_ACTION_VISIBLE;
+  if (model_->IsActionDraggable(id)) {
+    flags |= KR_ACTION_REORDERABLE_EXTENSION;
+  }
   if (contents && action.source->IsEnabled(contents))
     flags |= KR_ACTION_ENABLED;
   if (action.source->IsShowingPopup())
@@ -316,6 +339,184 @@ void NativeExtensions::InvokeFromMenu(KrActionId key) {
         ToolbarActionViewModel::InvocationSource::kMenuEntry);
   }
 }
+
+std::vector<std::string> NativeExtensions::ReadOrder() const {
+  std::vector<std::string> order;
+  for (const auto& entry :
+       browser_->GetProfile()->GetPrefs()->GetList(kExtensionOrderPref)) {
+    if (const auto* id = entry.GetIfString();
+        id && !std::ranges::contains(order, *id)) {
+      order.push_back(*id);
+    }
+  }
+  return order;
+}
+
+void NativeExtensions::ReconcileOrder() {
+  if (!registry_observation_.IsObserving() ||
+      !model_->AreActionsInitialized()) {
+    return;
+  }
+  const auto& registry = *registry_observation_.GetSource();
+  auto order = ReadOrder();
+  std::erase_if(order, [&](const std::string& id) {
+    return !registry.GetInstalledExtension(id);
+  });
+  for (const auto& id : model_->GetAllActionIds()) {
+    if (!std::ranges::contains(order, id) &&
+        registry.GetInstalledExtension(id)) {
+      order.push_back(id);
+    }
+  }
+  base::ListValue saved;
+  for (const auto& id : order) {
+    saved.Append(id);
+  }
+  auto* prefs = browser_->GetProfile()->GetPrefs();
+  if (prefs->GetList(kExtensionOrderPref) != saved) {
+    prefs->SetList(kExtensionOrderPref, std::move(saved));
+  }
+}
+
+std::vector<std::string> NativeExtensions::ActionsInArea(bool pinned) const {
+  if (closed_ || !attached_ || browser_->GetProfile()->IsOffTheRecord()) {
+    return {};
+  }
+  std::vector<std::string> ids;
+  if (pinned) {
+    for (const auto& id : model_->GetPinnedActionIds()) {
+      if (model_->IsActionDraggable(id)) {
+        ids.push_back(id);
+      }
+    }
+    return ids;
+  }
+
+  const auto& pinned_ids = model_->GetPinnedActionIds();
+  for (const auto& id : ReadOrder()) {
+    if (actions_.contains(id) && !std::ranges::contains(pinned_ids, id)) {
+      ids.push_back(id);
+    }
+  }
+  for (const auto& id : model_->GetAllActionIds()) {
+    if (actions_.contains(id) && !std::ranges::contains(pinned_ids, id) &&
+        !std::ranges::contains(ids, id)) {
+      ids.push_back(id);
+    }
+  }
+  return ids;
+}
+
+std::vector<KrActionId> NativeExtensions::UnpinnedOrder() const {
+  std::vector<KrActionId> order;
+  for (const auto& id : ActionsInArea(false)) {
+    order.push_back(actions_.at(id)->key);
+  }
+  return order;
+}
+
+KrActionId NativeExtensions::TileActionId(const ui::MenuModel& menu,
+                                          size_t index) {
+  if (menu.GetElementIdentifierAt(index) != kNativeExtensionTile) {
+    return 0;
+  }
+  // Only ExtensionsMenu assigns this element id.
+  return static_cast<const ExtensionsMenu&>(menu).TileAt(index);
+}
+
+void NativeExtensions::MoveAction(KrActionId key, bool pinned, size_t index) {
+  const auto* action = Find(key);
+  if (!action) {
+    return;
+  }
+  auto ids = ActionsInArea(pinned);
+  const auto from = std::ranges::find(ids, action->extension_id);
+  if (from == ids.end() || index >= ids.size()) {
+    return;
+  }
+  const auto to = ids.begin() + index;
+  if (from == to) {
+    return;
+  }
+  if (pinned) {
+    const auto& pinned_ids = model_->GetPinnedActionIds();
+    const auto target = std::ranges::find(pinned_ids, *to);
+    model_->MovePinnedAction(action->extension_id,
+                             static_cast<size_t>(target - pinned_ids.begin()));
+    return;
+  }
+  if (from < to) {
+    std::rotate(from, from + 1, to + 1);
+  } else {
+    std::rotate(to, from, from + 1);
+  }
+
+  // Replace only the slots for the displayed unpinned actions. A pinned or
+  // temporarily disabled extension keeps its place when it comes back.
+  auto order = ReadOrder();
+  for (const auto& id : ids) {
+    if (!std::ranges::contains(order, id)) {
+      order.push_back(id);
+    }
+  }
+  auto next = ids.begin();
+  base::ListValue saved;
+  for (const auto& id : order) {
+    saved.Append(std::ranges::contains(ids, id) ? *next++ : id);
+  }
+  browser_->GetProfile()->GetPrefs()->SetList(kExtensionOrderPref,
+                                              std::move(saved));
+}
+
+std::optional<size_t> NativeExtensions::MoveDestination(KrActionId key,
+                                                        bool pinned,
+                                                        bool forward) const {
+  const auto* action = Find(key);
+  if (!action) {
+    return std::nullopt;
+  }
+  const auto ids = ActionsInArea(pinned);
+  const auto from = std::ranges::find(ids, action->extension_id);
+  if (from == ids.end() ||
+      (forward ? from + 1 == ids.end() : from == ids.begin())) {
+    return std::nullopt;
+  }
+  return static_cast<size_t>((forward ? from + 1 : from - 1) - ids.begin());
+}
+
+std::vector<ActionMenuModel::Action> NativeExtensions::MoveMenuActions(
+    KrActionId key,
+    bool pinned) {
+  std::vector<ActionMenuModel::Action> items;
+  for (bool forward : {false, true}) {
+    const int label = pinned ? (forward ? IDS_KRYPTON_EXTENSION_MOVE_RIGHT
+                                        : IDS_KRYPTON_EXTENSION_MOVE_LEFT)
+                             : (forward ? IDS_KRYPTON_EXTENSION_MOVE_DOWN
+                                        : IDS_KRYPTON_EXTENSION_MOVE_UP);
+    items.push_back({l10n_util::GetStringUTF16(label),
+                     {},
+                     base::BindRepeating(
+                         [](base::WeakPtr<NativeExtensions> owner,
+                            KrActionId key, bool pinned, bool forward) {
+                           return owner &&
+                                  owner->MoveDestination(key, pinned, forward);
+                         },
+                         weak_factory_.GetWeakPtr(), key, pinned, forward),
+                     base::BindRepeating(
+                         [](base::WeakPtr<NativeExtensions> owner,
+                            KrActionId key, bool pinned, bool forward) {
+                           if (owner) {
+                             if (const auto index = owner->MoveDestination(
+                                     key, pinned, forward)) {
+                               owner->MoveAction(key, pinned, *index);
+                             }
+                           }
+                         },
+                         weak_factory_.GetWeakPtr(), key, pinned, forward)});
+  }
+  return items;
+}
+
 std::unique_ptr<ui::MenuModel> NativeExtensions::CreateMenu(KrActionId key,
                                                             bool panel) {
   if (closed_)
@@ -325,10 +526,17 @@ std::unique_ptr<ui::MenuModel> NativeExtensions::CreateMenu(KrActionId key,
     auto* action = Find(key);
     auto* menu = action ? action->source->GetContextMenu(Source::kToolbarAction)
                         : nullptr;
-    return menu ? std::make_unique<ActionMenuModel>(*menu) : nullptr;
+    return menu ? std::make_unique<ActionMenuModel>(
+                      *menu, std::nullopt,
+                      base::RepeatingCallback<ui::ImageModel()>(),
+                      model_->IsActionDraggable(action->extension_id)
+                          ? MoveMenuActions(key, true)
+                          : std::vector<ActionMenuModel::Action>())
+                : nullptr;
   }
   auto root = std::make_unique<ExtensionsMenu>();
   auto* contents = browser_->GetTabStripModel()->GetActiveWebContents();
+  const auto unpinned = UnpinnedOrder();
   int command = 1;
   for (const auto& id : model_->GetAllActionIds()) {
     const auto found = actions_.find(id);
@@ -342,6 +550,7 @@ std::unique_ptr<ui::MenuModel> NativeExtensions::CreateMenu(KrActionId key,
       continue;
     auto label = action.source->GetActionName();
     base::ReplaceSubstringsAfterOffset(&label, 0, u"&", u"&&");
+    const bool reorderable = std::ranges::contains(unpinned, action.key);
     auto menu = std::make_unique<ActionMenuModel>(
         *context,
         ActionMenuModel::Action{
@@ -358,8 +567,15 @@ std::unique_ptr<ui::MenuModel> NativeExtensions::CreateMenu(KrActionId key,
             [](base::WeakPtr<NativeExtensions> owner, KrActionId key) {
               return owner ? owner->MenuIcon(key) : ui::ImageModel();
             },
-            weak_factory_.GetWeakPtr(), action.key));
+            weak_factory_.GetWeakPtr(), action.key),
+        reorderable ? MoveMenuActions(action.key, false)
+                    : std::vector<ActionMenuModel::Action>());
     root->AddActionableSubMenu(command, label, menu.get());
+    root->tile_ids.push_back(action.key);
+    if (reorderable) {
+      root->SetElementIdentifierAt(root->GetItemCount() - 1,
+                                   kNativeExtensionTile);
+    }
     root->actions.push_back(std::move(menu));
     ++command;
   }
@@ -451,10 +667,13 @@ bool NativeExtensions::CanShowToolbarActionPopupForAPICall(
 void NativeExtensions::OnActionsInitialized() {
   for (const auto& id : model_->GetAllActionIds())
     EnsureAction(id);
+  last_pinned_ = model_->GetPinnedActionIds();
+  ReconcileOrder();
   changed_.Run();
 }
 void NativeExtensions::OnActionAdded(const std::string& id) {
   EnsureAction(id);
+  ReconcileOrder();
   changed_.Run();
 }
 void NativeExtensions::OnActionRemoved(const std::string& id) {
@@ -484,8 +703,24 @@ void NativeExtensions::OnActionUpdated(const std::string& id) {
   refresh_menus_.Run();
 }
 void NativeExtensions::OnPinnedActionsChanged() {
-  close_menus_.Run();
+  const auto& pinned = model_->GetPinnedActionIds();
+  const bool same_members = std::ranges::is_permutation(last_pinned_, pinned);
+  last_pinned_ = pinned;
+  if (same_members) {
+    refresh_menus_.Run();
+  } else {
+    close_menus_.Run();
+  }
   changed_.Run();
+}
+void NativeExtensions::OnExtensionUninstalled(
+    content::BrowserContext* context,
+    const extensions::Extension* extension,
+    extensions::UninstallReason reason) {
+  ReconcileOrder();
+}
+void NativeExtensions::OnShutdown(extensions::ExtensionRegistry* registry) {
+  registry_observation_.Reset();
 }
 void NativeExtensions::OnActiveWebContentsChanged(
     bool same_document,

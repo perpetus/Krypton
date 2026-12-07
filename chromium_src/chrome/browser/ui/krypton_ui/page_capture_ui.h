@@ -24,8 +24,8 @@ namespace krypton_ui {
 class CaptureKeyHandler;
 class CaptureOverlayView;
 
-// Browser-owned, transient overlay above the page, styled after Zen's capture
-// overlay: a dimmed page with a face whose eyes follow the pointer, element
+// Browser-owned, transient capture overlay above the page.
+// It dims the page and shows a face whose eyes follow the pointer, element
 // hover, drag selection with handles, and visible/full-page shortcuts. Neither
 // the page nor an injected script can impersonate these controls or read the
 // captured image. It paints only on input and runs no timers while idle.

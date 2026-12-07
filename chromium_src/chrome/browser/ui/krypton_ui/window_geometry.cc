@@ -42,14 +42,21 @@ bool SameWindowState(const KrWindowState& first, const KrWindowState& second) {
 }
 
 bool WindowGeometry::SetContent(KrRect content, float corner_radius) {
+  return SetContent(content, corner_radius, corner_radius);
+}
+
+bool WindowGeometry::SetContent(KrRect content, float top_radius,
+                                float bottom_radius) {
   if (!std::isfinite(content.x) || !std::isfinite(content.y) ||
       !NonnegativeFinite(content.width) || !NonnegativeFinite(content.height) ||
-      !NonnegativeFinite(corner_radius) ||
-      (SameRect(content, content_) && corner_radius == corner_radius_)) {
+      !NonnegativeFinite(top_radius) || !NonnegativeFinite(bottom_radius) ||
+      (SameRect(content, content_) && top_radius == top_radius_ &&
+       bottom_radius == bottom_radius_)) {
     return false;
   }
   content_ = content;
-  corner_radius_ = corner_radius;
+  top_radius_ = top_radius;
+  bottom_radius_ = bottom_radius;
   return true;
 }
 

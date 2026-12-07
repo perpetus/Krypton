@@ -40,6 +40,7 @@ class MenuModelSnapshot final : public ui::MenuModelDelegate {
   // Returns a static UTF-8 symbol glyph for a source command id, or empty.
   using GlyphTable = std::string_view (*)(int command_id);
   using KeepOpen = bool (*)(int command_id);
+  using ExtensionTile = KrActionId (*)(const ui::MenuModel&, size_t index);
   using PanelRow = MenuPanelRow;
 
   MenuModelSnapshot(
@@ -56,7 +57,9 @@ class MenuModelSnapshot final : public ui::MenuModelDelegate {
       const ui::ColorProvider* colors = nullptr,
       GlyphTable glyphs = nullptr,
       base::span<const int> root_commands = {},
-      KeepOpen keep_open = nullptr);
+      KeepOpen keep_open = nullptr,
+      ExtensionTile extension_tile = nullptr,
+      base::span<const KrActionId> extension_order = {});
   [[nodiscard]] bool KeepsOpen(int32_t command) const;
   void Clear();
   [[nodiscard]] bool valid() const { return valid_; }
@@ -129,6 +132,7 @@ class MenuModelSnapshot final : public ui::MenuModelDelegate {
   [[nodiscard]] base::expected<void, std::string>
   CaptureImages(ui::MenuModel& model, size_t index, ItemData& output);
   void AddCommand(ItemData& item, Command command);
+  void OrderExtensionTiles(std::vector<ItemData>& items) const;
   void Activate(int32_t command, int event_flags);
   void Invalidate();
   void OnIconChanged(int command_id) override;
@@ -143,6 +147,8 @@ class MenuModelSnapshot final : public ui::MenuModelDelegate {
   // Set only while Capture runs.
   GlyphTable glyphs_ = nullptr;
   KeepOpen keep_open_ = nullptr;
+  ExtensionTile extension_tile_ = nullptr;
+  base::span<const KrActionId> extension_order_;
   base::span<const int> root_commands_;
   const base::RepeatingClosure invalidated_;
   std::vector<MenuData> data_;

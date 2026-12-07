@@ -89,7 +89,8 @@ class PageCornerOverlays final {
   PageCornerOverlays(const PageCornerOverlays&) = delete;
   PageCornerOverlays& operator=(const PageCornerOverlays&) = delete;
 
-  void Update(MultiContentsView& contents, bool enabled, float radius);
+  void Update(MultiContentsView& contents, bool enabled, float top_radius,
+              float bottom_radius);
   void BackdropChanged();
 
  private:

@@ -1,0 +1,99 @@
+Name: Inter
+URL: https://github.com/rsms/inter
+Version: v4.1
+License: OFL-1.1
+License File: inter-OFL.txt
+Shipped: yes
+Security Critical: no
+Update Mechanism: Manual
+Description:
+Bundled interface font.
+Local Modifications:
+None.
+
+-------------------- DEPENDENCY DIVIDER --------------------
+Name: Geist
+URL: https://github.com/vercel/geist-font
+Version: v1.9.2
+License: OFL-1.1
+License File: geist-OFL.txt
+Shipped: yes
+Security Critical: no
+Update Mechanism: Manual
+Description:
+Bundled interface font.
+Local Modifications:
+None.
+
+-------------------- DEPENDENCY DIVIDER --------------------
+Name: IBM Plex Sans
+URL: https://github.com/IBM/plex
+Version: @ibm/plex-sans-variable@0.2.0
+License: OFL-1.1
+License File: ibm-plex-sans-OFL.txt
+Shipped: yes
+Security Critical: no
+Update Mechanism: Manual
+Description:
+Bundled interface font.
+Local Modifications:
+None.
+
+-------------------- DEPENDENCY DIVIDER --------------------
+Name: Atkinson Hyperlegible Next
+URL: https://github.com/googlefonts/atkinson-hyperlegible-next
+Version: N/A
+Revision: 7925f50f649b3813257faf2f4c0b381011f434f1
+License: OFL-1.1
+License File: atkinson-hyperlegible-next-OFL.txt
+Shipped: yes
+Security Critical: no
+Update Mechanism: Manual
+Description:
+Bundled interface font.
+Local Modifications:
+None.
+
+-------------------- DEPENDENCY DIVIDER --------------------
+Name: Plus Jakarta Sans
+URL: https://github.com/tokotype/PlusJakartaSans
+Version: 2.7.1
+License: OFL-1.1
+License File: plus-jakarta-sans-OFL.txt
+Shipped: yes
+Security Critical: no
+Update Mechanism: Manual
+Description:
+Bundled interface font.
+Local Modifications:
+None.
+
+-------------------- DEPENDENCY DIVIDER --------------------
+Name: DM Sans
+URL: https://github.com/googlefonts/dm-fonts
+Version: N/A
+Revision: 4412393b7d2de9fe7a92064c2dce9b5af5d7fd26
+License: OFL-1.1
+License File: dm-sans-OFL.txt
+Shipped: yes
+Security Critical: no
+Update Mechanism: Manual
+Description:
+Bundled interface font.
+Local Modifications:
+None.
+
+-------------------- DEPENDENCY DIVIDER --------------------
+Name: Manrope
+URL: https://github.com/aaronbell/manrope
+Version: N/A
+Revision: 468c0dbe38efa331b80bfe9448256abe27be44c3
+License: OFL-1.1
+License File: manrope-OFL.txt
+Shipped: yes
+Security Critical: no
+Update Mechanism: Manual
+Description:
+Bundled interface font.
+Local Modifications:
+None.

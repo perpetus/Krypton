@@ -21,6 +21,7 @@
 #include "ui/color/color_provider.h"
 #include "ui/gfx/font_list.h"
 #include "ui/gfx/font_render_params.h"
+#include "ui/gfx/text_utils.h"
 
 namespace krypton_ui {
 namespace {
@@ -114,12 +115,18 @@ base::expected<void, std::string> MenuModelSnapshot::Capture(
     const ui::ColorProvider* colors,
     GlyphTable glyphs,
     base::span<const int> root_commands,
-    KeepOpen keep_open) {
+    KeepOpen keep_open,
+    ExtensionTile extension_tile,
+    base::span<const KrActionId> extension_order) {
   Clear();
   const base::AutoReset<raw_ptr<const ui::ColorProvider>> scoped_colors(
       &colors_, colors);
   const base::AutoReset<GlyphTable> scoped_glyphs(&glyphs_, glyphs);
   const base::AutoReset<KeepOpen> scoped_keep_open(&keep_open_, keep_open);
+  const base::AutoReset<ExtensionTile> scoped_tile(&extension_tile_,
+                                                   extension_tile);
+  const base::AutoReset<base::span<const KrActionId>> scoped_order(
+      &extension_order_, extension_order);
   const base::AutoReset<base::span<const int>> scoped_commands(&root_commands_,
                                                                root_commands);
   std::vector<SourceItem> path;
@@ -246,8 +253,8 @@ base::expected<int32_t, std::string> MenuModelSnapshot::CaptureMenu(
         return base::unexpected(buttons.error());
       }
       item.value.submenu = *buttons;
-      item.text[kButtonRowLabel] =
-          base::UTF16ToUTF8(model.GetButtonMenuItemAt(index)->label());
+      item.text[kButtonRowLabel] = base::UTF16ToUTF8(
+          gfx::RemoveAccelerator(model.GetButtonMenuItemAt(index)->label()));
     }
     if (IsCommand(type)) {
       AddCommand(item, {path, std::nullopt});
@@ -255,7 +262,30 @@ base::expected<int32_t, std::string> MenuModelSnapshot::CaptureMenu(
     path.pop_back();
     data_[menu].data.push_back(std::move(item));
   }
+  if (extension_tile_) {
+    OrderExtensionTiles(data_[menu].data);
+  }
   return menu;
+}
+
+void MenuModelSnapshot::OrderExtensionTiles(
+    std::vector<ItemData>& items) const {
+  std::vector<size_t> slots;
+  std::vector<ItemData> tiles;
+  for (size_t index = 0; index < items.size(); ++index) {
+    if (items[index].value.reorderable_extension) {
+      slots.push_back(index);
+      tiles.push_back(std::move(items[index]));
+    }
+  }
+  // Preserve source indices and command IDs when the open menu changes order.
+  std::ranges::stable_sort(tiles, {}, [&](const ItemData& tile) {
+    return std::ranges::find(extension_order_,
+                             tile.value.reorderable_extension);
+  });
+  for (size_t index = 0; index < slots.size(); ++index) {
+    items[slots[index]] = std::move(tiles[index]);
+  }
 }
 
 base::expected<MenuModelSnapshot::ItemData, std::string>
@@ -269,12 +299,19 @@ MenuModelSnapshot::CaptureItem(ui::MenuModel& model, size_t index) {
   result.value.flags =
       (model.IsEnabledAt(index) ? KR_MENU_ITEM_ENABLED : 0) |
       (model.IsItemCheckedAt(index) ? KR_MENU_ITEM_CHECKED : 0);
-  result.text[kLabel] = base::UTF16ToUTF8(model.GetLabelAt(index));
+  const auto label = model.GetLabelAt(index);
+  const bool has_mnemonics = model.MayHaveMnemonicsAt(index);
+  result.text[kLabel] = base::UTF16ToUTF8(label);
   result.text[kSecondary] = base::UTF16ToUTF8(model.GetSecondaryLabelAt(index));
   result.text[kMinor] = base::UTF16ToUTF8(model.GetMinorTextAt(index));
-  result.text[kAccessible] =
-      base::UTF16ToUTF8(model.GetAccessibleNameAt(index));
+  const auto accessible = model.GetAccessibleNameAt(index);
+  result.text[kAccessible] = base::UTF16ToUTF8(
+      has_mnemonics && accessible == label ? gfx::RemoveAccelerator(accessible)
+                                           : accessible);
   result.text[kElement] = model.GetElementIdentifierAt(index).GetName();
+  if (extension_tile_) {
+    result.value.reorderable_extension = extension_tile_(model, index);
+  }
   if (glyphs_) {
     result.text[kGlyph] = glyphs_(result.value.command_id);
   }
@@ -293,7 +330,7 @@ MenuModelSnapshot::CaptureItem(ui::MenuModel& model, size_t index) {
   metadata.flags =
       (model.IsVisibleAt(index) ? KR_MENU_META_VISIBLE : 0) |
       (model.IsItemDynamicAt(index) ? KR_MENU_META_DYNAMIC : 0) |
-      (model.MayHaveMnemonicsAt(index) ? KR_MENU_META_MAY_HAVE_MNEMONICS : 0) |
+      (has_mnemonics ? KR_MENU_META_MAY_HAVE_MNEMONICS : 0) |
       (model.GetMinorTextIsUrlAt(index) ? KR_MENU_META_MINOR_TEXT_IS_URL : 0) |
       (model.GetMinorIconOnRight(ui::MenuModel::MinorIconOnRightPasskey(index))
            ? KR_MENU_META_MINOR_ICON_ON_RIGHT
@@ -442,9 +479,11 @@ base::expected<int32_t, std::string> MenuModelSnapshot::CaptureButtons(
              : 0) |
         (buttons->PartOfGroup(button) ? KR_MENU_META_BUTTON_GROUP_MEMBER : 0);
     if (type != ui::ButtonMenuItemModel::TYPE_SPACE) {
-      item.text[kLabel] = base::UTF16ToUTF8(buttons->GetLabelAt(button));
+      item.text[kLabel] = base::UTF16ToUTF8(
+          gfx::RemoveAccelerator(buttons->GetLabelAt(button)));
     }
-    item.text[kButtonRowLabel] = base::UTF16ToUTF8(buttons->label());
+    item.text[kButtonRowLabel] =
+        base::UTF16ToUTF8(gfx::RemoveAccelerator(buttons->label()));
     if (glyphs_ && actionable) {
       item.text[kGlyph] = glyphs_(item.value.command_id);
     }

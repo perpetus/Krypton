@@ -1,0 +1,22 @@
+# Append localizable move commands for Krypton extension menus.
+
+--- a/chrome/app/generated_resources.grd
++++ b/chrome/app/generated_resources.grd
+@@ -20652,4 +20652,17 @@
+       Relaunch
+     </message>
++
++      <message name="IDS_KRYPTON_EXTENSION_MOVE_LEFT" desc="Command to move an extension icon to the left on the toolbar.">
++        Move left
++      </message>
++      <message name="IDS_KRYPTON_EXTENSION_MOVE_RIGHT" desc="Command to move an extension icon to the right on the toolbar.">
++        Move right
++      </message>
++      <message name="IDS_KRYPTON_EXTENSION_MOVE_UP" desc="Command to move an extension icon earlier in the More tools list.">
++        Move up
++      </message>
++      <message name="IDS_KRYPTON_EXTENSION_MOVE_DOWN" desc="Command to move an extension icon later in the More tools list.">
++        Move down
++      </message>
+   </messages>
+ </release>

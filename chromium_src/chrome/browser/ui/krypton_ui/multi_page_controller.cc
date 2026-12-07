@@ -21,6 +21,7 @@
 #include "base/numerics/safe_conversions.h"
 #include "base/scoped_observation.h"
 #include "base/strings/string_number_conversions.h"
+#include "base/strings/utf_string_conversions.h"
 #include "base/task/single_thread_task_runner.h"
 #include "base/time/time.h"
 #include "cc/paint/paint_flags.h"
@@ -47,6 +48,7 @@
 #include "chrome/browser/ui/views/frame/contents_container_view.h"
 #include "chrome/browser/ui/views/frame/contents_web_view.h"
 #include "chrome/browser/ui/views/frame/multi_contents_view.h"
+#include "components/favicon/content/content_favicon_driver.h"
 #include "components/prefs/pref_service.h"
 #include "components/sessions/content/session_tab_helper.h"
 #include "components/tabs/public/split_tab_data.h"
@@ -55,12 +57,15 @@
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/web_contents.h"
 #include "third_party/skia/include/core/SkPath.h"
+#include "third_party/skia/include/core/SkRRect.h"
 #include "ui/base/cursor/cursor.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/color/color_id.h"
+#include "ui/color/color_provider.h"
 #include "ui/compositor/compositor.h"
 #include "ui/compositor/compositor_animation_observer.h"
 #include "ui/compositor/layer.h"
+#include "ui/compositor/layer_animation_element.h"
 #include "ui/compositor/layer_animator.h"
 #include "ui/compositor/layer_tree_owner.h"
 #include "ui/compositor/scoped_layer_animation_settings.h"
@@ -71,8 +76,10 @@
 #include "ui/gfx/geometry/rect_conversions.h"
 #include "ui/gfx/geometry/skia_conversions.h"
 #include "ui/gfx/geometry/transform.h"
+#include "ui/gfx/image/image.h"
 #include "ui/gfx/shadow_value.h"
 #include "ui/gfx/skia_paint_util.h"
+#include "ui/gfx/text_elider.h"
 #include "ui/native_theme/native_theme.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/background.h"
@@ -80,6 +87,7 @@
 #include "ui/views/controls/button/image_button.h"
 #include "ui/views/controls/button/label_button.h"
 #include "ui/views/controls/focus_ring.h"
+#include "ui/views/controls/image_view.h"
 #include "ui/views/controls/label.h"
 #include "ui/views/controls/native/native_view_host.h"
 #include "ui/views/focus/focus_manager.h"
@@ -88,6 +96,7 @@
 #include "ui/views/view.h"
 #include "ui/views/view_observer.h"
 #include "ui/views/widget/widget.h"
+#include "ui/views/widget/widget_observer.h"
 #include "url/gurl.h"
 
 namespace krypton_ui {
@@ -967,10 +976,10 @@ class PaneDragHandle final : public views::View {
     flags.setAntiAlias(true);
     flags.setColor(color_);
     const auto center = gfx::RectF(GetLocalBounds()).CenterPoint();
-    for (int row = -1; row <= 1; ++row) {
-      for (int column = 0; column < 2; ++column) {
+    for (int row = 0; row < 2; ++row) {
+      for (int column = -1; column <= 1; ++column) {
         canvas->DrawCircle(
-            {center.x() + (column - 0.5f) * gap_, center.y() + row * gap_},
+            {center.x() + column * gap_, center.y() + (row - 0.5f) * gap_},
             stroke_ / 2, flags);
       }
     }
@@ -1004,10 +1013,9 @@ class PaneHeader final : public views::View {
       : owner_(std::move(owner)) {
     SetFocusBehavior(FocusBehavior::NEVER);
     SetNotifyEnterExitOnChild(true);
-    auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
+    layout_ = SetLayoutManager(std::make_unique<views::BoxLayout>(
         views::BoxLayout::Orientation::kHorizontal));
     drag_ = AddChildView(std::make_unique<PaneDragHandle>(owner_));
-    layout->SetFlexForView(drag_, 1);
     expand_ = AddChildView(std::make_unique<views::LabelButton>(
         base::BindRepeating(&PaneHeader::Expand, base::Unretained(this)),
         u"\u2922"));
@@ -1019,29 +1027,43 @@ class PaneHeader final : public views::View {
     layer()->SetFillsBoundsOpaquely(false);
     Reveal(false);
   }
-  void Update(KrTabId tab,
-              KrSplitGroupId group,
-              uint64_t revision,
-              const NativeBackdrop& theme,
-              const KrMultiPageMetrics& metrics,
-              float radius,
-              int height) {
+  gfx::Rect Update(KrTabId tab,
+                   KrSplitGroupId group,
+                   uint64_t revision,
+                   const NativeBackdrop& theme,
+                   const KrMultiPageMetrics& metrics,
+                   float radius,
+                   gfx::Rect slot) {
     tab_ = tab;
     group_ = group;
     revision_ = revision;
     drag_->SetIdentity(tab, group, revision);
     drag_->Style(theme.glance_button_icon(), metrics.outline_width,
                  metrics.divider_width);
-    if (background_color_ != theme.glance_button()) {
+    if (background_color_ != theme.glance_button() || radius_ != radius) {
       background_color_ = theme.glance_button();
+      radius_ = radius;
       SetBackground(
           views::CreateRoundedRectBackground(background_color_, radius));
     }
     expand_->SetEnabledTextColors(theme.glance_button_icon());
     menu_->SetEnabledTextColors(theme.glance_button_icon());
-    const auto side = height;
-    expand_->SetPreferredSize(gfx::Size(side, side));
-    menu_->SetPreferredSize(gfx::Size(side, side));
+    const int side = std::min(slot.height(), slot.width() / 3);
+    const int padding =
+        std::clamp(base::ClampRound(metrics.glance_controls_padding), 0,
+                   (slot.width() - 3 * side) / 2);
+    if (side_ != side || padding_ != padding) {
+      side_ = side;
+      padding_ = padding;
+      layout_->set_inside_border_insets(gfx::Insets::VH(0, padding));
+      const gfx::Size button_size(side, side);
+      drag_->SetPreferredSize(button_size);
+      expand_->SetPreferredSize(button_size);
+      menu_->SetPreferredSize(button_size);
+    }
+    // Fit within the centered slot without moving off the pane's top edge.
+    const int width = 3 * side + 2 * padding;
+    return {slot.x() + (slot.width() - width) / 2, slot.y(), width, side};
   }
   void OnMouseEntered(const ui::MouseEvent&) override { Reveal(true); }
   void OnMouseExited(const ui::MouseEvent&) override {
@@ -1065,12 +1087,16 @@ class PaneHeader final : public views::View {
     }
   }
   base::WeakPtr<MultiPageController> owner_;
+  raw_ptr<views::BoxLayout> layout_ = nullptr;
   raw_ptr<PaneDragHandle> drag_ = nullptr;
   raw_ptr<views::LabelButton> expand_ = nullptr, menu_ = nullptr;
   KrTabId tab_ = 0;
   KrSplitGroupId group_ = 0;
   uint64_t revision_ = 0;
   SkColor background_color_ = SK_ColorTRANSPARENT;
+  float radius_ = 0;
+  int side_ = -1;
+  int padding_ = -1;
 };
 
 BEGIN_METADATA(PaneHeader)
@@ -1212,42 +1238,11 @@ END_METADATA
 class PaneOutline final : public views::View {
   METADATA_HEADER(PaneOutline, views::View)
  public:
-  explicit PaneOutline(bool drop_target = false) {
+  PaneOutline() {
     SetFocusBehavior(FocusBehavior::NEVER);
     SetCanProcessEventsWithinSubtree(false);
     SetPaintToLayer();
     layer()->SetFillsBoundsOpaquely(false);
-    if (drop_target) {
-      auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
-          views::BoxLayout::Orientation::kVertical));
-      layout->set_main_axis_alignment(
-          views::BoxLayout::MainAxisAlignment::kCenter);
-      layout->set_cross_axis_alignment(
-          views::BoxLayout::CrossAxisAlignment::kCenter);
-      caption_ = AddChildView(
-          std::make_unique<views::Label>(u"Drop to move pane here"));
-      caption_->SetFocusBehavior(FocusBehavior::NEVER);
-    }
-  }
-  void DropStyle(const NativeBackdrop& theme,
-                 const KrMultiPageMetrics& metrics,
-                 float radius) {
-    const bool changed = width_ != metrics.outline_width || radius_ != radius ||
-                         caption_background_ != theme.glance_button() ||
-                         caption_foreground_ != theme.glance_button_icon() ||
-                         caption_gap_ != metrics.divider_width;
-    Update(theme.pane_outline(), metrics.outline_width, radius);
-    if (caption_ && changed) {
-      caption_background_ = theme.glance_button();
-      caption_foreground_ = theme.glance_button_icon();
-      caption_gap_ = metrics.divider_width;
-      caption_->SetEnabledColor(theme.glance_button_icon());
-      caption_->SetBackground(
-          views::CreateRoundedRectBackground(theme.glance_button(), radius));
-      caption_->SetBorder(views::CreateEmptyBorder(
-          gfx::Insets::VH(base::ClampCeil(metrics.outline_width),
-                          base::ClampCeil(metrics.divider_width))));
-    }
   }
   void Update(SkColor color, float width, float radius) {
     if (color == color_ && width == width_ && radius == radius_) {
@@ -1276,12 +1271,258 @@ class PaneOutline final : public views::View {
   SkColor color_ = SK_ColorTRANSPARENT;
   float width_ = 0;
   float radius_ = 0;
-  raw_ptr<views::Label> caption_ = nullptr;
-  SkColor caption_background_ = SK_ColorTRANSPARENT;
-  SkColor caption_foreground_ = SK_ColorTRANSPARENT;
-  float caption_gap_ = 0;
 };
 BEGIN_METADATA(PaneOutline)
+END_METADATA
+
+namespace {
+
+class PanePreviewCard final : public views::View {
+  METADATA_HEADER(PanePreviewCard, views::View)
+
+ public:
+  PanePreviewCard() {
+    SetPaintToLayer();
+    layer()->SetFillsBoundsOpaquely(false);
+    SetCanProcessEventsWithinSubtree(false);
+    GetViewAccessibility().SetIsIgnored(true);
+
+    auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
+        views::BoxLayout::Orientation::kVertical, gfx::Insets(8)));
+    layout->set_main_axis_alignment(
+        views::BoxLayout::MainAxisAlignment::kCenter);
+    layout->set_cross_axis_alignment(
+        views::BoxLayout::CrossAxisAlignment::kCenter);
+    auto* badge = AddChildView(std::make_unique<views::View>());
+    auto* badge_layout =
+        badge->SetLayoutManager(std::make_unique<views::BoxLayout>(
+            views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(4, 8),
+            6));
+    badge_layout->set_cross_axis_alignment(
+        views::BoxLayout::CrossAxisAlignment::kCenter);
+    icon_ = badge->AddChildView(std::make_unique<views::ImageView>());
+    icon_->SetImageSize(gfx::Size(16, 16));
+    title_ = badge->AddChildView(std::make_unique<views::Label>());
+    title_->SetHorizontalAlignment(gfx::ALIGN_TO_HEAD);
+    title_->SetElideBehavior(gfx::ELIDE_TAIL);
+    badge_layout->SetFlexForView(title_, 1);
+    badge->GetViewAccessibility().SetIsIgnored(true);
+    icon_->GetViewAccessibility().SetIsIgnored(true);
+    title_->GetViewAccessibility().SetIsIgnored(true);
+    badge_ = badge;
+  }
+
+  void SetPage(content::WebContents& page) {
+    const auto& title = page.GetTitle();
+    title_->SetText(gfx::TruncateString(
+        title.empty() ? base::UTF8ToUTF16(page.GetVisibleURL().host()) : title,
+        48, gfx::WORD_BREAK));
+    const auto* driver = favicon::ContentFaviconDriver::FromWebContents(&page);
+    const auto icon = driver ? driver->GetFavicon() : gfx::Image();
+    icon_->SetImage(ui::ImageModel::FromImage(icon));
+    icon_->SetVisible(!icon.IsEmpty());
+  }
+
+  void SetStyle(const NativeBackdrop& theme,
+                const gfx::RoundedCornersF& radii,
+                float width,
+                bool dragged,
+                bool displaced) {
+    const bool high_contrast = GetNativeTheme()->forced_colors() !=
+                               ui::ColorProviderKey::ForcedColors::kNone;
+    const SkColor accent = GetColorProvider()->GetColor(ui::kColorAccent);
+    const SkColor fill =
+        dragged ? SkColorSetA(accent, 76) : SkColorSetA(SK_ColorBLACK, 38);
+    const SkColor outline =
+        dragged || (displaced && high_contrast) ? accent : SK_ColorTRANSPARENT;
+    const SkColor background =
+        high_contrast && dragged ? accent : theme.glance_button();
+    const SkColor foreground =
+        high_contrast && dragged
+            ? GetColorProvider()->GetColor(ui::kColorSysOnPrimary)
+            : theme.glance_button_icon();
+    badge_->SetVisible(dragged || displaced);
+    if (badge_color_ != background) {
+      badge_color_ = background;
+      badge_->SetBackground(views::CreateRoundedRectBackground(background, 6));
+    }
+    title_->SetEnabledColor(foreground);
+    if (radii_ != radii || width_ != width || fill_ != fill ||
+        outline_ != outline) {
+      radii_ = radii;
+      width_ = width;
+      fill_ = fill;
+      outline_ = outline;
+      SchedulePaint();
+    }
+  }
+
+  void MoveTo(gfx::Rect target, bool animate, base::TimeDelta duration) {
+    if (bounds() == target) {
+      return;
+    }
+    gfx::RectF previous =
+        layer()->transform().MapRect(gfx::RectF(GetLocalBounds()));
+    previous.Offset(layer()->bounds().x(), layer()->bounds().y());
+    ResetMotion();
+    SetBoundsRect(target);
+    if (!animate || previous.IsEmpty() || target.IsEmpty()) {
+      return;
+    }
+    // Retarget from the current composited position, including RTL mirroring.
+    gfx::Transform start;
+    start.Translate(previous.x() - layer()->bounds().x(),
+                    previous.y() - layer()->bounds().y());
+    start.Scale(previous.width() / width(), previous.height() / height());
+    layer()->SetTransform(start);
+    ui::ScopedLayerAnimationSettings settings(layer()->GetAnimator());
+    settings.SetTransitionDuration(duration);
+    settings.SetTweenType(gfx::Tween::EASE_OUT);
+    layer()->SetTransform(gfx::Transform());
+  }
+
+  void ResetMotion() {
+    layer()->GetAnimator()->StopAnimatingProperty(
+        ui::LayerAnimationElement::TRANSFORM);
+    layer()->SetTransform(gfx::Transform());
+  }
+
+ private:
+  void OnPaint(gfx::Canvas* canvas) override {
+    const auto path = [&](float inset) {
+      gfx::RectF rect(GetLocalBounds());
+      rect.Inset(inset);
+      const auto radius = [inset](float value) {
+        const float r = std::max(0.f, value - inset);
+        return SkVector{r, r};
+      };
+      const SkVector corners[] = {
+          radius(radii_.upper_left()), radius(radii_.upper_right()),
+          radius(radii_.lower_right()), radius(radii_.lower_left())};
+      SkRRect rounded;
+      rounded.setRectRadii(gfx::RectFToSkRect(rect), corners);
+      return SkPath::RRect(rounded);
+    };
+    cc::PaintFlags flags;
+    flags.setAntiAlias(true);
+    flags.setColor(fill_);
+    canvas->DrawPath(path(0), flags);
+    if (SkColorGetA(outline_) && width_ > 0 &&
+        width_ < std::min(width(), height())) {
+      flags.setStyle(cc::PaintFlags::kStroke_Style);
+      flags.setStrokeWidth(width_);
+      flags.setColor(outline_);
+      canvas->DrawPath(path(width_ / 2), flags);
+    }
+  }
+
+  raw_ptr<views::View> badge_ = nullptr;
+  raw_ptr<views::ImageView> icon_ = nullptr;
+  raw_ptr<views::Label> title_ = nullptr;
+  gfx::RoundedCornersF radii_;
+  float width_ = 0;
+  SkColor fill_ = SK_ColorTRANSPARENT;
+  SkColor outline_ = SK_ColorTRANSPARENT;
+  SkColor badge_color_ = SK_ColorTRANSPARENT;
+};
+
+BEGIN_METADATA(PanePreviewCard)
+END_METADATA
+
+}  // namespace
+
+class PaneDropPreview final : public views::View, public views::WidgetObserver {
+  METADATA_HEADER(PaneDropPreview, views::View)
+
+ public:
+  PaneDropPreview(base::RepeatingClosure cancel, base::RepeatingClosure moved)
+      : cancel_(std::move(cancel)), moved_(std::move(moved)) {
+    SetPaintToLayer();
+    layer()->SetFillsBoundsOpaquely(false);
+    layer()->SetMasksToBounds(true);
+    SetCanProcessEventsWithinSubtree(false);
+    GetViewAccessibility().SetIsIgnored(true);
+    for (auto& card : cards_) {
+      card = AddChildView(std::make_unique<PanePreviewCard>());
+      card->SetVisible(false);
+    }
+    SetVisible(false);
+  }
+
+  void Begin(views::Widget& widget, gfx::Rect page, size_t dragged) {
+    widget_.Observe(&widget);
+    SetBoundsRect(page);
+    ReorderChildView(cards_[dragged], children().size() - 1);
+  }
+
+  void SetPage(size_t index, content::WebContents& page, gfx::Rect bounds) {
+    cards_[index]->SetPage(page);
+    cards_[index]->MoveTo(Local(bounds), false, {});
+    cards_[index]->SetVisible(!bounds.IsEmpty());
+  }
+
+  void Place(size_t from,
+             gfx::Rect origin,
+             gfx::Rect bounds,
+             const NativeBackdrop& theme,
+             const KrMultiPageMetrics& metrics,
+             const gfx::RoundedCornersF& radii,
+             bool dragged,
+             bool displaced) {
+    auto& card = *cards_[from];
+    if (!GetVisible()) {
+      card.MoveTo(Local(origin), false, {});
+    }
+    card.SetStyle(theme, radii, metrics.outline_width, dragged, displaced);
+    card.MoveTo(
+        Local(bounds),
+        RichGlanceMotion(*this) && !gfx::Animation::PrefersReducedMotion(),
+        base::Milliseconds(metrics.glance_button_motion_ms));
+    card.SetVisible(!bounds.IsEmpty());
+  }
+
+  void Hide() {
+    SetVisible(false);
+    for (auto& card : cards_) {
+      card->ResetMotion();
+    }
+  }
+
+  void End() {
+    widget_.Reset();
+    Hide();
+    for (auto& card : cards_) {
+      card->SetVisible(false);
+    }
+  }
+
+ private:
+  gfx::Rect Local(gfx::Rect bounds) const {
+    return bounds - this->bounds().OffsetFromOrigin();
+  }
+
+  // The host applied a new page area. Proposed layouts only describe it.
+  void OnBoundsChanged(const gfx::Rect& previous_bounds) override {
+    if (widget_.IsObserving()) {
+      moved_.Run();
+    }
+  }
+
+  void OnWidgetActivationChanged(views::Widget* widget, bool active) override {
+    if (!active) {
+      cancel_.Run();
+    }
+  }
+
+  void OnWidgetDestroying(views::Widget* widget) override { cancel_.Run(); }
+
+  const base::RepeatingClosure cancel_;
+  const base::RepeatingClosure moved_;
+  std::array<raw_ptr<PanePreviewCard>, 4> cards_{};
+  base::ScopedObservation<views::Widget, views::WidgetObserver> widget_{this};
+};
+
+BEGIN_METADATA(PaneDropPreview)
 END_METADATA
 
 MultiPageController::Group::Group() {
@@ -1568,6 +1809,10 @@ KrResult MultiPageController::EditGroup(KrSplitGroupId id,
   return KR_OK;
 }
 void MultiPageController::Publish(Group& group) {
+  if (pane_drag_ && pane_drag_->group == group.id &&
+      pane_drag_->revision != group.revision) {
+    ClearPaneDrag();
+  }
   const auto* api = owner_->session_.api();
   const auto record = group.Record();
   CHECK_EQ(api->upsert_split_group(api->self, &record), KR_OK);
@@ -1599,6 +1844,9 @@ void MultiPageController::Dissolve(KrSplitGroupId id) {
   const auto found = groups_.find(id);
   if (found == groups_.end()) {
     return;
+  }
+  if (pane_drag_ && pane_drag_->group == id) {
+    ClearPaneDrag();
   }
   const auto previous = found->second;
   const auto* api = owner_->session_.api();
@@ -2180,7 +2428,7 @@ void MultiPageController::AppendLayout(gfx::Rect available,
     }
   }
   if (outline_) {
-    // Zen outlines the selected page only; with Glance open, its parent.
+    // Outline the selected page, or the parent page while Glance is open.
     std::optional<size_t> focused;
     if (visible_ && !fullscreen) {
       for (size_t pane = 0; pane < geometry.pane_count; ++pane) {
@@ -2245,33 +2493,43 @@ void MultiPageController::AppendLayout(gfx::Rect available,
     if (visible_ && !fullscreen) {
       for (size_t pane = 0; pane < geometry.pane_count; ++pane) {
         if (pane_containers_[pane] == slot) {
-          control = Bounds(pane_bounds_[pane].controls);
-          pane_controls_[slot]->Update(
+          control = pane_controls_[slot]->Update(
               bound_tabs_[slot], visible_->id, visible_->revision,
               *owner_->backdrop_, metrics_,
-              view_->GetBackgroundRadii().upper_left(), control.height());
-          show = glance_.phase == KR_GLANCE_CLOSED;
+              view_->GetBackgroundRadii().upper_left(),
+              Bounds(pane_bounds_[pane].controls));
+          show = !control.IsEmpty() && glance_.phase == KR_GLANCE_CLOSED;
         }
       }
     }
     layout.child_layouts.emplace_back(pane_controls_[slot].get(), show,
                                       control);
   }
-  if (drop_outline_) {
-    const bool current = pane_drag_ && visible_ && !fullscreen &&
-                         glance_.phase == KR_GLANCE_CLOSED &&
-                         pane_drag_->group == visible_->id &&
-                         pane_drag_->revision == visible_->revision;
-    if (!current) {
-      ClearPaneDrag();
-    }
-    const bool show = current && pane_drag_->target &&
-                      *pane_drag_->target < geometry.pane_count;
-    drop_outline_->DropStyle(*owner_->backdrop_, metrics_,
-                             view_->GetBackgroundRadii().upper_left());
-    layout.child_layouts.emplace_back(
-        drop_outline_.get(), show,
-        show ? Bounds(pane_bounds_[*pane_drag_->target].bounds) : gfx::Rect());
+  // Views may propose layouts it never applies, so the drag is re-anchored
+  // only when the preview's bounds actually change (OnPaneDropPreviewMoved).
+  if (drop_preview_) {
+    layout.child_layouts.emplace_back(drop_preview_.get(),
+                                      drop_preview_->GetVisible(), available);
+  }
+}
+void MultiPageController::OnPaneDropPreviewMoved() {
+  if (!pane_drag_) {
+    return;
+  }
+  pane_drag_->page = drop_preview_->bounds();
+  const bool fullscreen = ExclusiveAccessManager::From(&*owner_->browser_)
+                              ->fullscreen_controller()
+                              ->IsTabFullscreen();
+  const bool current = visible_ && !fullscreen &&
+                       glance_.phase == KR_GLANCE_CLOSED &&
+                       pane_drag_->group == visible_->id &&
+                       pane_drag_->revision == visible_->revision;
+  // A drag that no longer matches the page only hides its preview here. The
+  // next pointer move or the drop revalidates it (PaneDropIndex).
+  if (pane_drag_->target &&
+      (!current || !ShowPaneDropPreview(*pane_drag_->target))) {
+    pane_drag_->target.reset();
+    drop_preview_->Hide();
   }
 }
 gfx::Rect MultiPageController::ActiveBounds() const {
@@ -2325,11 +2583,33 @@ bool MultiPageController::BeginPaneDrag(KrTabId id,
       !view_->GetWidget() || !view_->GetWidget()->IsActive()) {
     return false;
   }
-  if (!drop_outline_) {
-    drop_outline_ = view_->AddChildView(std::make_unique<PaneOutline>(true));
-    drop_outline_->SetVisible(false);
+  std::array<content::WebContents*, 4> pages{};
+  gfx::Rect page;
+  for (size_t slot = 0; slot < visible_->count; ++slot) {
+    auto* tab = Tab(visible_->members[slot].tab);
+    if (!tab || pane_bounds_[slot].tab != visible_->members[slot].tab) {
+      return false;
+    }
+    pages[slot] = tab->GetContents();
+    page.Union(Bounds(pane_bounds_[slot].bounds));
   }
-  pane_drag_ = PaneDrag{id, group, revision, std::nullopt};
+  if (page.IsEmpty()) {
+    return false;
+  }
+  if (!drop_preview_) {
+    drop_preview_ = view_->AddChildView(std::make_unique<PaneDropPreview>(
+        base::BindRepeating(&MultiPageController::ClearPaneDrag,
+                            weak_factory_.GetWeakPtr()),
+        base::BindRepeating(&MultiPageController::OnPaneDropPreviewMoved,
+                            weak_factory_.GetWeakPtr())));
+  }
+  view_->ReorderChildView(drop_preview_, view_->children().size() - 1);
+  pane_drag_ = PaneDrag{id, group, revision, page, std::nullopt};
+  drop_preview_->Begin(*view_->GetWidget(), page, info->index);
+  for (size_t slot = 0; slot < visible_->count; ++slot) {
+    drop_preview_->SetPage(slot, *pages[slot],
+                           Bounds(pane_bounds_[slot].bounds));
+  }
   return true;
 }
 std::optional<size_t> MultiPageController::PaneDropIndex(
@@ -2344,6 +2624,19 @@ std::optional<size_t> MultiPageController::PaneDropIndex(
     return std::nullopt;
   }
   views::View::ConvertPointFromScreen(view_, &screen);
+  if (!pane_drag_->page.Contains(screen) ||
+      Bounds(pane_bounds_[info->index].bounds).Contains(screen)) {
+    return std::nullopt;
+  }
+  if (pane_drag_->target) {
+    // Keep the announced target across the divider until the pointer has
+    // moved into its neighbour. Release uses the same rule as the preview.
+    auto target = Bounds(pane_bounds_[*pane_drag_->target].bounds);
+    target.Outset(std::max(2, base::ClampCeil(metrics_.divider_width / 2)));
+    if (target.Contains(screen)) {
+      return pane_drag_->target;
+    }
+  }
   for (size_t index = 0; index < visible_->count; ++index) {
     if (index != info->index &&
         Bounds(pane_bounds_[index].bounds).Contains(screen)) {
@@ -2352,6 +2645,38 @@ std::optional<size_t> MultiPageController::PaneDropIndex(
   }
   return std::nullopt;
 }
+
+bool MultiPageController::ShowPaneDropPreview(size_t target) {
+  auto reordered = *visible_;
+  const auto before = reordered.Record();
+  Group next;
+  next.count = next.members.size();
+  auto after = next.Record();
+  const KrSplitEdit edit{
+      sizeof(KrSplitEdit), KR_SPLIT_MOVE, pane_drag_->revision, pane_drag_->tab,
+      reordered.space,     target,        reordered.layout,     0.5f};
+  const auto* api = owner_->session_.api();
+  if (api->reduce_split(api->self, &before, &edit, &after) != KR_OK) {
+    drop_preview_->Hide();
+    return false;
+  }
+  const auto original = std::span(reordered.members).first(reordered.count);
+  for (size_t to = 0; to < after.member_count; ++to) {
+    const auto from = static_cast<size_t>(
+        std::ranges::find(original, next.members[to].tab, &KrSplitMember::tab) -
+        original.begin());
+    DCHECK_LT(from, original.size());
+    // Moving a member leaves the layout and weights unchanged. Move each
+    // identity to the exact rectangle the reducer gives it on drop.
+    drop_preview_->Place(from, Bounds(pane_bounds_[from].bounds),
+                         Bounds(pane_bounds_[to].bounds), *owner_->backdrop_,
+                         metrics_, view_->GetBackgroundRadii(),
+                         next.members[to].tab == pane_drag_->tab, from != to);
+  }
+  drop_preview_->SetVisible(true);
+  return true;
+}
+
 bool MultiPageController::UpdatePaneDrag(KrTabId id,
                                          KrSplitGroupId group,
                                          uint64_t revision,
@@ -2361,21 +2686,21 @@ bool MultiPageController::UpdatePaneDrag(KrTabId id,
     return false;
   }
   const auto index = PaneDropIndex(id, group, revision, screen);
-  if (pane_drag_->target != index) {
-    pane_drag_->target = index;
-    drop_outline_->DropStyle(*owner_->backdrop_, metrics_,
-                             view_->GetBackgroundRadii().upper_left());
-    if (index) {
-      drop_outline_->SetBoundsRect(Bounds(pane_bounds_[*index].bounds));
-    }
-    drop_outline_->SetVisible(index.has_value());
+  if (pane_drag_->target == index) {
+    return index.has_value();
   }
-  return index.has_value();
+  if (index && ShowPaneDropPreview(*index)) {
+    pane_drag_->target = index;
+    return true;
+  }
+  pane_drag_->target.reset();
+  drop_preview_->Hide();
+  return false;
 }
 void MultiPageController::ClearPaneDrag() {
-  pane_drag_.reset();
-  if (drop_outline_) {
-    drop_outline_->SetVisible(false);
+  if (pane_drag_) {
+    pane_drag_.reset();
+    drop_preview_->End();
   }
 }
 void MultiPageController::CancelPaneDrag(KrTabId id,
