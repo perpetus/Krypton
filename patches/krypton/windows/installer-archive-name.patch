@@ -1,0 +1,50 @@
+# Name the native setup and mini-installer archives for Krypton.
+# Package compatibility with older updaters is handled by the release bridge.
+--- a/chrome/installer/setup/setup_constants.cc
++++ b/chrome/installer/setup/setup_constants.cc
+@@ -7,8 +7,8 @@
+ namespace installer {
+ 
+ // Elements that make up install paths.
+-const wchar_t kChromeArchive[] = L"helium.7z";
+-const wchar_t kChromeCompressedArchive[] = L"helium.packed.7z";
++const wchar_t kChromeArchive[] = L"krypton.7z";
++const wchar_t kChromeCompressedArchive[] = L"krypton.packed.7z";
+ const char kVisualElements[] = "VisualElements";
+ const wchar_t kVisualElementsManifest[] = L"chrome.VisualElementsManifest.xml";
+ 
+--- a/chrome/installer/mini_installer/mini_installer_constants.cc
++++ b/chrome/installer/mini_installer/mini_installer_constants.cc
+@@ -12,7 +12,7 @@
+ // The target name of the installer extracted from resources.
+ const wchar_t kSetupExe[] = L"setup.exe";
+ // The prefix of the chrome archive resource.
+-const wchar_t kChromeArchivePrefix[] = L"helium";
++const wchar_t kChromeArchivePrefix[] = L"krypton";
+ // The prefix of the installer resource.
+ const wchar_t kSetupPrefix[] = L"setup";
+ 
+--- a/chrome/installer/mini_installer/BUILD.gn
++++ b/chrome/installer/mini_installer/BUILD.gn
+@@ -160,8 +160,8 @@
+   ]
+ 
+   outputs = [
+-    "$root_out_dir/helium.7z",
+-    "$root_out_dir/helium.packed.7z",
++    "$root_out_dir/krypton.7z",
++    "$root_out_dir/krypton.packed.7z",
+     "$root_out_dir/setup.ex_",
+     packed_files_rc_file,
+   ]
+--- a/chrome/tools/build/win/create_installer_archive.py
++++ b/chrome/tools/build/win/create_installer_archive.py
+@@ -894,7 +894,7 @@
+     parser.add_option(
+         '-n',
+         '--output_name',
+-        default='helium',
++        default='krypton',
+         help='Name used to prefix names of generated archives.',
+     )
+     parser.add_option(

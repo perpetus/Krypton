@@ -7,6 +7,7 @@
 krypton/identity/branding.patch
 krypton/identity/service-endpoints.patch
 krypton/windows/install-identity.patch
+krypton/windows/installer-archive-name.patch
 
 # Build and network.
 krypton/build/simd-and-max-optimization.patch
