@@ -19,13 +19,14 @@
 #include "base/memory/weak_ptr.h"
 #include "chrome/browser/ui/krypton_ui/multi_page_commands.h"
 #include "chrome/browser/ui/krypton_ui/multi_page_features.h"
-#include "krypton_ui/abi.h"
+#include "krypton_ui/abi/multi_page.h"
 #include "ui/views/layout/proposed_layout.h"
 
 class BrowserWindowInterface;
 class ContentsContainerView;
 class ContentsWebView;
 class MultiContentsView;
+struct KrShellUI;
 struct NavigateParams;
 namespace gfx {
 class Point;

@@ -4,7 +4,7 @@
 
 --- a/chrome/browser/ui/tabs/BUILD.gn
 +++ b/chrome/browser/ui/tabs/BUILD.gn
-@@ -532,6 +532,8 @@
+@@ -525,6 +525,8 @@
    source_set("impl") {
      public_deps = [
        ":page_context_eligibility_helper",
@@ -378,7 +378,7 @@
  WebContents* ReplaceRestoredTab(
 --- a/chrome/browser/ui/startup/startup_browser_creator_impl.cc
 +++ b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
-@@ -439,11 +439,14 @@
+@@ -442,11 +442,14 @@
  
      // Pinned tabs from the startup-tab provider do not pass through the session
      // restore tab loader, so add background ones without loading them.
@@ -387,10 +387,10 @@
 +        (!first_tab || !tab.pinned_extra_data.empty())) {
        chrome::AddDeferredTab(
            browser, tab.url, /*title=*/std::u16string(),
-           browser->tab_strip_model()->IndexOfFirstNonPinnedTab(),
+           browser->GetTabStripModel()->IndexOfFirstNonPinnedTab(),
 -          /*pin=*/true);
 +          /*pin=*/true, tab.pinned_extra_data, /*select=*/first_tab,
-+        tab.storage_partition_config);
++          tab.storage_partition_config);
 +      first_tab = false;
        continue;
      }

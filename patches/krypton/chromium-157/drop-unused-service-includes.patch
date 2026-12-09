@@ -17,7 +17,7 @@
  #include "chrome/browser/ui/webui/commerce/shopping_insights_side_panel_ui.h"
 --- a/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc
 +++ b/chrome/browser/profiles/chrome_browser_main_extra_parts_profiles.cc
-@@ -374,7 +374,6 @@
+@@ -376,7 +376,6 @@
  #include "chrome/browser/accessibility/live_caption/live_caption_controller_factory.h"
  #include "chrome/browser/accessibility/live_caption/live_translate_controller_factory.h"
  #include "chrome/browser/accessibility/phrase_segmentation/dependency_parser_model_loader_factory.h"
@@ -34,4 +34,4 @@
 -#include "components/safe_browsing/content/browser/notification_content_detection/notification_content_detection_constants.h"
  #include "components/safe_browsing/core/browser/db/sb_protocol_manager_util.h"
  #include "components/safe_browsing/core/browser/db/v5_get_hash_protocol_manager.h"
- #include "components/safe_browsing/core/browser/safe_browsing_metrics_collector.h"
+ #include "components/safe_browsing/core/browser/metrics_collector/safe_browsing_metrics_collector.h"

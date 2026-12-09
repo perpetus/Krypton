@@ -2,5 +2,9 @@
   "helium/core/increase-incognito-storage-quota.patch": {
     "upstream_sha256": "9f71b7a82591f5189fed5a0f51d8731c85bbba7ac05516992bf7b25a0d1af1d3",
     "patch": "upstream-overrides/helium/helium/core/increase-incognito-storage-quota.patch"
+  },
+  "helium/macos/move-macos-settings.patch": {
+    "upstream_sha256": "b57f556d297b8102c91c765580e1dc5bbd6ef7d35c1717d346ebdfc30d559623",
+    "patch": "upstream-overrides/helium/helium/macos/move-macos-settings.patch"
   }
 }

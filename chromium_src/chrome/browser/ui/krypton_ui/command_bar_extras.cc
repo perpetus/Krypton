@@ -18,11 +18,13 @@
 #include "chrome/browser/ui/krypton_ui/layout_prefs.h"
 #include "chrome/browser/ui/krypton_ui/native_extensions.h"
 #include "chrome/browser/ui/krypton_ui/native_location_bar.h"
+#include "chrome/browser/ui/krypton_ui/shortcut_settings.h"
 #include "chrome/browser/ui/krypton_ui/site_customization.h"
 #include "chrome/browser/ui/krypton_ui/workspace_session.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
+#include "chrome/grit/generated_resources.h"
 #include "components/favicon/content/content_favicon_driver.h"
 #include "components/prefs/pref_service.h"
 #include "components/sessions/content/session_tab_helper.h"
@@ -32,6 +34,7 @@
 #include "content/public/browser/web_contents.h"
 #include "ui/base/clipboard/clipboard.h"
 #include "ui/base/clipboard/scoped_clipboard_writer.h"
+#include "ui/base/l10n/l10n_util.h"
 #include "ui/base/models/image_model.h"
 #include "ui/views/widget/widget.h"
 
@@ -144,7 +147,17 @@ void BrowserAdapter::AppendExtraCommands(
             },
             owner, scheme));
   }
-  add("Toggle sidebar", "hide show compact",
+  add(l10n_util::GetStringUTF8(IDS_KRYPTON_SHORTCUT_TOGGLE_SIDEBAR),
+      "hide show",
+      base::BindOnce(
+          [](base::WeakPtr<BrowserAdapter> owner) {
+            if (owner) {
+              owner->ExecuteNativeShortcut(kShortcutToggleSidebar);
+            }
+          },
+          owner));
+  add(l10n_util::GetStringUTF8(IDS_KRYPTON_COMMAND_TOGGLE_COMPACT_MODE),
+      "hide show compact",
       base::BindOnce(
           [](base::WeakPtr<BrowserAdapter> owner) {
             if (!owner)

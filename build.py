@@ -34,7 +34,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'tools'))
 from krypton import layout  # pylint: disable=wrong-import-position
-from krypton import ui_runtime  # pylint: disable=wrong-import-position
+from krypton import abi_fragments, ui_runtime  # pylint: disable=wrong-import-position
 from krypton import branding  # Krypton: final user-visible name pass.
 from krypton import official_ublock  # Krypton: replace the fork runtime payload.
 from krypton import build_jobs  # Krypton: configurable native build parallelism.
@@ -171,7 +171,7 @@ def _prepare_fingerprint():
     digest = hashlib.sha256()
     inputs = [Path(__file__), Path(build_jobs.__file__), layout.KRYPTON_DEPS,
               layout.KRYPTON_VERSION,
-              Path(product_version.__file__),
+              Path(product_version.__file__), Path(abi_fragments.__file__),
               Path(official_ublock.__file__),
               layout.HELIUM_CORE_REF, layout.WINDOWS_PATCH_OVERRIDES,
               layout.CORE_PATCH_OVERRIDES]
@@ -272,6 +272,7 @@ def _copy_chromium_src(source_tree):
 
 # Krypton: named overrides for approved build settings.
 _KRYPTON_GN_EXCEPTIONS = {
+    'enable_cdm_host_verification': 'Keep the existing CDM host signing requirements.',
     'enable_mdns': 'Compile local Cast discovery; runtime discovery remains opt-in.',
     'enable_service_discovery': 'Compile local device discovery for optional Cast.',
     'use_siso': 'Use native Ninja for the browser build.',
@@ -290,6 +291,21 @@ def _krypton_gn_flags(upstream_flags):
         raise SystemExit('flags.krypton.gn reassigns args Helium already sets: ' +
                          ', '.join(overridden) + '. Helium takes precedence; remove them.')
     return text
+
+
+def _ensure_pinned_x64_profile(source_tree, krypton_flags):
+    pin = re.search(
+        r'^\s*pgo_data_path\s*=\s*"//chrome/build/pgo_profiles/([\w.-]+\.profdata)"\s*$',
+        krypton_flags, re.M)
+    if not pin:
+        return
+    profile = source_tree / 'chrome/build/pgo_profiles' / pin[1]
+    if not profile.is_file():
+        subprocess.run([
+            sys.executable, str(source_tree / 'tools/update_pgo_profiles.py'),
+            '--target=win64', f'--override-filename={profile.name}', 'update',
+            '--gs-url-base=chromium-optimization-profiles/pgo_profiles',
+        ], check=True)
 
 
 def _build_krypton_ui(ui_dir, out_dir, jobs=None):
@@ -409,6 +425,12 @@ def main():
 
     # Krypton: decide whether prepare runs, and never let it run over a tree
     # by accident.
+    # Krypton: reject stale ABI fragments before preparing host inputs.
+    try:
+        abi_fragments.verify(layout.KRYPTON_UI_ABI, Path(args.krypton_ui).resolve())
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+
     fingerprint = _prepare_fingerprint()
     prepare = not args.ci or not (source_tree / 'BUILD.gn').exists()
     if prepare and args.resume and (source_tree / 'BUILD.gn').exists() \
@@ -575,6 +597,13 @@ def main():
         _write_state(state_file, prepare=fingerprint)
 
     # Krypton: allow a reproducible source baseline before adapter development.
+    # Krypton: verify the exact prepared headers before returning or building.
+    prepared_abi = source_tree / layout.KRYPTON_UI_ABI.relative_to(layout.KRYPTON_CHROMIUM_SRC)
+    try:
+        abi_fragments.verify(prepared_abi, Path(args.krypton_ui).resolve())
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+
     if args.prepare_only:
         return
 
@@ -622,6 +651,8 @@ def main():
 
         # Krypton: retain approved settings for native builds.
         krypton_flags = _krypton_gn_flags(gn_flags)
+        if not args.arm and not args.dev:
+            _ensure_pinned_x64_profile(source_tree, krypton_flags)
         if args.arm:
             krypton_flags = re.sub(r'^\s*use_(sse\w*|avx\w*|fma)\s*=.*$', '', krypton_flags,
                                    flags=re.M)

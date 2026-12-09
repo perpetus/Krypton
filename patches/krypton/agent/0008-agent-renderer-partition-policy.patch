@@ -1,7 +1,7 @@
 # Krypton: deny network, native permissions and secondary navigation in agent renderer partitions.
 --- a/content/public/browser/BUILD.gn
 +++ b/content/public/browser/BUILD.gn
-@@ -452,6 +452,7 @@
+@@ -449,6 +449,7 @@
      "startup_helper.cc",
      "startup_helper.h",
      "storage_notification_service.h",
@@ -38,7 +38,7 @@
  #include "content/public/browser/browser_context.h"
  #include "content/public/browser/browser_thread.h"
  #include "content/public/browser/content_browser_client.h"
-@@ -205,7 +206,7 @@
+@@ -206,7 +207,7 @@
    }
  
    RenderProcessHost* process = RenderProcessHost::FromID(process_id_);
@@ -49,7 +49,7 @@
  
 --- a/content/browser/browser_interface_binders.cc
 +++ b/content/browser/browser_interface_binders.cc
-@@ -78,6 +78,7 @@
+@@ -79,6 +79,7 @@
  #include "content/browser/xr/service/vr_service_impl.h"
  #include "content/common/features.h"
  #include "content/common/input/input_injector.mojom.h"
@@ -57,7 +57,7 @@
  #include "content/public/browser/browser_thread.h"
  #include "content/public/browser/content_browser_client.h"
  #include "content/public/browser/device_service.h"
-@@ -878,7 +879,8 @@
+@@ -897,7 +898,8 @@
    // that a renderer which does not allow WebRTC could still reach this
    // interface. TODO(crbug.com/571239543): Disable all WebRTC connections on the
    // renderer side.
@@ -77,7 +77,7 @@
  #include "content/public/browser/browser_context.h"
  #include "content/public/browser/disallow_activation_reason.h"
  #include "content/public/browser/permission_controller.h"
-@@ -535,6 +536,12 @@
+@@ -531,6 +532,12 @@
      RenderFrameHost* render_frame_host,
      PermissionRequestDescription request_description,
      base::OnceCallback<void(const std::vector<PermissionResult>&)> callback) {
@@ -90,7 +90,7 @@
    if (!IsRequestAllowed(request_description.permissions, render_frame_host,
                          callback)) {
      return;
-@@ -651,6 +658,9 @@
+@@ -636,6 +643,9 @@
      const blink::mojom::PermissionDescriptorPtr& permission_descriptor,
      RenderFrameHost* render_frame_host,
      bool should_include_device_status) {
@@ -100,7 +100,7 @@
    auto permission_type =
        blink::PermissionDescriptorToPermissionType(permission_descriptor);
    std::optional<PermissionResult> permission_result = permission_overrides_.Get(
-@@ -690,6 +700,9 @@
+@@ -675,6 +685,9 @@
      const blink::mojom::PermissionDescriptorPtr& permission_descriptor,
      RenderProcessHost* render_process_host,
      const url::Origin& worker_origin) {
@@ -146,7 +146,7 @@
        render_frame_host->GetNetworkRestrictionsID();
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
-@@ -122,6 +122,9 @@
+@@ -127,6 +127,9 @@
  #include "chrome/browser/history/history_service_factory.h"
  #include "chrome/browser/interstitials/enterprise_util.h"
  #include "chrome/browser/language_detection/language_detection_model_service_factory.h"
@@ -156,25 +156,26 @@
  #include "chrome/browser/lifetime/browser_shutdown.h"
  #include "chrome/browser/loader/keep_alive_request_tracker.h"
  #include "chrome/browser/media/audio_service_util.h"
-@@ -364,6 +367,7 @@
- #include "components/version_info/version_info.h"
+@@ -370,6 +373,7 @@
+ #include "components/web_distiller/core/web_distiller_switches.h"
  #include "components/webapps/common/web_app_id.h"
  #include "components/webui/chrome_urls/pref_names.h"
 +#include "content/public/browser/krypton_agent_partition.h"
  #include "content/public/browser/browser_accessibility_state.h"
  #include "content/public/browser/browser_child_process_host.h"
  #include "content/public/browser/browser_context.h"
-@@ -4545,6 +4549,9 @@
-     bool* no_javascript_access) {
-   DCHECK_CURRENTLY_ON(BrowserThread::UI);
-   DCHECK(opener);
+@@ -4571,6 +4575,10 @@
+   CHECK_CURRENTLY_ON(BrowserThread::UI, base::NotFatalUntil::M163);
+   CHECK(opener, base::NotFatalUntil::M163);
+ 
 +  if (content::IsKryptonAgentPartition(opener->GetStoragePartition())) {
 +    return false;
 +  }
- 
++
    content::WebContents* web_contents =
        content::WebContents::FromRenderFrameHost(opener);
-@@ -5830,11 +5837,21 @@
+   Profile* profile =
+@@ -5869,11 +5877,21 @@
  
  void ChromeContentBrowserClient::CreateThrottlesForNavigation(
      content::NavigationThrottleRegistry& registry) {
@@ -196,7 +197,7 @@
    CreateAndAddChromeThrottlesForCommitWithoutUrlLoader(registry);
  }
  
-@@ -6977,6 +6994,12 @@
+@@ -7044,6 +7062,12 @@
      network::mojom::URLLoaderFactoryOverridePtr* factory_override,
      scoped_refptr<base::SequencedTaskRunner> navigation_response_task_runner,
      bool is_for_network_service) {

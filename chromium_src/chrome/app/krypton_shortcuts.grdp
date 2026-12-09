@@ -9,6 +9,12 @@
   <message name="IDS_KRYPTON_SHORTCUT_SPLIT_GRID" desc="Keyboard shortcut label for arranging split views in a grid.">
     Split into grid
   </message>
+  <message name="IDS_KRYPTON_SHORTCUT_SPLIT_COLUMNS" desc="Keyboard shortcut label for placing split views next to each other.">
+    Split side by side
+  </message>
+  <message name="IDS_KRYPTON_SHORTCUT_SPLIT_ROWS" desc="Keyboard shortcut label for placing split views one above another.">
+    Split stacked
+  </message>
   <message name="IDS_KRYPTON_SHORTCUT_SLEEP_TAB" desc="Command that discards a tab to reduce resource use while keeping it in the tab strip.">
     Sleep tab
   </message>
@@ -35,5 +41,11 @@
   </message>
   <message name="IDS_KRYPTON_QUICK_DOWNLOAD_SOURCE" desc="Source of a completed download in a quick window.">
     From <ph name="HOST">$1<ex>example.com</ex></ph>
+  </message>
+  <message name="IDS_KRYPTON_SHORTCUT_TOGGLE_SIDEBAR" desc="Keyboard shortcut and command that shows or hides the sidebar.">
+    Toggle sidebar
+  </message>
+  <message name="IDS_KRYPTON_COMMAND_TOGGLE_COMPACT_MODE" desc="Command that turns Compact mode on or off.">
+    Toggle Compact mode
   </message>
 </grit-part>

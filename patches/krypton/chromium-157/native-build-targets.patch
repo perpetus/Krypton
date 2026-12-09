@@ -7,7 +7,7 @@
 
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -2230,6 +2230,16 @@
+@@ -2256,6 +2256,16 @@
    if (enable_webui_tabstrip_ntb) {
      deps += [ "//chrome/browser/ui/webui/tabstrip_ntb" ]
    }
@@ -44,7 +44,7 @@
  # There are users of this util such as //c/b/ash/app_restore. If it's part of
 --- a/chrome/browser/renderer_context_menu/BUILD.gn
 +++ b/chrome/browser/renderer_context_menu/BUILD.gn
-@@ -255,6 +255,16 @@
+@@ -257,6 +257,16 @@
        "//extensions/common",
      ]
    }
@@ -63,7 +63,7 @@
  static_library("test_support") {
 --- a/chrome/browser/sessions/BUILD.gn
 +++ b/chrome/browser/sessions/BUILD.gn
-@@ -194,6 +194,15 @@
+@@ -196,6 +196,15 @@
        sources += [ "profile_diff_after_restart_recorder.cc" ]
      }
    }
@@ -81,7 +81,7 @@
  if (!is_android) {
 --- a/chrome/browser/ui/BUILD.gn
 +++ b/chrome/browser/ui/BUILD.gn
-@@ -521,7 +521,16 @@
+@@ -511,7 +511,16 @@
        "//ui/gfx/geometry",
        "//ui/gfx/range",
      ]
@@ -99,7 +99,7 @@
  
    source_set("scoped_tabbed_browser_displayer") {
      public = [ "scoped_tabbed_browser_displayer.h" ]
-@@ -586,7 +595,16 @@
+@@ -577,7 +586,16 @@
        "//ui/base",
        "//ui/base/mojom:ui_base_types",
      ]
@@ -117,7 +117,7 @@
  
    source_set("browser_tab_restorer") {
      sources = [ "browser_tab_restorer.cc" ]
-@@ -1011,7 +1029,16 @@
+@@ -1004,7 +1022,16 @@
        "//components/prefs",
        "//components/remote_cocoa/app_shim",
      ]
@@ -135,7 +135,7 @@
  }
  
  # Leaf targets carved out of the //chrome/browser/ui:ui monolith. Each is a
-@@ -1931,7 +1958,16 @@
+@@ -1935,7 +1962,16 @@
      if (toolkit_views && !is_chromeos) {
        sources += [ "screen_capture_notification_ui_browsertest.cc" ]
      }
@@ -153,7 +153,7 @@
  
    source_set("uma_browsing_activity_observer") {
      public = [ "uma_browsing_activity_observer.h" ]
-@@ -2042,7 +2078,16 @@
+@@ -2046,7 +2082,16 @@
      if (use_ozone) {
        deps += [ "//ui/ozone" ]
      }
@@ -173,7 +173,7 @@
      deps += [ "//chrome/browser/ui/android/autofill:test_support" ]
 --- a/chrome/browser/ui/bookmarks/BUILD.gn
 +++ b/chrome/browser/ui/bookmarks/BUILD.gn
-@@ -117,6 +117,15 @@
+@@ -114,6 +114,15 @@
    if (is_mac) {
      deps += [ "//chrome/browser/web_applications" ]
    }
@@ -208,7 +208,7 @@
 +}
 --- a/chrome/browser/ui/navigator/BUILD.gn
 +++ b/chrome/browser/ui/navigator/BUILD.gn
-@@ -103,6 +103,16 @@
+@@ -105,6 +105,16 @@
        "//chrome/browser/ui/window_feature_controller",
      ]
    }
@@ -243,7 +243,7 @@
  }
 --- a/chrome/browser/ui/startup/BUILD.gn
 +++ b/chrome/browser/ui/startup/BUILD.gn
-@@ -380,6 +380,14 @@
+@@ -386,6 +386,14 @@
    if (!is_android) {
      deps += [ "//chrome/browser/ui:browser_tab_strip_tracker" ]
    }
@@ -260,9 +260,9 @@
  if (is_win) {
 --- a/chrome/browser/ui/tabs/BUILD.gn
 +++ b/chrome/browser/ui/tabs/BUILD.gn
-@@ -434,7 +434,17 @@
+@@ -429,7 +429,17 @@
+       "//components/tab_groups",
        "//components/web_modal",
-       "//components/webapps/common",
      ]
 -  }
 +  
@@ -345,7 +345,7 @@
    ]
  }
  
-@@ -2387,6 +2421,22 @@
+@@ -2390,6 +2424,22 @@
    if (is_chromeos) {
      deps += [ "//chrome/browser/ui/ash/login" ]
    }
@@ -368,7 +368,7 @@
  }
  
  source_set("interactive_ui_tests") {
-@@ -2868,7 +2918,15 @@
+@@ -2880,7 +2930,15 @@
          "//chrome/browser/ui/krypton_ui:workspace_models",
        ]
      }
@@ -385,7 +385,7 @@
  }
  
  source_set("browser_view_layout") {
-@@ -3201,6 +3259,14 @@
+@@ -3214,6 +3272,14 @@
      "//ui/gfx/geometry",
      "//ui/views",
    ]
@@ -400,7 +400,7 @@
  }
  
  source_set("multi_contents_view_impl") {
-@@ -3246,6 +3312,14 @@
+@@ -3259,6 +3325,14 @@
      "//ui/gfx/geometry",
      "//ui/views",
    ]

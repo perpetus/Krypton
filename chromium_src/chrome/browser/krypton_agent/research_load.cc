@@ -95,9 +95,10 @@ ResearchLoad::ResearchLoad(Profile& profile,
                         &profile, destination_,
                         content::StoragePartitionConfig::Create(
                             &profile, partition_domain, "research", true));
-  auto* surface =
-      service_->GetSurfaceRegistry().CreateHiddenWebContents(std::move(site));
-  surface_ = surface->GetHandle();
+  owned_surface_ = std::make_unique<actor::ScopedHeadlessActorSurface>(
+      service_->CreateHiddenActorSurface(std::move(site)));
+  surface_ = owned_surface_->actor_surface_handle();
+  auto* surface = service_->GetSurfaceRegistry().Get(surface_);
   auto* contents = surface->GetWebContents();
   Observe(contents);
   contents->Resize(gfx::Rect(1280, 900));
@@ -114,8 +115,8 @@ ResearchLoad::~ResearchLoad() {
   if (web_contents()) {
     web_contents()->SetDelegate(nullptr);
     Observe(nullptr);
-    service_->GetSurfaceRegistry().DestroySurface(surface_);
   }
+  owned_surface_.reset();
 }
 
 void ResearchLoad::Start() {

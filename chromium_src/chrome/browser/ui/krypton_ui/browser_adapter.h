@@ -29,6 +29,9 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
 #include "components/prefs/pref_change_registrar.h"
+#include "krypton_ui/abi/core/types.h"
+#include "krypton_ui/abi/multi_page.h"
+#include "krypton_ui/abi/tabs.h"
 #include "ui/actions/action_id.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/native_ui_types.h"
@@ -37,6 +40,7 @@ class BrowserView;
 class BrowserWindowInterface;
 class PrefService;
 class Profile;
+struct KrFolderCommand;
 struct NavigateParams;
 namespace content {
 class NavigationHandle;

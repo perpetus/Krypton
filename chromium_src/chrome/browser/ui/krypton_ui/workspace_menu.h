@@ -9,6 +9,7 @@
 
 #include "base/functional/callback.h"
 #include "chrome/browser/ui/krypton_ui/workspace_prefs.h"
+#include "krypton_ui/abi/menus.h"
 #include "ui/menus/simple_menu_model.h"
 
 namespace krypton_ui {

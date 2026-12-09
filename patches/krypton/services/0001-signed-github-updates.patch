@@ -4,7 +4,7 @@
 # update-helper packaging; use the signed Krypton helper and About UI.
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -1632,19 +1632,10 @@
+@@ -1741,19 +1741,10 @@
    }
  
    if (is_win) {
@@ -27,7 +27,7 @@
        "chrome_browser_main_win.cc",
        "chrome_browser_main_win.h",
        "font_prewarmer_tab_helper.cc",
-@@ -1657,6 +1648,7 @@
+@@ -1766,6 +1757,7 @@
      ]
  
      libs = [
@@ -45,7 +45,7 @@
  
  // windows.h must be included before shellapi.h
  #include <windows.h>
-@@ -137,9 +138,6 @@
+@@ -138,9 +139,6 @@
  #include "chrome/browser/platform_experience/installer/installer_win.h"
  #endif  // BUILDFLAG(GOOGLE_CHROME_BRANDING)
  
@@ -55,7 +55,7 @@
  
  namespace {
  
-@@ -773,9 +771,6 @@
+@@ -769,9 +767,6 @@
    if (!is_initial_profile)
      return;
  
@@ -65,7 +65,7 @@
  
    // If Chrome was launched by a Progressive Web App launcher that needs to be
    // updated, update all launchers for this profile.
-@@ -790,6 +785,7 @@
+@@ -786,6 +781,7 @@
  
  void ChromeBrowserMainPartsWin::PostBrowserStart() {
    ChromeBrowserMainParts::PostBrowserStart();
@@ -75,23 +75,21 @@
    // from unit tests, so rely on this failing here.
 --- a/chrome/browser/lifetime/application_lifetime_desktop.cc
 +++ b/chrome/browser/lifetime/application_lifetime_desktop.cc
-@@ -71,9 +71,9 @@
- #include "chrome/browser/shutdown_watchdog_mac.h"
+@@ -73,9 +73,7 @@
  #endif  // BUILDFLAG(IS_MAC)
  
+ #if BUILDFLAG(IS_WIN)
 -#if BUILDFLAG(ENABLE_WINSPARKLE)
 -#include "chrome/browser/win/winsparkle_glue.h"
 -#endif  // BUILDFLAG(ENABLE_WINSPARKLE)
-+#if BUILDFLAG(IS_WIN)
 +#include "chrome/browser/win/krypton_update_service.h"
-+#endif
+ #endif  // BUILDFLAG(IS_WIN)
  
  #if BUILDFLAG(ENABLE_SESSION_SERVICE)
- #include "chrome/browser/sessions/session_data_service.h"
-@@ -292,16 +292,10 @@
-       FROM_HERE, base::BindOnce(&ExitIgnoreUnloadHandlers));
- #else   // !BUILDFLAG(IS_CHROMEOS).
-   // Set the flag to restore state after the restart.
+@@ -350,17 +348,7 @@
+   // would request two relaunches. kWasRestarted still restores the session in
+   // either case.
+ #if BUILDFLAG(IS_WIN)
 -  bool self_relaunch = true;
 -#if BUILDFLAG(ENABLE_WINSPARKLE)
 -  // If a system-level update is downloaded and waiting, we raise a
@@ -102,16 +100,14 @@
 -  if (helium::MaybeElevateSystemUpdateOnRelaunch()) {
 -    self_relaunch = false;
 -  }
-+#if BUILDFLAG(IS_WIN)
+-#endif
 +  const bool self_relaunch = !krypton::PrepareSignedUpdateRelaunch();
-+#else
-+  const bool self_relaunch = true;
- #endif
    if (self_relaunch) {
      pref_service->SetBoolean(prefs::kRestartLastSessionOnShutdown, true);
+   }
 --- a/chrome/browser/ui/webui/help/BUILD.gn
 +++ b/chrome/browser/ui/webui/help/BUILD.gn
-@@ -65,8 +65,8 @@
+@@ -62,8 +62,8 @@
          "//ui/base",
          "//ui/gfx",
        ]

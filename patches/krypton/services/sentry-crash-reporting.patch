@@ -55,22 +55,19 @@ layers; this final patch enables only the separately configured crash service.
  }
 --- a/components/crash/core/app/crash_reporter_client.cc
 +++ b/components/crash/core/app/crash_reporter_client.cc
-@@ -4,11 +4,12 @@
+@@ -8,9 +8,11 @@
  
- #include "components/crash/core/app/crash_reporter_client.h"
- 
-+#include "base/check.h"
+ #include "base/check.h"
  #include "base/command_line.h"
 +#include "base/version_info/version_info.h"
+ #include "base/containers/span.h"
  #include "build/branding_buildflags.h"
  #include "build/build_config.h"
--
--#include "base/check.h"
 +#include "components/crash/core/app/krypton_crash_reporting_buildflags.h"
  
  // On Windows don't use FilePath.
  // http://crbug.com/604923
-@@ -154,7 +155,7 @@
+@@ -156,7 +158,7 @@
  #endif
  
  #if defined(OFFICIAL_BUILD)
@@ -79,7 +76,7 @@ layers; this final patch enables only the separately configured crash service.
  #else
    return std::string();
  #endif
-@@ -170,7 +171,15 @@
+@@ -172,7 +174,15 @@
  
  std::map<std::string, std::string>
  CrashReporterClient::GetExtraProcessAnnotations() {
@@ -98,7 +95,7 @@ layers; this final patch enables only the separately configured crash service.
  bool CrashReporterClient::ShouldMonitorCrashHandlerExpensively() {
 --- a/chrome/app/settings_strings.grdp
 +++ b/chrome/app/settings_strings.grdp
-@@ -1610,7 +1610,7 @@
+@@ -1692,7 +1692,7 @@
        Crash reporting
      </message>
      <message name="IDS_SETTINGS_HELIUM_CRASH_REPORTING_DESCRIPTION" desc="Description of the setting that controls crash reporting">

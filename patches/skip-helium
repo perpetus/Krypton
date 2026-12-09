@@ -49,6 +49,8 @@ helium/ui/disable-tab-group-editor-footer.patch
 helium/ui/drag-to-pin.patch
 helium/ui/pins-ui.patch
 
+# Profile menu
+helium/ui/compact-profile-menu.patch
 # App menu
 helium/ui/app-menu-style.patch
 helium/ui/app-menu-model.patch
@@ -57,7 +59,6 @@ helium/ui/remove-reading-list-from-app-menu.patch
 
 # Frame and caption buttons
 ungoogled-chromium/add-flag-to-hide-window-buttons.patch
-helium/ui/frame-radius-helper.patch
 helium/ui/rounded-frame-corners.patch
 helium/ui/frame-background.patch
 helium/ui/native-frame-materials.patch
@@ -115,3 +116,7 @@ helium/ui/layout/min-window-width.patch
 # Native KryptonUI owns these stock browser menus and translation surfaces.
 helium/ui/add-copy-download-link-context-menu.patch
 helium/ui/translate-ui.patch
+
+# Depends on the upstream optional layout, which Krypton replaces.
+helium/macos/helium-immersive-fullscreen.patch
+helium/macos/native-frame-materials.patch

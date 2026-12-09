@@ -24,6 +24,7 @@
 #include "chrome/browser/ui/krypton_ui/document_webui.h"
 #include "chrome/browser/ui/krypton_ui/page_capture.h"
 #include "chrome/browser/ui/krypton_ui/url_cleaning.h"
+#include "krypton_ui/abi/theme.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/sharing_hub/sharing_hub_window_controller.h"

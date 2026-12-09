@@ -74,7 +74,7 @@
  
  #include "chrome/browser/actor/actor_surface.h"
  #include "chrome/browser/actor/actor_surface_handle.h"
-@@ -41,7 +42,8 @@
+@@ -39,7 +40,8 @@
      TaskId task_id,
      ToolDelegate& tool_delegate,
      ActorSurfaceHandle actor_surface_handle,
@@ -84,7 +84,7 @@
    ActorSurface* actor_surface = actor_surface_handle.Get();
  
    if (!actor_surface) {
-@@ -51,15 +53,17 @@
+@@ -50,15 +52,17 @@
    }
  
    return {std::make_unique<HistoryTool>(task_id, tool_delegate, *actor_surface,
@@ -105,7 +105,7 @@
  
  HistoryBackToolRequest::~HistoryBackToolRequest() = default;
  
-@@ -74,7 +78,7 @@
+@@ -73,7 +77,7 @@
      TaskId task_id,
      ToolDelegate& tool_delegate) const {
    return CreateHistoryTool(task_id, tool_delegate, GetActorSurfaceHandle(),
@@ -114,7 +114,7 @@
  }
  
  void HistoryBackToolRequest::Apply(ToolRequestVisitorFunctor& f) const {
-@@ -85,6 +89,14 @@
+@@ -84,6 +88,14 @@
    return kName;
  }
  
@@ -129,7 +129,7 @@
  bool HistoryBackToolRequest::RequiresUrlCheckInCurrentTab() const {
    // A history tool is tab scoped but navigates *away* from the current URL --
    // the destination URL is checked in HistoryTool::Validate().
-@@ -92,8 +104,10 @@
+@@ -91,8 +103,10 @@
  }
  
  HistoryForwardToolRequest::HistoryForwardToolRequest(
@@ -142,7 +142,7 @@
  
  HistoryForwardToolRequest::~HistoryForwardToolRequest() = default;
  
-@@ -108,7 +122,7 @@
+@@ -107,7 +121,7 @@
      TaskId task_id,
      ToolDelegate& tool_delegate) const {
    return CreateHistoryTool(task_id, tool_delegate, GetActorSurfaceHandle(),
@@ -151,7 +151,7 @@
  }
  
  void HistoryForwardToolRequest::Apply(ToolRequestVisitorFunctor& f) const {
-@@ -117,6 +131,14 @@
+@@ -116,6 +130,14 @@
  
  std::string_view HistoryForwardToolRequest::Name() const {
    return kName;
@@ -176,7 +176,7 @@
  #include "chrome/browser/actor/tools/tool.h"
  #include "chrome/browser/actor/tools/tool_callbacks.h"
  #include "chrome/browser/actor/tools/tool_request.h"
-@@ -41,7 +42,8 @@
+@@ -57,7 +58,8 @@
    HistoryTool(TaskId task_id,
                ToolDelegate& tool_delegate,
                ActorSurface& actor_surface,
@@ -186,7 +186,7 @@
    ~HistoryTool() override;
  
    // actor::Tool
-@@ -71,9 +73,11 @@
+@@ -87,9 +89,11 @@
    bool IsInvokeInProgress() const;
  
    int GetTargetOffset() const;
@@ -207,9 +207,9 @@
 +
 +#include <utility>
  
+ #include "base/auto_reset.h"
  #include "base/time/time.h"
- #include "chrome/browser/actor/actor_surface.h"
-@@ -39,15 +41,50 @@
+@@ -46,15 +48,50 @@
  HistoryTool::HistoryTool(TaskId task_id,
                           ToolDelegate& tool_delegate,
                           ActorSurface& actor_surface,
@@ -261,7 +261,7 @@
    // Get the navigation entry that would be navigated to.
    int offset = GetTargetOffset();
    content::NavigationEntry* entry =
-@@ -80,6 +117,12 @@
+@@ -87,6 +124,12 @@
  
  mojom::ActionResultPtr HistoryTool::TimeOfUseValidation(
      const optimization_guide::proto::AnnotatedPageContent* last_observation) {
@@ -274,7 +274,7 @@
    NavigationController& controller = web_contents()->GetController();
    mojom::ActionResultPtr result;
  
-@@ -120,7 +163,16 @@
+@@ -127,7 +170,17 @@
    // is manually dismissed by the user but we may want to provide automatic
    // resolution here.
  
@@ -287,8 +287,9 @@
 +          MakeResult(mojom::ActionResultCode::kHistoryNavigationEntryChanged));
 +      return;
 +    }
++    base::AutoReset<bool> starting(&starting_navigations_, true);
 +    pending_navigations_ = web_contents()->GetController().GoToIndex(*index);
 +  } else if (direction_ == Direction::kBack) {
+     base::AutoReset<bool> starting(&starting_navigations_, true);
      pending_navigations_ = web_contents()->GetController().GoBack();
    } else if (direction_ == Direction::kForward) {
-     pending_navigations_ = web_contents()->GetController().GoForward();

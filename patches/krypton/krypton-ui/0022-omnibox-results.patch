@@ -8,9 +8,9 @@
 # telemetry and page-context suppression retain Helium behavior.
 --- a/components/omnibox/browser/BUILD.gn
 +++ b/components/omnibox/browser/BUILD.gn
-@@ -416,6 +416,7 @@
+@@ -420,6 +420,7 @@
+     "//components/favicon_base",
      "//components/history_clusters/core",
-     "//components/history_embeddings/core",
      "//components/keyed_service/core",
 +    "//components/krypton_omnibox",
      "//components/metrics",

@@ -3,7 +3,7 @@ Windows utility. Keep profile ACLs, the speech sandbox and consent intact.
 
 --- a/chrome/browser/speech/chrome_speech_recognition_service.cc
 +++ b/chrome/browser/speech/chrome_speech_recognition_service.cc
-@@ -233,6 +233,11 @@
+@@ -224,6 +224,11 @@
  void ChromeSpeechRecognitionService::OnSodaInstalled(
      speech::LanguageCode /*language_code*/) {
    if (speech_recognition_service_.is_bound()) {
@@ -15,9 +15,9 @@ Windows utility. Keep profile ACLs, the speech sandbox and consent intact.
      speech_recognition_service_->SetSodaConfigPaths(
          ChromeSpeechRecognitionService::GetSodaConfigPaths());
    }
-@@ -366,6 +371,10 @@
-   speech_recognition_service_.reset_on_disconnect();
-   speech_recognition_service_.reset_on_idle_timeout(kIdleProcessTimeout);
+@@ -350,6 +355,10 @@
+   }
+   BindServiceRemote(std::move(pending_remote));
    if (speech_recognition_service_.is_bound()) {
 +#if BUILDFLAG(IS_WIN)
 +    speech_recognition_service_->SetKryptonModelFiles(
@@ -61,23 +61,22 @@ Windows utility. Keep profile ACLs, the speech sandbox and consent intact.
  #include "chrome/services/speech/soda/soda_client_impl.h"
  
 +#include <array>
+ #include <map>
  #include <tuple>
  
- #include "base/debug/dump_without_crashing.h"
-@@ -20,6 +21,12 @@
-     : lib_(library_path),
-       create_soda_func_(reinterpret_cast<CreateSodaFunction>(
-           lib_.GetFunctionPointer("CreateExtendedSodaAsync"))),
+@@ -45,6 +46,11 @@
+   base::ScopedNativeLibrary& lib = GetOrLoadSodaLibrary(library_path);
+   create_soda_func_ = reinterpret_cast<CreateSodaFunction>(
+       lib.GetFunctionPointer("CreateExtendedSodaAsync"));
 +#if BUILDFLAG(IS_WIN)
-+      create_with_model_files_func_(
-+          reinterpret_cast<CreateWithModelFilesFunction>(
-+              lib_.GetFunctionPointer(
-+                  "KryptonCreateExtendedSodaAsyncWithModelFiles"))),
++  create_with_model_files_func_ =
++      reinterpret_cast<CreateWithModelFilesFunction>(lib.GetFunctionPointer(
++          "KryptonCreateExtendedSodaAsyncWithModelFiles"));
 +#endif
-       delete_soda_func_(reinterpret_cast<DeleteSodaFunction>(
-           lib_.GetFunctionPointer("DeleteExtendedSodaAsync"))),
-       add_audio_func_(reinterpret_cast<AddAudioFunction>(
-@@ -116,6 +123,34 @@
+   delete_soda_func_ = reinterpret_cast<DeleteSodaFunction>(
+       lib.GetFunctionPointer("DeleteExtendedSodaAsync"));
+   add_audio_func_ = reinterpret_cast<AddAudioFunction>(
+@@ -142,6 +148,34 @@
    Destroy();
  
    soda_async_handle_ = create_soda_func_(config);
@@ -114,7 +113,15 @@ Windows utility. Keep profile ACLs, the speech sandbox and consent intact.
    }
 --- a/chrome/services/speech/soda/soda_client_impl.h
 +++ b/chrome/services/speech/soda/soda_client_impl.h
-@@ -30,16 +30,29 @@
+@@ -7,6 +7,7 @@
+ 
+ #include "base/files/file_path.h"
+ #include "base/memory/raw_ptr.h"
++#include "build/build_config.h"
+ #include "chrome/services/speech/soda/soda_async_impl.h"
+ #include "chrome/services/speech/soda/soda_client.h"
+ 
+@@ -30,14 +31,28 @@
    void Reset(const SerializedSodaConfig config,
               int sample_rate,
               int channel_count) override;
@@ -131,22 +138,21 @@ Windows utility. Keep profile ACLs, the speech sandbox and consent intact.
  
   private:
 +  void StartInstance(int sample_rate, int channel_count);
-   base::ScopedNativeLibrary lib_;
- 
++
    typedef void* (*CreateSodaFunction)(SerializedSodaConfig);
-   CreateSodaFunction create_soda_func_;
+   CreateSodaFunction create_soda_func_ = nullptr;
 +#if BUILDFLAG(IS_WIN)
 +  using CreateWithModelFilesFunction = void* (*)(SerializedSodaConfig,
 +                                                 const base::PlatformFile*,
 +                                                 size_t);
-+  CreateWithModelFilesFunction create_with_model_files_func_;
++  CreateWithModelFilesFunction create_with_model_files_func_ = nullptr;
 +#endif
  
    typedef void (*DeleteSodaFunction)(void*);
-   DeleteSodaFunction delete_soda_func_;
+   DeleteSodaFunction delete_soda_func_ = nullptr;
 --- a/chrome/services/speech/speech_recognition_recognizer_impl.cc
 +++ b/chrome/services/speech/speech_recognition_recognizer_impl.cc
-@@ -770,7 +770,21 @@
+@@ -815,7 +815,21 @@
    config.callback_handle =
        reinterpret_cast<void*>(static_cast<uintptr_t>(soda_client_id_));
    CHECK(soda_client_);

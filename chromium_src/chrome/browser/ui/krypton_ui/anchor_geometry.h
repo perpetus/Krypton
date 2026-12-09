@@ -10,7 +10,7 @@
 #include <optional>
 
 #include "base/containers/flat_map.h"
-#include "krypton_ui/abi.h"
+#include "krypton_ui/abi/core/window.h"
 #include "ui/gfx/geometry/point_f.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/gfx/geometry/rect_f.h"

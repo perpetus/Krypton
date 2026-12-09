@@ -12,9 +12,9 @@
 +#include "chrome/browser/ui/krypton_ui/quick_window.h"
 +#endif
  
- #include <stddef.h>
- 
-@@ -585,6 +588,40 @@
+ #include <algorithm>
+ #include <memory>
+@@ -594,6 +597,40 @@
        StartupBrowserCreator::GetSessionStartupPref(*command_line_, profile_),
        behavior_options);
  
@@ -57,7 +57,7 @@
    if (behavior == BrowserOpenBehavior::SYNCHRONOUS_RESTORE) {
 --- a/chrome/browser/ui/startup/BUILD.gn
 +++ b/chrome/browser/ui/startup/BUILD.gn
-@@ -388,6 +388,9 @@
+@@ -394,6 +394,9 @@
    deps += [
      "//chrome/browser/ui/krypton_ui:buildflags",
    ]

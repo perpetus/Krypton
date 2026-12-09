@@ -46,8 +46,8 @@ struct NativeCommand {
 
 constexpr NativeCommand kNativeCommands[] = {
     {kShortcutSplitGrid, IDS_KRYPTON_SHORTCUT_SPLIT_GRID, ui::VKEY_G},
-    {kShortcutSplitColumns, IDS_SPLIT_TAB_NEW_VERTICAL, ui::VKEY_V},
-    {kShortcutSplitRows, IDS_SPLIT_TAB_NEW_HORIZONTAL, ui::VKEY_H},
+    {kShortcutSplitColumns, IDS_KRYPTON_SHORTCUT_SPLIT_COLUMNS, ui::VKEY_V},
+    {kShortcutSplitRows, IDS_KRYPTON_SHORTCUT_SPLIT_ROWS, ui::VKEY_H},
     {kShortcutUnsplit, IDS_SPLIT_TAB_SEPARATE_VIEWS, ui::VKEY_U},
     {kShortcutSleepTab, IDS_KRYPTON_SHORTCUT_SLEEP_TAB, ui::VKEY_UNKNOWN},
     {kShortcutNewNote, IDS_KRYPTON_SHORTCUT_NEW_NOTE, ui::VKEY_UNKNOWN},
@@ -59,6 +59,8 @@ constexpr NativeCommand kNativeCommands[] = {
 
     {kShortcutToggleTopBarPin, IDS_KRYPTON_SHORTCUT_TOGGLE_TOP_BAR_PIN,
      ui::VKEY_F8, ui::EF_CONTROL_DOWN | ui::EF_SHIFT_DOWN},
+    {kShortcutToggleSidebar, IDS_KRYPTON_SHORTCUT_TOGGLE_SIDEBAR,
+     ui::VKEY_UNKNOWN},
 };
 
 constexpr KrShortcutEditResult kAccepted{KR_SHORTCUT_EDIT_OK, 0};
@@ -70,6 +72,9 @@ const NativeCommand *FindNativeCommand(int id) {
 }
 
 int Group(int command) {
+  if (command == kShortcutToggleSidebar) {
+    return IDS_KRYPTON_SHORTCUT_GROUP_TABS;
+  }
   if (FindNativeCommand(command)) {
     return IDS_KRYPTON_SHORTCUT_GROUP_KRYPTON;
   }

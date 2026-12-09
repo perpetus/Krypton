@@ -35,7 +35,7 @@ No inference or page text is sent to a server; pack downloads need a host action
  // Adds |provider| after the ones registered before it. Must be called before
 --- a/components/translate/content/browser/text_translator_host.cc
 +++ b/components/translate/content/browser/text_translator_host.cc
-@@ -67,8 +67,20 @@
+@@ -69,8 +69,20 @@
      std::vector<mojom::TextSegmentPtr> segments,
      TranslateTextCallback callback) {
    const TranslationBatchLimits limits = provider_->GetBatchLimits();
@@ -56,7 +56,7 @@ No inference or page text is sent to a server; pack downloads need a host action
      for (const mojom::TextRunPtr& run : segment->runs) {
        characters += run->text.size();
      }
-@@ -104,7 +116,13 @@
+@@ -106,7 +118,13 @@
  
    if (!session_) {
      session_ =
@@ -83,8 +83,9 @@ No inference or page text is sent to a server; pack downloads need a host action
  }  // namespace translate
 --- a/components/on_device_translation/service/translate_kit_client.cc
 +++ b/components/on_device_translation/service/translate_kit_client.cc
-@@ -351,8 +351,8 @@
-   std::string output;
+@@ -350,8 +350,9 @@
+   CHECK(client_->translator_translate_func_);
++  std::string output;
    if (client_->translator_translate_func_(
            translator_ptr_, TranslateKitInputText(text.c_str(), text.length()),
 -          TranslateCallback, reinterpret_cast<uintptr_t>(&text))) {
@@ -109,7 +110,7 @@ No inference or page text is sent to a server; pack downloads need a host action
  #endif  // BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
  
  #if BUILDFLAG(ENABLE_REQUEST_HEADER_INTEGRITY)
-@@ -176,8 +181,13 @@
+@@ -179,8 +184,13 @@
        local_network_access::IPAddressSpaceOverridesPrefsObserver>(
        g_browser_process->local_state());
  #if BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
@@ -123,7 +124,7 @@ No inference or page text is sent to a server; pack downloads need a host action
  #endif  // BUILDFLAG(ENABLE_ON_DEVICE_TRANSLATION)
  
  #if !BUILDFLAG(IS_ANDROID)
-@@ -275,6 +285,9 @@
+@@ -278,6 +288,9 @@
  }
  
  void GlobalFeatures::Init() {
@@ -135,7 +136,7 @@ No inference or page text is sent to a server; pack downloads need a host action
  
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -1623,6 +1623,9 @@
+@@ -1732,6 +1732,9 @@
      deps += [ "//chrome/browser/background/extensions" ]
    }
  
@@ -145,7 +146,7 @@ No inference or page text is sent to a server; pack downloads need a host action
    if (enable_on_device_translation) {
      deps += [
        "//chrome/browser/on_device_translation",
-@@ -1633,8 +1636,6 @@
+@@ -1742,8 +1745,6 @@
  
    if (is_win) {
      sources += [
@@ -154,7 +155,7 @@ No inference or page text is sent to a server; pack downloads need a host action
        "chrome_browser_main_win.cc",
        "chrome_browser_main_win.h",
        "font_prewarmer_tab_helper.cc",
-@@ -1644,6 +1645,8 @@
+@@ -1753,6 +1754,8 @@
        "platform_util_win.cc",
        "process_singleton_win.cc",
        "shell_integration_win.cc",
@@ -163,7 +164,7 @@ No inference or page text is sent to a server; pack downloads need a host action
      ]
  
      libs = [
-@@ -2243,7 +2246,7 @@
+@@ -2272,7 +2275,7 @@
        deps = []
      }
      deps += [
@@ -174,17 +175,10 @@ No inference or page text is sent to a server; pack downloads need a host action
    }
 --- a/third_party/blink/renderer/platform/runtime_enabled_features.json5
 +++ b/third_party/blink/renderer/platform/runtime_enabled_features.json5
-@@ -6811,13 +6811,13 @@
+@@ -7102,7 +7102,7 @@
+     },
      {
        name: "TranslationAPI",
-       status: {
--        "Win": "stable",
-+        "Win": "",
-         "Mac": "stable",
-         "Linux": "stable",
-         "ChromeOS": "stable",
-         "default": "",
-       },
 -      base_feature_status: "enabled",
 +      base_feature_status: "disabled",
        copied_from_base_feature_if: "overridden",
@@ -215,7 +209,7 @@ No inference or page text is sent to a server; pack downloads need a host action
  
  #include <memory>
  #include <vector>
-@@ -371,6 +375,15 @@
+@@ -362,6 +366,15 @@
    if (error_type != translate::TranslateErrors::NONE) {
      step = translate::TRANSLATE_STEP_TRANSLATE_ERROR;
    }
@@ -231,7 +225,7 @@ No inference or page text is sent to a server; pack downloads need a host action
  
  // Translate uses a bubble UI on desktop and the Message UI on Android (here)
  // and iOS (in ios/chrome/browser/translate/chrome_ios_translate_client.mm).
-@@ -517,6 +530,11 @@
+@@ -534,6 +547,11 @@
  // TranslateDriver::LanguageDetectionObserver implementation.
  void ChromeTranslateClient::OnLanguageDetermined(
      const translate::LanguageDetectionDetails& details) {

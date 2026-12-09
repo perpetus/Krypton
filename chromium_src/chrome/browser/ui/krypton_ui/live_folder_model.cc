@@ -1,6 +1,7 @@
 // Copyright 2026 The Krypton Authors
 // Use of this source code is governed by the GPL-3.0 license in LICENSE.
 #include "chrome/browser/ui/krypton_ui/live_folder_model.h"
+#include "krypton_ui/abi.h"
 
 #include <algorithm>
 #include <set>

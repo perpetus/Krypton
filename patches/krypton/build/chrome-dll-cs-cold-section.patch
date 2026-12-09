@@ -1,0 +1,38 @@
+# Place outlined code in a separate contribution on the opt-in final CS link.
+# The linker map records which contributions moved.
+--- a/chrome/BUILD.gn
++++ b/chrome/BUILD.gn
+@@ -430,6 +430,9 @@
+     krypton_chrome_dll_cs_profile_generate = false
+     krypton_chrome_dll_cs_profile_file = ""
+ 
++    # Emit split-outlined code after normal text for the final CS link.
++    krypton_chrome_dll_cs_cold_section = false
++
+     # Optional absolute raw-profile pattern compiled into the instrumented DLL.
+     # Renderers and some utilities get a filtered environment without
+     # LLVM_PROFILE_FILE; this default lets sandboxed processes write profiles.
+@@ -463,6 +466,9 @@
+           krypton_chrome_dll_lto_codegen_opt_level <= 3,
+       "Chrome DLL code generation level must be -1 (inherit) or zero through three.")
+ 
++  assert(!krypton_chrome_dll_cs_cold_section ||
++             krypton_chrome_dll_cs_profile_file != "",
++         "Cold section placement requires a CS profile.")
+   assert(krypton_chrome_dll_hot_cold_split_threshold >= -1,
+          "Chrome DLL hot/cold threshold must be -1 (inherit) or nonnegative.")
+   assert(krypton_chrome_dll_hot_cold_split_threshold == -1 ||
+@@ -602,6 +608,13 @@
+           "/WX:NO",
+         ]
+       }
++      if (krypton_chrome_dll_cs_cold_section) {
++        ldflags += [
++          "-mllvm:-enable-cold-section",
++          "-mllvm:-hotcoldsplit-cold-section-name=.text\$zz",
++          "/lldmap:chrome-cs-cold.lldmap",
++        ]
++      }
+       if (krypton_chrome_dll_hot_cold_split_threshold >= 0) {
+         ldflags += [ "-mllvm:-hotcoldsplit-threshold=$krypton_chrome_dll_hot_cold_split_threshold" ]
+       }

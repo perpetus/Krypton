@@ -8,7 +8,7 @@ profile, import, search, startup, download and Windows default-app ownership.
 
 --- a/chrome/browser/ui/startup/BUILD.gn
 +++ b/chrome/browser/ui/startup/BUILD.gn
-@@ -154,6 +154,7 @@
+@@ -158,6 +158,7 @@
      "//chrome/browser/signin",
      "//chrome/browser/sync",
      "//chrome/browser/sync:factories",
@@ -16,7 +16,7 @@ profile, import, search, startup, download and Windows default-app ownership.
      "//chrome/browser/ui:simple_message_box_headers",
      "//chrome/browser/ui/browser_window:create_browser_window",
      "//chrome/browser/ui/dialogs",
-@@ -164,6 +165,7 @@
+@@ -168,6 +169,7 @@
      "//chrome/common:non_code_constants",
      "//components/autofill/core/common",
      "//components/crash/core/app",
@@ -33,9 +33,9 @@ profile, import, search, startup, download and Windows default-app ownership.
 +
 +#include "chrome/browser/ui/krypton_ui/buildflags.h"
  
- #include <stddef.h>
- 
-@@ -671,7 +673,14 @@
+ #include <algorithm>
+ #include <memory>
+@@ -656,7 +658,14 @@
        base::CommandLine::ForCurrentProcess()->HasSwitch(switches::kNoFirstRun);
    if (!is_incognito_or_guest && !no_first_run) {
      if (!profile_->GetPrefs()->GetBoolean(prefs::kHeliumDidOnboarding)) {

@@ -3,7 +3,7 @@
 # hides that background to show the window's theme gradient behind the page.
 --- a/chrome/browser/ui/webui/new_tab_page/new_tab_page_handler.cc
 +++ b/chrome/browser/ui/webui/new_tab_page/new_tab_page_handler.cc
-@@ -186,7 +186,11 @@
+@@ -193,7 +193,11 @@
        ntp_custom_background_service
            ? ntp_custom_background_service->GetCustomBackground()
            : std::nullopt;
@@ -18,15 +18,33 @@
    // CWS theme is set.
 --- a/chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.cc
 +++ b/chrome/browser/ui/webui/new_tab_page/new_tab_page_ui.cc
-@@ -1394,9 +1394,8 @@
+@@ -352,9 +352,11 @@
    if (!web_contents() || !web_ui()) {
      return;
    }
--  const ui::ColorProvider& color_provider = web_contents()->GetColorProvider();
--  auto background_color = color_provider.GetColor(kColorNewTabPageBackground);
--  update.Set("backgroundColor", skia::SkColorToHexString(background_color));
-+  // Krypton: transparent, like NewTabPageHandler's theme color.
+-  content::WebUIDataSource::Update(
+-      Profile::FromWebUI(web_ui()), chrome::kChromeUINewTabPageHost,
+-      ntp::BuildBackgroundColorLoadTimeData(web_contents()));
++  auto update = ntp::BuildBackgroundColorLoadTimeData(web_contents());
 +  update.Set("backgroundColor", "transparent");
-   content::WebUIDataSource::Update(Profile::FromWebUI(web_ui()),
-                                    chrome::kChromeUINewTabPageHost,
-                                    std::move(update));
++  content::WebUIDataSource::Update(Profile::FromWebUI(web_ui()),
++                                   chrome::kChromeUINewTabPageHost,
++                                   std::move(update));
+ }
+ 
+ void NewTabPageUI::OnCustomBackgroundImageUpdated() {
+@@ -384,8 +386,9 @@
+ }
+ 
+ void NewTabPageUI::OnLoad() {
+-  content::WebUIDataSource::Update(
+-      profile_, chrome::kChromeUINewTabPageHost,
+-      ntp::BuildNavigationLoadTimeData(profile_, web_contents(),
+-                                       handlers_->module_id_details()));
+-}
++  auto update = ntp::BuildNavigationLoadTimeData(
++      profile_, web_contents(), handlers_->module_id_details());
++  update.Set("backgroundColor", "transparent");
++  content::WebUIDataSource::Update(profile_, chrome::kChromeUINewTabPageHost,
++                                   std::move(update));
++}

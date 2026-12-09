@@ -5,7 +5,7 @@ disabled. Never register or download Google speech components.
 
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -1724,6 +1724,9 @@
+@@ -1732,6 +1732,9 @@
      deps += [ "//chrome/browser/background/extensions" ]
    }
  
@@ -17,10 +17,10 @@ disabled. Never register or download Google speech components.
    }
 --- a/chrome/browser/browser_process_impl.cc
 +++ b/chrome/browser/browser_process_impl.cc
-@@ -45,7 +45,11 @@
- #include "build/build_config.h"
+@@ -48,7 +48,11 @@
  #include "build/chromeos_buildflags.h"
  #include "build/config/linux/dbus/buildflags.h"
+ #include "chrome/browser/accessibility/accessibility_prefs/accessibility_prefs_controller.h"
 +#if BUILDFLAG(IS_WIN)
 +#include "chrome/browser/krypton_speech/installer.h"
 +#else
@@ -29,7 +29,7 @@ disabled. Never register or download Google speech components.
  #include "chrome/browser/battery/battery_metrics.h"
  #include "chrome/browser/browser_process_platform_part.h"
  #include "chrome/browser/buildflags.h"
-@@ -575,15 +579,19 @@
+@@ -588,15 +592,19 @@
  #endif  // BUILDFLAG(IS_WIN)
  
    int max_connections_per_host = 0;
@@ -54,7 +54,7 @@ disabled. Never register or download Google speech components.
    }
  
    CHECK(!webrtc_event_log_manager_, base::NotFatalUntil::M162);
-@@ -1420,7 +1428,6 @@
+@@ -1438,7 +1446,6 @@
    return features_.get();
  }
  
@@ -62,7 +62,7 @@ disabled. Never register or download Google speech components.
  DownloadRequestLimiter* BrowserProcessImpl::download_request_limiter() {
    DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
    if (!download_request_limiter_.get()) {
-@@ -1772,14 +1779,15 @@
+@@ -1814,14 +1821,15 @@
  #endif
  
  // Create the global SodaInstaller instance.
@@ -82,21 +82,21 @@ disabled. Never register or download Google speech components.
    bool result = base::PathService::Get(chrome::DIR_USER_DATA, &user_data_dir);
 --- a/chrome/browser/speech/BUILD.gn
 +++ b/chrome/browser/speech/BUILD.gn
-@@ -115,6 +115,10 @@
-     "//mojo/public/cpp/bindings",
+@@ -117,6 +117,10 @@
      "//url",
    ]
-+
+ 
 +  if (is_win) {
 +    deps += [ "//chrome/browser/krypton_speech:local_speech" ]
 +  }
- 
++
    if (!is_android) {
      sources += [
+       "chrome_speech_recognition_service.cc",
 --- a/chrome/browser/speech/chrome_speech_recognition_service.cc
 +++ b/chrome/browser/speech/chrome_speech_recognition_service.cc
-@@ -35,6 +35,9 @@
- #include "mojo/public/cpp/bindings/pending_receiver.h"
+@@ -39,6 +39,9 @@
+ #include "mojo/public/cpp/bindings/pending_remote.h"
  #include "services/on_device_model/public/mojom/on_device_model.mojom.h"
  
 +#if BUILDFLAG(IS_WIN)
@@ -105,7 +105,7 @@ disabled. Never register or download Google speech components.
  #if BUILDFLAG(IS_CHROMEOS)
  #include "ash/constants/ash_features.h"
  #endif  // BUILDFLAG(IS_CHROMEOS)
-@@ -59,13 +62,16 @@
+@@ -63,13 +66,16 @@
    if (soda_installer) {
      soda_installer_observer_.Observe(soda_installer);
    }
@@ -123,7 +123,7 @@ disabled. Never register or download Google speech components.
    speech_recognition_contexts_.Add(this, std::move(receiver));
  }
  
-@@ -87,7 +93,6 @@
+@@ -91,7 +97,6 @@
      options->language = language_name;
    }
  
@@ -131,7 +131,7 @@ disabled. Never register or download Google speech components.
    BindSodaRecognizer(std::move(receiver), std::move(client), std::move(options),
                       std::move(callback));
  }
-@@ -103,6 +108,10 @@
+@@ -107,6 +112,10 @@
      int sample_rate,
      media::mojom::SpeechRecognitionOptionsPtr options,
      bool continuous) {
@@ -142,7 +142,7 @@ disabled. Never register or download Google speech components.
    const std::optional<std::string> requested_language =
        options ? options->language : std::nullopt;
    if (!ResolveSodaLanguageConfig(requested_language)) {
-@@ -181,7 +190,11 @@
+@@ -179,7 +188,11 @@
      BindRecognizerCallback callback) {
    const std::optional<std::string> requested_language =
        options ? options->language : std::nullopt;
@@ -153,8 +153,8 @@ disabled. Never register or download Google speech components.
 +#endif
      LaunchIfNotRunning(requested_language);
      if (speech_recognition_service_.is_bound()) {
-       if (!speech_recognition_context_remote_.is_bound() ||
-@@ -205,6 +218,10 @@
+       EnsureSpeechRecognitionContextBound();
+@@ -196,6 +209,10 @@
  void ChromeSpeechRecognitionService::BindAudioSourceSpeechRecognitionContext(
      mojo::PendingReceiver<media::mojom::AudioSourceSpeechRecognitionContext>
          receiver) {
@@ -165,7 +165,7 @@ disabled. Never register or download Google speech components.
    LaunchIfNotRunning();
  
    if (speech_recognition_service_.is_bound()) {
-@@ -253,8 +270,28 @@
+@@ -244,8 +261,28 @@
    speech_recognition_context_remote_.reset();
  
    PrefService* profile_prefs = user_prefs::UserPrefs::Get(context_);
@@ -195,7 +195,7 @@ disabled. Never register or download Google speech components.
    CHECK(global_prefs, base::NotFatalUntil::M162);
  
    std::optional<speech::SodaLanguagePackComponentConfig> language_config =
-@@ -301,6 +338,8 @@
+@@ -292,6 +329,8 @@
      }
    }
  
@@ -204,7 +204,7 @@ disabled. Never register or download Google speech components.
    content::ServiceProcessHost::Options options;
    options.WithDisplayName(IDS_UTILITY_PROCESS_SPEECH_RECOGNITION_SERVICE_NAME);
  #if BUILDFLAG(IS_LINUX) || BUILDFLAG(IS_CHROMEOS)
-@@ -338,6 +377,11 @@
+@@ -351,6 +390,11 @@
  
  base::flat_map<std::string, base::FilePath>
  ChromeSpeechRecognitionService::GetSodaConfigPaths() {
@@ -216,7 +216,7 @@ disabled. Never register or download Google speech components.
    base::flat_map<std::string, base::FilePath> config_file_paths;
    std::unordered_set<std::string_view> registered_language_packs;
    for (const auto& language : g_browser_process->local_state()->GetList(
-@@ -357,6 +401,7 @@
+@@ -370,6 +414,7 @@
    }
  
    return config_file_paths;
@@ -254,7 +254,7 @@ disabled. Never register or download Google speech components.
    // get the parameters for the device ID, then start audio capture.
 --- a/chrome/services/speech/speech_recognition_recognizer_impl.cc
 +++ b/chrome/services/speech/speech_recognition_recognizer_impl.cc
-@@ -374,7 +374,12 @@
+@@ -419,7 +419,12 @@
      : options_(std::move(options)),
        client_remote_(std::move(remote)),
        config_paths_(config_paths),
@@ -268,7 +268,7 @@ disabled. Never register or download Google speech components.
        mask_offensive_words_(mask_offensive_words),
        timestamp_estimator_(std::make_unique<SpeechTimestampEstimator>()),
        speech_recognition_service_(speech_recognition_service) {
-@@ -588,6 +593,8 @@
+@@ -633,6 +638,8 @@
        soda_client_->DidAudioPropertyChange(sample_rate_, channel_count_)) {
      ResetSoda();
    }
@@ -277,7 +277,7 @@ disabled. Never register or download Google speech components.
  
    soda_client_->AddAudio(reinterpret_cast<char*>(buffer->data.data()),
                           buffer_size);
-@@ -595,6 +602,13 @@
+@@ -640,6 +647,13 @@
  
  void SpeechRecognitionRecognizerImpl::OnLanguageChanged(
      const std::string& language) {
@@ -291,7 +291,7 @@ disabled. Never register or download Google speech components.
    std::optional<speech::SodaLanguagePackComponentConfig>
        language_component_config = GetLanguageComponentConfig(language);
    if (!language_component_config.has_value())
-@@ -632,6 +646,7 @@
+@@ -677,6 +691,7 @@
            &SpeechRecognitionRecognizerImpl::ResetSodaWithNewLanguage,
            weak_factory_.GetWeakPtr(),
            std::string(language_component_config.value().language_name)));
@@ -299,7 +299,7 @@ disabled. Never register or download Google speech components.
  }
  
  void SpeechRecognitionRecognizerImpl::OnMaskOffensiveWordsChanged(
-@@ -679,6 +694,15 @@
+@@ -724,6 +739,15 @@
    }
  
    // Initialize the SODA instance.
@@ -315,7 +315,7 @@ disabled. Never register or download Google speech components.
    auto api_key = google_apis::GetSodaAPIKey();
  
    // TODO(crbug.com/40162502): Use language from SpeechRecognitionOptions
-@@ -693,6 +717,7 @@
+@@ -738,6 +762,7 @@
                          ? language_config.value().language_name
                          : primary_language_name_]
            .AsUTF8Unsafe();
@@ -351,7 +351,7 @@ disabled. Never register or download Google speech components.
  
 --- a/media/base/media_switches.cc
 +++ b/media/base/media_switches.cc
-@@ -861,7 +861,7 @@
+@@ -856,7 +856,7 @@
  
  // Enables the On-Device Web Speech feature on supported devices.
  BASE_FEATURE(kOnDeviceWebSpeech,
@@ -360,20 +360,9 @@ disabled. Never register or download Google speech components.
               base::FEATURE_DISABLED_BY_DEFAULT
  #else
               base::FEATURE_ENABLED_BY_DEFAULT
---- a/third_party/blink/renderer/platform/runtime_enabled_features.json5
-+++ b/third_party/blink/renderer/platform/runtime_enabled_features.json5
-@@ -4052,7 +4052,7 @@
-     },
-     {
-       name: "InstallOnDeviceSpeechRecognition",
--      status: "stable",
-+      status: { "Win": "", "default": "stable" },
-     },
-     {
-       name: "IntegrityPolicyScript",
 --- a/tools/metrics/histograms/metadata/accessibility/enums.xml
 +++ b/tools/metrics/histograms/metadata/accessibility/enums.xml
-@@ -2585,6 +2585,8 @@
+@@ -2586,6 +2586,8 @@
    <int value="33" label="sv-SE"/>
    <int value="34" label="ru-RU"/>
    <int value="35" label="vi-VN"/>

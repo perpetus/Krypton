@@ -6,7 +6,7 @@
 
 #include <optional>
 
-#include "krypton_ui/abi.h"
+#include "krypton_ui/abi/core/window.h"
 
 namespace krypton_ui {
 

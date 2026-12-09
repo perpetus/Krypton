@@ -12,7 +12,7 @@
 #include "base/memory/raw_ref.h"
 #include "base/memory/weak_ptr.h"
 #include "base/types/expected.h"
-#include "krypton_ui/abi.h"
+#include "krypton_ui/abi/core/types.h"
 #include "ui/gfx/image/image_skia.h"
 
 namespace ui {

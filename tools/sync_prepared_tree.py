@@ -166,7 +166,12 @@ def sync(prepared, active, old_files, report_dir):
         if previous_payload.exists():
             old_files.update('third_party/ublock/' + name for name in inventory(previous_payload))
         removed_parents = set()
+        # An archive may change only the case of a path. On Windows, removing
+        # the old spelling would also remove the newly installed file.
+        retained_names = {os.path.normcase(name) for name in files}
         for name in sorted(old_files - files.keys()):
+            if os.path.normcase(name) in retained_names:
+                continue
             relative = PurePosixPath(name)
             if relative.is_absolute() or '..' in relative.parts or not relative.parts or relative.parts[0] == 'out':
                 raise ValueError(f'Refusing unsafe obsolete path: {name}')

@@ -56,9 +56,9 @@
     "name": "pcre2",
     "repository": "PCRE2Project/pcre2",
     "revision": "6f9d7c1373262c541324a16a358785b33ef116cf",
-    "url": "https://codeload.github.com/PCRE2Project/pcre2/zip/6f9d7c1373262c541324a16a358785b33ef116cf",
-    "sha256": "e865194164169c4d14a16fbc7c34ec4d91b8422b35ca5216b68d85be970c1603",
-    "size": 3812962,
+    "url": "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.49/pcre2-10.49.zip",
+    "sha256": "40fa9173e167648fb872beaaeab667c8778eb37fabeefffa99a7753edb1a9479",
+    "size": 3188438,
     "path": "pcre2",
     "version": "pcre2-10.49"
   }

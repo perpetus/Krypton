@@ -18,7 +18,7 @@
  #include "components/krypton_privacy_features/privacy_features.h"
  
  #include <algorithm>
-@@ -3104,6 +3109,11 @@
+@@ -3127,6 +3132,11 @@
  void ChromeContentBrowserClient::AppendExtraCommandLineSwitches(
      base::CommandLine* command_line,
      int child_process_id) {
@@ -57,7 +57,7 @@
  #include "components/krypton_privacy_features/privacy_features.h"
  
  #include <stddef.h>
-@@ -2010,6 +2018,17 @@
+@@ -2050,6 +2058,17 @@
                   : IDS_CONTENT_CONTEXT_OPENLINKNEWTAB);
      }
  
@@ -75,60 +75,57 @@
      if (show_open_in_new_window) {
        AddItemWithOptionalIcon(IDC_CONTENT_CONTEXT_OPENLINKNEWWINDOW,
                                IDS_CONTENT_CONTEXT_OPENLINKNEWWINDOW,
-@@ -2029,11 +2048,47 @@
+@@ -2069,10 +2088,45 @@
          auto [string_id, icon] =
              GetOpenLinkInSplitStringAndIcon(tab, GetBrowser());
  
--        if (tabs::kSplitViewHorizontalDirectAccess.Get() &&
--            !(tab && tab->IsSplit())) {
--          split_layout_submenu_ = std::make_unique<SplitViewLayoutMenuModel>(
--              base::BindOnce(&RenderViewContextMenu::OpenLinkInSplitView,
--                             base::Unretained(this)));
-+        bool krypton_snap_layouts = false;
+-        menu_model_.AddItemWithStringIdAndIcon(
+-            IDC_CONTENT_CONTEXT_OPENLINKSPLITVIEW, string_id,
+-            ui::ImageModel::FromVectorIcon(*icon, ui::kColorMenuIcon,
+-                                           kTabMenuIconSize));
 +#if BUILDFLAG(ENABLE_KRYPTON_UI)
 +        if (auto* view = BrowserView::GetBrowserViewForBrowser(GetBrowser());
-+            view && view->krypton_ui())
-+          krypton_snap_layouts = view->krypton_ui()->SnapLayoutsEnabled();
++            view && view->krypton_ui() &&
++            view->krypton_ui()->SnapLayoutsEnabled()) {
++          split_layout_submenu_ =
++              std::make_unique<krypton_ui::LinkSplitLayoutMenuModel>(
++                  base::BindOnce(
++                      [](RenderViewContextMenu* menu, KrSplitLayout layout) {
++                        const auto browser = menu->GetBrowser()->GetWeakPtr();
++                        const auto source =
++                            menu->source_web_contents_->GetWeakPtr();
++                        const int count = browser->GetTabStripModel()->count();
++                        menu->OpenLinkInSplitView(layout == KR_SPLIT_ROWS);
++                        if (browser && source &&
++                            browser->GetTabStripModel()->count() > count) {
++                          krypton_ui::SetMultiPageSplitLayout(source.get(),
++                                                              layout);
++                        }
++                      },
++                      base::Unretained(this)),
++                  base::BindRepeating(
++                      [](RenderViewContextMenu* menu) {
++                        return menu->IsCommandIdEnabled(
++                            IDC_CONTENT_CONTEXT_OPENLINKSPLITVIEW);
++                      },
++                      base::Unretained(this)));
++          menu_model_.AddSubMenuWithStringIdAndIcon(
++              IDC_CONTENT_CONTEXT_OPENLINKSPLITVIEW, string_id,
++              split_layout_submenu_.get(),
++              ui::ImageModel::FromVectorIcon(*icon, ui::kColorMenuIcon,
++                                             kTabMenuIconSize));
++        } else
 +#endif
-+        if (krypton_snap_layouts ||
-+            (tabs::kSplitViewHorizontalDirectAccess.Get() &&
-+             !(tab && tab->IsSplit()))) {
-+#if BUILDFLAG(ENABLE_KRYPTON_UI)
-+          if (krypton_snap_layouts) {
-+            split_layout_submenu_ =
-+                std::make_unique<krypton_ui::LinkSplitLayoutMenuModel>(
-+                    base::BindOnce(
-+                        [](RenderViewContextMenu* menu, KrSplitLayout layout) {
-+                          const auto browser = menu->GetBrowser()->GetWeakPtr();
-+                          const auto source =
-+                              menu->source_web_contents_->GetWeakPtr();
-+                          const int count =
-+                              browser->GetTabStripModel()->count();
-+                          menu->OpenLinkInSplitView(
-+                              layout == KR_SPLIT_ROWS
-+                                  ? split_tabs::SplitTabLayout::kStacked
-+                                  : split_tabs::SplitTabLayout::kSideBySide);
-+                          if (browser && source &&
-+                              browser->GetTabStripModel()->count() > count)
-+                            krypton_ui::SetMultiPageSplitLayout(source.get(),
-+                                                                layout);
-+                        },
-+                        base::Unretained(this)),
-+                    base::BindRepeating(
-+                        [](RenderViewContextMenu* menu) {
-+                          return menu->IsCommandIdEnabled(
-+                              IDC_CONTENT_CONTEXT_OPENLINKSPLITVIEW);
-+                        },
-+                        base::Unretained(this)));
-+          } else
-+#endif
-+            split_layout_submenu_ = std::make_unique<SplitViewLayoutMenuModel>(
-+                base::BindOnce(&RenderViewContextMenu::OpenLinkInSplitView,
-+                               base::Unretained(this)));
-           menu_model_.AddSubMenuWithStringIdAndIcon(
-               IDC_CONTENT_CONTEXT_OPENLINKSPLITVIEW, string_id,
-               split_layout_submenu_.get(),
-@@ -3550,7 +3605,26 @@
++        {
++          menu_model_.AddItemWithStringIdAndIcon(
++              IDC_CONTENT_CONTEXT_OPENLINKSPLITVIEW, string_id,
++              ui::ImageModel::FromVectorIcon(*icon, ui::kColorMenuIcon,
++                                             kTabMenuIconSize));
++        }
+ 
+         const int command_index =
+             menu_model_
+@@ -3619,7 +3673,26 @@
        return navigation_allowed && params_.link_url.is_valid() &&
               IsOpenLinkAllowedByDlp(params_.link_url);
  
@@ -155,7 +152,7 @@
        return navigation_allowed && params_.link_url.is_valid() &&
               params_.link_url.IsStandard() &&
               IsOpenLinkAllowedByDlp(params_.link_url);
-@@ -3852,6 +3926,22 @@
+@@ -3923,6 +3996,22 @@
  }
  
  void RenderViewContextMenu::ExecuteCommand(int id, int event_flags) {
@@ -178,7 +175,16 @@
    RenderViewContextMenuBase::ExecuteCommand(id, event_flags);
    if (command_executed_) {
      return;
-@@ -6074,7 +6164,18 @@
+@@ -6205,7 +6294,7 @@
+ #endif  // BUILDFLAG(IS_CHROMEOS)
+ 
+ #if !BUILDFLAG(IS_ANDROID)
+-void RenderViewContextMenu::OpenLinkInSplitView() {
++void RenderViewContextMenu::OpenLinkInSplitView(bool stacked) {
+   BrowserWindowInterface* const browser = GetBrowser();
+   CHECK(browser);
+   CHECK(browser->GetType() == BrowserWindowInterface::TYPE_NORMAL);
+@@ -6213,7 +6302,18 @@
    TabStripModel* const tab_strip_model = browser->GetTabStripModel();
    tabs::TabInterface* const source_tab =
        tabs::TabInterface::MaybeGetFromContents(source_web_contents_);
@@ -198,7 +204,7 @@
      // Navigate the inactive tab to the URL
      const split_tabs::SplitTabId split_id = source_tab->GetSplit().value();
      for (tabs::TabInterface* tab :
-@@ -6116,6 +6217,16 @@
+@@ -6256,6 +6356,16 @@
        return;
      }
  
@@ -207,14 +213,14 @@
 +    // outline.
 +    if (krypton_ui::RedirectNativeSplit(
 +            source_tab, tab_strip_model->GetTabAtIndex(new_tab_index),
-+            layout == split_tabs::SplitTabLayout::kStacked)) {
++            stacked)) {
 +      tab_strip_model->ActivateTabAt(new_tab_index);
 +      return;
 +    }
 +#endif
      // Create split and activate new tab.
      tab_strip_model->AddToNewSplit(
-         {new_tab_index}, split_tabs::SplitTabVisualData(layout),
+         {new_tab_index}, split_tabs::SplitTabVisualData(),
 --- a/chrome/browser/sessions/session_service_base.cc
 +++ b/chrome/browser/sessions/session_service_base.cc
 @@ -6,6 +6,7 @@
@@ -225,7 +231,7 @@
  #include "chrome/browser/ui/krypton_ui/workspace_session.h"
  #endif
  
-@@ -279,6 +280,11 @@
+@@ -280,6 +281,11 @@
  }
  
  void SessionServiceBase::TabInserted(WebContents* contents) {
@@ -237,7 +243,7 @@
    sessions::SessionTabHelper* session_tab_helper =
        sessions::SessionTabHelper::FromWebContents(contents);
    if (!ShouldTrackChangesToWindow(session_tab_helper->window_id())) {
-@@ -312,6 +318,10 @@
+@@ -313,6 +319,10 @@
  }
  
  void SessionServiceBase::TabClosing(WebContents* contents) {
@@ -248,7 +254,7 @@
    sessions::SessionTabHelper* session_tab_helper =
        sessions::SessionTabHelper::FromWebContents(contents);
    if (ShouldDeleteSessionStorageOnTabClosing(session_tab_helper->window_id())) {
-@@ -325,6 +335,11 @@
+@@ -326,6 +336,11 @@
  }
  
  void SessionServiceBase::TabRestored(WebContents* tab, bool pinned) {
@@ -260,7 +266,7 @@
    if (!is_saving_enabled_) {
      return;
    }
-@@ -615,6 +630,11 @@
+@@ -617,6 +632,11 @@
      std::optional<split_tabs::SplitTabId> split,
      bool is_pinned,
      IdToRange* tab_to_available_range) {
@@ -269,10 +275,10 @@
 +    return;
 +#endif
 +
-   DCHECK(tab);
-   DCHECK(window_id.is_valid());
+   CHECK(tab, base::NotFatalUntil::M163);
+   CHECK(window_id.is_valid(), base::NotFatalUntil::M163);
  
-@@ -740,7 +760,16 @@
+@@ -749,7 +769,16 @@
    command_storage_manager()->AppendRebuildCommand(
        sessions::CreateSetSelectedTabInWindowCommand(
            browser->GetSessionID(),
@@ -327,9 +333,9 @@
 +#include "chrome/browser/ui/krypton_ui/multi_page_commands.h"
 +#endif
  
+ #include <cstddef>
  #include <iterator>
- #include <numeric>
-@@ -310,6 +315,12 @@
+@@ -342,6 +347,12 @@
      if (opened_web_contents_index == TabStripModel::kNoTab) {
        return;
      }
@@ -356,7 +362,7 @@
  
  #include <algorithm>
  #include <memory>
-@@ -1772,6 +1777,14 @@
+@@ -1790,6 +1795,14 @@
    duplicated_tab_indices.erase(std::find(duplicated_tab_indices.begin(),
                                           duplicated_tab_indices.end(),
                                           active_index));
@@ -371,7 +377,7 @@
    model->AddToNewSplit(duplicated_tab_indices,
                         split_tabs::SplitTabVisualData(
                             *(model->GetSplitData(split)->visual_data())),
-@@ -1815,6 +1828,13 @@
+@@ -1833,6 +1846,13 @@
  void NewSplitTab(BrowserWindowInterface* browser,
                   split_tabs::SplitTabLayout layout,
                   split_tabs::SplitTabCreatedSource source) {
@@ -399,7 +405,7 @@
  
  #include <stddef.h>
  
-@@ -391,6 +396,16 @@
+@@ -404,6 +409,16 @@
    if (indices.empty()) {
      chrome::NewSplitTab(browser_, layout, source);
    } else {
@@ -442,7 +448,7 @@
  
  #include "base/check_deref.h"
  #include "base/feature_list.h"
-@@ -581,6 +588,26 @@
+@@ -616,6 +623,26 @@
                                    std::move(navigation_handle_callback));
    }
  
@@ -466,10 +472,10 @@
 +    return glance_params.navigated_or_inserted_contents;
 +  }
 +#endif
-   // If the source is already split, navigate the other pane instead of
-   // creating a new tab. Return |source| so that WebContentsImpl::OpenURL()
-   // sees new_contents == this and skips the DidOpenRequestedURL notification,
-@@ -926,6 +953,10 @@
+   tabs::TabInterface* const source_tab =
+       source ? tabs::TabInterface::MaybeGetFromContents(source) : nullptr;
+   const bool is_already_split =
+@@ -951,6 +978,10 @@
      bool* proceed_to_fire_unload) {
    unload_controller_->BeforeUnloadFired(web_contents, proceed,
                                          proceed_to_fire_unload);
@@ -495,7 +501,7 @@
  
  #include <algorithm>
  #include <memory>
-@@ -816,6 +822,11 @@
+@@ -828,6 +834,11 @@
          params->browser->GetTabStripModel()->GetActiveWebContents();
    }
  
@@ -507,60 +513,61 @@
    WebContents* contents_to_navigate_or_insert =
        params->contents_to_insert.get();
    if (params->switch_to_singleton_tab) {
-@@ -1012,6 +1023,11 @@
-             tabs::TabInterface::MaybeGetFromContents(params->source_contents));
-       }
-       contents_to_navigate_or_insert = tab_to_insert->GetContents();
+@@ -1063,6 +1074,11 @@
+               params->source_contents));
+         }
+         contents_to_navigate_or_insert = tab_to_insert->GetContents();
 +#if BUILDFLAG(ENABLE_KRYPTON_UI)
 +      if (params->krypton_glance)
 +        krypton_ui::SetTransientGlance(contents_to_navigate_or_insert, true,
 +                                       params->source_contents);
 +#endif
  
-       apps::SetAppIdForWebContents(params->browser->GetProfile(),
-                                    contents_to_navigate_or_insert,
-@@ -1131,18 +1147,26 @@
-           visual_data = GetWindowOpenSplitTabVisualData(params->window_features,
-                                                         new_tab_first);
-         }
--        const split_tabs::SplitTabId split_id = tab_strip_model->AddToNewSplit(
--            {new_tab_index}, visual_data,
--            split_tabs::SplitTabCreatedSource::kLinkClick);
--        // AddToNewSplit() orders the split by tab strip index, which normally
--        // puts the new tab second. For window.open() split tab requests,
--        // reverse the split if the new tab should be first. The ratio in
--        // `visual_data` already accounts for this order.
--        if (params->window_features.is_split &&
--            new_tab_first !=
--                (tab_strip_model->GetSplitData(split_id)->ListTabs()[0] ==
--                 new_tab)) {
--          tab_strip_model->ReverseTabsInSplit(split_id);
+         apps::SetAppIdForWebContents(params->browser->GetProfile(),
+                                      contents_to_navigate_or_insert,
+@@ -1184,19 +1200,26 @@
+             visual_data = GetWindowOpenSplitTabVisualData(
+                 params->window_features, new_tab_first);
+           }
+-          const split_tabs::SplitTabId split_id =
+-              tab_strip_model->AddToNewSplit(
+-                  {new_tab_index}, visual_data,
+-                  split_tabs::SplitTabCreatedSource::kLinkClick);
+-          // AddToNewSplit() orders the split by tab strip index, which normally
+-          // puts the new tab second. For window.open() split tab requests,
+-          // reverse the split if the new tab should be first. The ratio in
+-          // `visual_data` already accounts for this order.
+-          if (params->window_features.is_split &&
+-              new_tab_first !=
+-                  (tab_strip_model->GetSplitData(split_id)->ListTabs()[0] ==
+-                   new_tab)) {
+-            tab_strip_model->ReverseTabsInSplit(split_id);
 +#if BUILDFLAG(ENABLE_KRYPTON_UI)
-+        // Keep explicit window.open geometry on the native split path.
-+        if (params->window_features.is_split ||
-+            !krypton_ui::RedirectNativeSplit(active_tab, new_tab, false))
++          // Keep explicit window.open geometry on the native split path.
++          if (params->window_features.is_split ||
++              !krypton_ui::RedirectNativeSplit(active_tab, new_tab, false))
 +#endif
-+        {
-+          const split_tabs::SplitTabId split_id =
-+              tab_strip_model->AddToNewSplit(
-+                  {new_tab_index}, visual_data,
-+                  split_tabs::SplitTabCreatedSource::kLinkClick);
-+          // AddToNewSplit() orders the split by tab strip index, which normally
-+          // puts the new tab second. For window.open() split tab requests,
-+          // reverse the split if the new tab should be first. The ratio in
-+          // `visual_data` already accounts for this order.
-+          if (params->window_features.is_split &&
-+              new_tab_first !=
-+                  (tab_strip_model->GetSplitData(split_id)->ListTabs()[0] ==
-+                   new_tab)) {
-+            tab_strip_model->ReverseTabsInSplit(split_id);
-+          }
++          {
++            const split_tabs::SplitTabId split_id =
++                tab_strip_model->AddToNewSplit(
++                    {new_tab_index}, visual_data,
++                    split_tabs::SplitTabCreatedSource::kLinkClick);
++            // AddToNewSplit() orders the split by tab strip index, which normally
++            // puts the new tab second. For window.open() split tab requests,
++            // reverse the split if the new tab should be first. The ratio in
++            // `visual_data` already accounts for this order.
++            if (params->window_features.is_split &&
++                new_tab_first !=
++                    (tab_strip_model->GetSplitData(split_id)->ListTabs()[0] ==
++                     new_tab)) {
++              tab_strip_model->ReverseTabsInSplit(split_id);
++            }
+           }
          }
-       }
-       if (new_tab) {
+         if (new_tab) {
 --- a/chrome/browser/ui/navigator/browser_navigator_params.h
 +++ b/chrome/browser/ui/navigator/browser_navigator_params.h
-@@ -92,6 +92,10 @@
+@@ -93,6 +93,10 @@
    NavigateParams(NavigateParams&& params);
  
    ~NavigateParams();
@@ -584,8 +591,8 @@
  
  #include "base/check_deref.h"
  #include "base/time/time.h"
-@@ -27,6 +31,14 @@
- #include "content/public/browser/web_contents.h"
+@@ -28,6 +32,14 @@
+ #include "ui/gfx/range/range.h"
  
  namespace {
 +int SessionActiveIndex(TabStripModel& model) {
@@ -599,7 +606,7 @@
  
  void UpdateTabGroupSessionMetadata(Profile& profile,
                                     TabStripModel& tab_strip_model,
-@@ -99,7 +111,7 @@
+@@ -120,7 +132,7 @@
          SessionServiceBase* service = GetSessionService();
          if (service) {
            service->TabInserted(contents.contents);
@@ -608,7 +615,7 @@
            if (contents.index < new_active_index) {
              service->SetSelectedTabInWindow(session_id_, new_active_index);
            }
-@@ -119,7 +131,7 @@
+@@ -140,7 +152,7 @@
            SessionServiceBase* service_existing = GetSessionServiceIfExisting();
            if (service_existing) {
              service_existing->SetSelectedTabInWindow(
@@ -617,7 +624,7 @@
            }
            SyncHistoryWithTabs(0);
          }
-@@ -144,7 +156,7 @@
+@@ -165,7 +177,7 @@
        SyncHistoryWithTabs(replace->index);
        if (session_service) {
          session_service->TabInserted(replace->new_contents);
@@ -626,7 +633,7 @@
          if (replace->index < new_active_index) {
            session_service->SetSelectedTabInWindow(session_id_,
                                                    new_active_index);
-@@ -172,10 +184,16 @@
+@@ -193,10 +205,16 @@
    SessionServiceBase* service = GetSessionServiceIfExisting();
    if (service && !tab_strip_model->closing_all()) {
      service->SetSelectedTabInWindow(session_id_,
@@ -645,7 +652,7 @@
          base::Time::Now());
    }
  }
-@@ -299,7 +317,11 @@
+@@ -346,7 +364,11 @@
             tab_strip_model_->GetTabAtIndex(index));
         it != tab_strip_model_->end(); ++it) {
      content::WebContents* web_contents = it->GetContents();
@@ -660,7 +667,7 @@
          service->SetPinnedState(session_id_, tab_id, it->IsPinned());
 --- a/chrome/browser/ui/tabs/BUILD.gn
 +++ b/chrome/browser/ui/tabs/BUILD.gn
-@@ -388,6 +388,7 @@
+@@ -384,6 +384,7 @@
      ]
  
      deps = [
@@ -683,7 +690,7 @@
  
  #include <algorithm>
  #include <cstddef>
-@@ -1007,7 +1013,11 @@
+@@ -1103,7 +1109,11 @@
    // database.
  
    std::optional<SessionID> id;
@@ -696,7 +703,7 @@
      id = delegate_->CreateHistoricalTab(tab->GetContents());
    }
  
-@@ -1396,6 +1406,11 @@
+@@ -1519,6 +1529,11 @@
  
  void TabStripModel::CloseWebContents(content::WebContents* contents,
                                       uint32_t close_types) {
@@ -708,7 +715,7 @@
    ReentrancyCheck::ValidateNotReentrant(&reentrancy_guard_);
  
    CHECK(contents);
-@@ -1489,6 +1504,14 @@
+@@ -1620,6 +1635,14 @@
  }
  
  int TabStripModel::SetTabPinned(int index, bool pinned) {
@@ -723,19 +730,19 @@
    ReentrancyCheck reentrancy_check(&reentrancy_guard_);
    CHECK(ContainsIndex(index));
  
-@@ -2016,6 +2039,11 @@
- void TabStripModel::UpdateTabInSplit(tabs::TabInterface* split_tab,
-                                      int update_index,
+@@ -2149,6 +2172,11 @@
+ void TabStripModel::UpdateTabInSplit(tabs::TabHandle split_tab,
+                                      tabs::TabHandle update_tab,
                                       SplitUpdateType update_type) {
 +#if BUILDFLAG(ENABLE_KRYPTON_UI)
-+  if (ContainsIndex(update_index))
-+    krypton_ui::ReleaseMultiPageMemberForNativeSplit(
-+        GetTabAtIndex(update_index));
++  if (auto* tab = update_tab.Get(); tab && GetIndexOfTab(tab) != kNoTab) {
++    krypton_ui::ReleaseMultiPageMemberForNativeSplit(tab);
++  }
 +#endif
    ReentrancyCheck reentrancy_check(&reentrancy_guard_);
  
-   tabs::TabInterface* update_tab = GetTabAtIndex(update_index);
-@@ -2056,6 +2084,14 @@
+   tabs::TabInterface* split_tab_ptr = split_tab.Get();
+@@ -2195,6 +2223,14 @@
      std::vector<int> indices,
      split_tabs::SplitTabVisualData visual_data,
      split_tabs::SplitTabCreatedSource source) {
@@ -750,7 +757,7 @@
    ReentrancyCheck reentrancy_check(&reentrancy_guard_);
  
    CHECK(indices.size() == 1u || indices.size() == 2u)
-@@ -2099,6 +2135,11 @@
+@@ -2237,6 +2273,11 @@
  void TabStripModel::RestoreSplit(split_tabs::SplitTabId split_id,
                                   const std::vector<int>& indices,
                                   split_tabs::SplitTabVisualData visual_data) {
@@ -762,7 +769,7 @@
    ReentrancyCheck reentrancy_check(&reentrancy_guard_);
    CHECK(std::ranges::is_sorted(indices));
    CHECK_EQ(indices.size(), 2u);
-@@ -4264,6 +4305,21 @@
+@@ -4613,6 +4654,21 @@
    for (content::WebContents* contents : items) {
      tabs::TabInterface* tab = GetTabForWebContents(contents);
      if (IsTabClosable(tab)) {
@@ -784,7 +791,7 @@
        filtered_items.push_back(contents);
      } else {
        for (auto& observer : observers_) {
-@@ -4474,6 +4530,15 @@
+@@ -4838,6 +4894,15 @@
      const tabs::TabStripModelSelectionState& new_model,
      TabStripModelObserver::ChangeReason reason,
      bool triggered_by_other_operation) {
@@ -800,7 +807,7 @@
    bool exited_focus = false;
    if (std::optional<tab_groups::TabGroupId> focused_group = GetFocusedGroup();
        focused_group.has_value()) {
-@@ -4498,8 +4563,19 @@
+@@ -4862,8 +4927,19 @@
  
    if (selection_model_.active_tab() && new_model.active_tab() &&
        selection_model_.active_tab() != new_model.active_tab()) {
@@ -824,7 +831,7 @@
        static_cast<tabs::TabModel*>(GetActiveTab())
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -3207,6 +3207,7 @@
+@@ -3220,6 +3220,7 @@
    sources = [ "multi_contents_view.cc" ]
    public_deps = [ ":multi_contents_view" ]
    deps = [
@@ -842,7 +849,7 @@
  #include "chrome/browser/ui/krypton_ui/native_location_bar.h"
  #include "chrome/browser/ui/krypton_ui/native_toolbar.h"
  #include "ui/views/controls/message_box_view.h"
-@@ -1375,6 +1376,19 @@
+@@ -1377,6 +1378,19 @@
  }
  
  gfx::Rect BrowserView::GetFindBarBoundingBox() const {
@@ -862,7 +869,7 @@
    gfx::Rect contents_bounds = multi_contents_view_->ConvertRectToWidget(
        multi_contents_view_->GetLocalBounds());
  
-@@ -2147,6 +2161,13 @@
+@@ -2183,6 +2197,13 @@
                                       content::WebContents* new_contents,
                                       int index,
                                       int reason) {
@@ -876,7 +883,7 @@
    CHECK(new_contents, base::NotFatalUntil::M162);
    TRACE_EVENT0("ui", "BrowserView::OnActiveTabChanged");
    views::WebView* active_contents_view = GetActiveContentsWebView();
-@@ -2168,7 +2189,7 @@
+@@ -2204,7 +2225,7 @@
    // the WebContents window.
    bool change_tab_contents =
        active_contents_view->web_contents() != new_contents &&
@@ -885,7 +892,7 @@
  
    bool will_restore_focus = !browser_->GetTabStripModel()->closing_all() &&
                              GetWidget()->IsVisible() &&
-@@ -2220,7 +2241,8 @@
+@@ -2256,7 +2277,8 @@
    // When switching tabs within a split, we want to layout to be done
    // asynchronously in order to ensure the input events are triggered at the
    // expected position.
@@ -895,7 +902,7 @@
  
    if (!IsFullscreen() || !tab_change_in_split_view) {
      RevealTopContainerIfNeeded();
-@@ -3688,6 +3710,12 @@
+@@ -3742,6 +3764,12 @@
  }
  
  WebContentsModalDialogHost* BrowserView::GetWebContentsModalDialogHost() {
@@ -908,7 +915,7 @@
    return GetBrowserViewLayout()->GetWebContentsModalDialogHost();
  }
  
-@@ -4721,6 +4749,19 @@
+@@ -4781,6 +4809,19 @@
  }
  
  std::vector<ContentsWebView*> BrowserView::GetAllVisibleContentsWebViews() {
@@ -928,7 +935,7 @@
    std::vector<ContentsWebView*> contents_views;
    contents_views.push_back(multi_contents_view_->GetActiveContentsView());
    ContentsWebView* inactive_contents_view =
-@@ -5795,6 +5836,12 @@
+@@ -5868,6 +5909,12 @@
  }
  
  bool BrowserView::MaybeUpdateSplitView(content::WebContents* contents) {
@@ -941,7 +948,7 @@
    const bool current_state = multi_contents_view_->IsInSplitView();
    const tabs::TabInterface* const new_tab =
        contents ? tabs::TabInterface::GetFromContents(contents) : nullptr;
-@@ -5818,6 +5865,24 @@
+@@ -5891,6 +5938,24 @@
  }
  
  bool BrowserView::MaybeUpdateDevtools(content::WebContents* contents) {
@@ -1300,7 +1307,7 @@
  }
 --- a/content/renderer/render_frame_impl.cc
 +++ b/content/renderer/render_frame_impl.cc
-@@ -5860,6 +5860,13 @@
+@@ -5855,6 +5855,13 @@
    // process: DownloadURL handles downloads, OpenURL handles all navigations
    // that will end up in a different tab/window, and BeginNavigation handles
    // everything else.
@@ -1326,7 +1333,7 @@
  };
 --- a/third_party/blink/renderer/core/html/html_anchor_element.cc
 +++ b/third_party/blink/renderer/core/html/html_anchor_element.cc
-@@ -398,6 +398,7 @@
+@@ -399,6 +399,7 @@
      ResourceRequest request,
      NavigationPolicy navigation_policy,
      bool is_trusted,
@@ -1334,7 +1341,7 @@
      base::TimeTicks platform_time_stamp,
      KURL completed_url) {
    LocalDOMWindow* window = GetDocument().domWindow();
-@@ -426,8 +427,10 @@
+@@ -436,8 +437,10 @@
                                                       completed_url, *window);
  
    frame_request.SetTriggeringEventInfo(
@@ -1347,7 +1354,7 @@
    frame_request.SetInputStartTime(platform_time_stamp);
  
    Frame* target_frame =
-@@ -539,6 +542,10 @@
+@@ -549,6 +552,10 @@
    base::OnceClosure navigate_closure = blink::BindOnce(
        &HTMLAnchorElementBase::NavigateToHyperlink, WrapWeakPersistent(this),
        std::move(request), navigation_policy, event.isTrusted(),
@@ -1370,7 +1377,7 @@
    void HandleClick(MouseEvent&);
 --- a/third_party/blink/renderer/core/loader/document_loader.cc
 +++ b/third_party/blink/renderer/core/loader/document_loader.cc
-@@ -1743,8 +1743,10 @@
+@@ -1756,8 +1756,10 @@
    UserNavigationInvolvement involvement = UserNavigationInvolvement::kNone;
    if (is_browser_initiated) {
      involvement = UserNavigationInvolvement::kBrowserUI;
@@ -1385,7 +1392,7 @@
  
 --- a/third_party/blink/renderer/core/loader/frame_loader.cc
 +++ b/third_party/blink/renderer/core/loader/frame_loader.cc
-@@ -938,8 +938,10 @@
+@@ -941,8 +941,10 @@
      auto* params = MakeGarbageCollected<NavigateEventDispatchParams>(
          url, NavigateEventType::kCrossDocument, frame_load_type);
      params->source_element = request.GetSourceElement();
@@ -1398,3 +1405,15 @@
        params->involvement = UserNavigationInvolvement::kActivation;
      }
      if (frame_->DomWindow()->navigation()->DispatchNavigateEvent(params) !=
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.h
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.h
+@@ -560,7 +560,8 @@
+   // next to the active tab. If the active tab is already in the split view,
+   // then the tab that wasn't the source of the link will be navigated to the
+   // link instead.
+-  void OpenLinkInSplitView();
++  void OpenLinkInSplitView(bool stacked = false);
++  std::unique_ptr<ui::SimpleMenuModel> split_layout_submenu_;
+ #endif  // !BUILDFLAG(IS_ANDROID)
+ 
+   // The destination URL to use if the user tries to search for or navigate to

@@ -6,20 +6,24 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 #include "base/containers/flat_map.h"
 #include "base/functional/callback.h"
 #include "base/memory/raw_ref.h"
 #include "base/memory/weak_ptr.h"
 #include "base/types/expected.h"
-#include "chrome/browser/ui/krypton_ui/command_bar_entry.h"
 #include "chrome/browser/ui/location_bar/location_bar.h"
 #include "components/security_state/core/security_state.h"
-#include "krypton_ui/abi.h"
+#include "krypton_ui/abi/core/types.h"
+#include "ui/base/window_open_disposition.h"
 
 class BrowserWindowInterface;
-class OmniboxController;
+struct KrAddressState;
 namespace ui {
 class ImageModel;
 }
@@ -28,6 +32,7 @@ class View;
 }
 
 namespace krypton_ui {
+struct CommandBarEntry;
 class ControlAnchors;
 class WindowSession;
 
@@ -119,52 +124,51 @@ class NativeLocationBar final : public LocationBar {
   LocationBarTesting* GetLocationBarForTesting() override;
 
  private:
-  class Editor;
-  class Popup;
-  struct Snapshot;
-  void PublishEdit();
-  void PublishSuggestions();
-  void PublishSuggestionSnapshot(const CommandBarEntry* selected_command,
-                                 std::optional<size_t> deleted_selection);
-  void ScheduleSuggestions();
-  void PublishSelection();
-  void DeleteSuggestionBySnapshot(uint32_t request,
-                                  uint64_t generation,
-                                  uint64_t edit_revision,
-                                  size_t index);
-  void DeletePopupLine(size_t source, size_t display_index);
-  bool CommandQuery() const;
-  std::optional<size_t> selected_command_;
-  CommandProvider command_provider_;
-  bool launcher_ = false;
+   class Controller;
+   class Editor;
+   class Popup;
+   struct Snapshot;
+   void PublishEdit();
+   void PublishSuggestions();
+   void PublishSuggestionSnapshot(const CommandBarEntry *selected_command,
+                                  std::optional<size_t> deleted_selection);
+   void ScheduleSuggestions();
+   void PublishSelection();
+   void DeleteSuggestionBySnapshot(uint32_t request, uint64_t generation,
+                                   uint64_t edit_revision, size_t index);
+   void DeletePopupLine(size_t source, size_t display_index);
+   bool CommandQuery() const;
+   std::optional<size_t> selected_command_;
+   CommandProvider command_provider_;
+   bool launcher_ = false;
 
-  const raw_ref<BrowserWindowInterface> browser_;
-  const raw_ref<LocationBarModel> location_model_;
-  const raw_ref<WindowSession> session_;
-  const raw_ref<ControlAnchors> anchors_;
-  const raw_ref<views::View> host_;
-  const base::RepeatingClosure changed_;
-  const base::RepeatingCallback<base::expected<KrImageId, std::string>(
-      const ui::ImageModel&)>
-      images_;
-  const base::RepeatingCallback<void(KrImageId)> release_image_;
-  bool suggestions_pending_ = false;
-  bool deleting_suggestion_ = false;
-  std::unique_ptr<OmniboxController> controller_;
-  std::unique_ptr<Editor> editor_;
-  std::unique_ptr<Popup> popup_;
-  base::flat_map<uint64_t, std::unique_ptr<Snapshot>> snapshots_;
-  uint32_t request_ = 0;
-  uint64_t generation_ = 0;
-  uint64_t edit_revision_ = 0;
-  bool open_ = false;
-  bool focused_ = false;
-  bool query_started_ = false;
-  bool initial_steady_ = false, accept_control_ = false;
-  size_t visible_result_count_ = 0;
-  bool toolbar_visible_ = true;
-  security_state::SecurityLevel security_level_ = security_state::NONE;
-  base::WeakPtrFactory<NativeLocationBar> weak_factory_{this};
+   const raw_ref<BrowserWindowInterface> browser_;
+   const raw_ref<LocationBarModel> location_model_;
+   const raw_ref<WindowSession> session_;
+   const raw_ref<ControlAnchors> anchors_;
+   const raw_ref<views::View> host_;
+   const base::RepeatingClosure changed_;
+   const base::RepeatingCallback<base::expected<KrImageId, std::string>(
+       const ui::ImageModel &)>
+       images_;
+   const base::RepeatingCallback<void(KrImageId)> release_image_;
+   bool suggestions_pending_ = false;
+   bool deleting_suggestion_ = false;
+   std::unique_ptr<Controller> controller_;
+   std::unique_ptr<Editor> editor_;
+   std::unique_ptr<Popup> popup_;
+   base::flat_map<uint64_t, std::unique_ptr<Snapshot>> snapshots_;
+   uint32_t request_ = 0;
+   uint64_t generation_ = 0;
+   uint64_t edit_revision_ = 0;
+   bool open_ = false;
+   bool focused_ = false;
+   bool query_started_ = false;
+   bool initial_steady_ = false, accept_control_ = false;
+   size_t visible_result_count_ = 0;
+   bool toolbar_visible_ = true;
+   security_state::SecurityLevel security_level_ = security_state::NONE;
+   base::WeakPtrFactory<NativeLocationBar> weak_factory_{this};
 };
 }  // namespace krypton_ui
 

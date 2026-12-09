@@ -2,6 +2,7 @@
 #define CHROME_BROWSER_KRYPTON_AGENT_RESEARCH_LOAD_H_
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -24,6 +25,7 @@ class Profile;
 
 namespace actor {
 class ActorKeyedService;
+class ScopedHeadlessActorSurface;
 }
 
 namespace krypton_agent {
@@ -81,6 +83,7 @@ class ResearchLoad final : public content::WebContentsDelegate,
   RedirectCheck check_redirect_;
   Completion completion_;
   actor::ActorSurfaceHandle surface_;
+  std::unique_ptr<actor::ScopedHeadlessActorSurface> owned_surface_;
   actor::TaskId task_id_;
   std::optional<int64_t> navigation_id_;
   std::optional<Result> navigation_failure_;

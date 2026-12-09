@@ -1,7 +1,7 @@
 # Krypton: expose a semantic user-content marker in page extraction without copying DOM attributes.
 --- a/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
 +++ b/third_party/blink/renderer/modules/content_extraction/ai_page_content_agent.cc
-@@ -2877,7 +2877,8 @@
+@@ -2859,7 +2859,8 @@
      }
    }
  
@@ -11,7 +11,7 @@
      return false;
    }
  
-@@ -3167,6 +3168,28 @@
+@@ -3149,6 +3150,28 @@
    const ax::mojom::blink::Role aria_role =
        element ? AXObject::DetermineRawAriaRole(*element)
                : ax::mojom::blink::Role::kUnknown;
@@ -42,7 +42,7 @@
  
 --- a/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
 +++ b/third_party/blink/public/mojom/content_extraction/ai_page_content.mojom
-@@ -659,6 +659,9 @@
+@@ -667,6 +667,9 @@
    // Indicates whether the contents of this element have been determined to be
    // an ad.
    bool is_ad_related;
@@ -54,24 +54,28 @@
  // A semantic chunk of information on a page. It can represent text, structured
 --- a/components/optimization_guide/proto/features/common_quality_data.proto
 +++ b/components/optimization_guide/proto/features/common_quality_data.proto
-@@ -282,3 +282,3 @@
+@@ -279,7 +279,7 @@
+   ContentAttributes content_attributes = 2 [features = { field_presence: EXPLICIT }];
+ }
+ 
 -// Next ID: 31
 +// Next ID: 32
  message ContentAttributes {
    oneof content_data {
-@@ -378,6 +378,9 @@
+     // Only set if attribute_type is CONTENT_ATTRIBUTE_TEXT.
+@@ -377,6 +377,9 @@
+ 
    // Redaction decision for the node.
    RedactionDecision redaction_decision = 29 [features = { field_presence: EXPLICIT }];
- 
++
 +  // Markup supplied a user-authored content signal for this node.
 +  bool user_generated_content = 31 [features = { field_presence: EXPLICIT }];
-+
+ 
    reserved 5, 6, 7, 17, 18, 1, 22;
  }
- 
 --- a/components/optimization_guide/content/browser/page_content_proto_util.cc
 +++ b/components/optimization_guide/content/browser/page_content_proto_util.cc
-@@ -996,6 +996,9 @@
+@@ -1006,6 +1006,9 @@
    }
  
    proto_attributes->set_is_ad_related(mojom_attributes.is_ad_related);
@@ -83,17 +87,17 @@
  }
 --- a/components/policy/resources/templates/policies.yaml
 +++ b/components/policy/resources/templates/policies.yaml
-@@ -1495,6 +1495,7 @@
-   1494: ManagedClientCertificateForBrowserConfig
-   1495: ManagedClientCertificateForUserConfig
-   1496: GeminiEnterpriseUrl
-+  1497: KryptonAgentSiteAllowlist
+@@ -1498,6 +1498,7 @@
+   1497: ""
+   1498: ""
+   1499: SearchFromDesktopEnabled
++  1500: KryptonAgentSiteAllowlist
  
  atomic_groups:
    1: Homepage
 --- a/chrome/browser/policy/configuration_policy_handler_list_factory.cc
 +++ b/chrome/browser/policy/configuration_policy_handler_list_factory.cc
-@@ -2666,6 +2666,11 @@
+@@ -2664,6 +2664,11 @@
    handlers->AddHandler(
        std::make_unique<bookmarks::ManagedBookmarksPolicyHandler>(
            chrome_schema));

@@ -12,6 +12,8 @@
 #include "base/win/windows_types.h"
 #include "chrome/browser/ui/krypton_ui/deferred_commands.h"
 #include "chrome/browser/ui/krypton_ui/window_geometry.h"
+#include "krypton_ui/abi/core/window.h"
+#include "krypton_ui/abi/ui.h"
 
 namespace krypton_ui {
 

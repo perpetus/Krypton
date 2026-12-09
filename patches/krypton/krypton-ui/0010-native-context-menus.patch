@@ -132,8 +132,8 @@
  #endif  // CHROME_BROWSER_UI_VIEWS_RENDERER_CONTEXT_MENU_RENDER_VIEW_CONTEXT_MENU_VIEWS_H_
 --- a/chrome/browser/ui/views/toolbar/reload_button.cc
 +++ b/chrome/browser/ui/views/toolbar/reload_button.cc
-@@ -61,7 +61,7 @@
-     InitialWebUIWindowMetricsManager* window_metrics_manager)
+@@ -60,7 +60,7 @@
+                            InitialWebUIMetricsDispatcher* metrics_dispatcher)
      : ToolbarButton(base::BindRepeating(&ReloadButton::ButtonPressed,
                                          base::Unretained(this)),
 -                    CreateMenuModel(),
@@ -141,7 +141,7 @@
                      nullptr),
        metrics_recorder_(
            profile ? std::make_unique<WaapUIMetricsRecorder>(profile) : nullptr),
-@@ -194,8 +194,9 @@
+@@ -181,8 +181,9 @@
    ExecuteBrowserCommand(command_id, event_flags);
  }
  
@@ -155,7 +155,7 @@
    menu_model->AddItemWithStringId(IDC_RELOAD_BYPASSING_CACHE,
 --- a/chrome/browser/ui/views/toolbar/reload_button.h
 +++ b/chrome/browser/ui/views/toolbar/reload_button.h
-@@ -79,6 +79,10 @@
+@@ -76,6 +76,10 @@
  
    void ExecuteCommand(int command_id, int event_flags) override;
  
@@ -166,8 +166,8 @@
    // Overrides the timer interval delays for testing.
    void set_double_click_timer_delay_for_testing(
        base::TimeDelta double_click_timer_delay) {
-@@ -94,8 +98,6 @@
-   friend class ReloadButtonTestBase;
+@@ -92,8 +96,6 @@
+   friend class ReloadButtonWindowMetricsTest;
    FRIEND_TEST_ALL_PREFIXES(ReloadButtonTest, TooltipText);
    FRIEND_TEST_ALL_PREFIXES(ReloadButtonTest, TooltipTextAccessibility);
 -
@@ -192,7 +192,7 @@
  
  const int kSeparatorId = -1;
  
-@@ -331,7 +339,9 @@
+@@ -332,7 +340,9 @@
  void SimpleMenuModel::RemoveItemAt(size_t index) {
    items_.erase(items_.begin() +
                 static_cast<ptrdiff_t>(ValidateItemIndex(index)));
@@ -203,7 +203,7 @@
  }
  
  void SimpleMenuModel::SetIcon(size_t index, const ui::ImageModel& icon) {
-@@ -431,7 +441,9 @@
+@@ -432,7 +442,9 @@
  
  void SimpleMenuModel::Clear() {
    items_.clear();
@@ -214,7 +214,7 @@
  }
  
  std::optional<size_t> SimpleMenuModel::GetIndexOfCommandId(
-@@ -688,14 +700,18 @@
+@@ -689,14 +701,18 @@
  void SimpleMenuModel::AppendItem(Item item) {
    ValidateItem(item);
    items_.push_back(std::move(item));

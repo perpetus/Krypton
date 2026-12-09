@@ -2,8 +2,9 @@
 
 --- a/chrome/app/generated_resources.grd
 +++ b/chrome/app/generated_resources.grd
-@@ -20652,4 +20652,17 @@
-       Relaunch
+@@ -19534,6 +19534,19 @@
+     <message name="IDS_ON_DEVICE_MODEL_CATEGORY_LIVE_TRANSCRIPTION_DESCRIPTION" translateable="false" desc="Short description for the live transcription on-device AI capability in Settings.">
+       Transcribes speech to text in real time
      </message>
 +
 +      <message name="IDS_KRYPTON_EXTENSION_MOVE_LEFT" desc="Command to move an extension icon to the left on the toolbar.">
@@ -20,3 +21,4 @@
 +      </message>
    </messages>
  </release>
+ </grit>

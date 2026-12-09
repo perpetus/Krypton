@@ -7,7 +7,15 @@
 
 # --- Browser build defaults ----------------------------------------------------
 use_siso = false
+# Retain the existing allocator instrumentation on Windows.
+use_alloc_token = false
+# Preserve the resolved signing setting for the shared build configuration.
+include_branded_entitlements = true
 chrome_pgo_phase = 2
+if (target_cpu == "x64") {
+  # IR profile from the parent revision of the pinned engine release.
+  pgo_data_path = "//chrome/build/pgo_profiles/chrome-win64-8154-1796168686-94a350c5c190985c1e0c986c4ec6045b8d0b0416-68c31dd52bb3ac0f7f5501a32e6825fc4fe16425.profdata"
+}
 clang_use_chrome_plugins = false
 enable_hangout_services_extension = false
 exclude_unwind_tables = true
@@ -32,7 +40,10 @@ krypton_thinlto_codegen_opt_level = 3
 krypton_thinlto_jobs = 1
 # Browser linker workers are separate from automatic compilation parallelism.
 krypton_browser_link_jobs = 0
-krypton_concurrent_links = 2
+krypton_concurrent_links = 1
+# IR-only and CS-generate links use LLVM's default splitting threshold.
+krypton_chrome_dll_hot_cold_split_threshold = -1
+enable_separate_renderer_binary = false
 
 # --- V8 --------------------------------------------------------------------------
 # v8_enable_builtins_optimization is left to derive from chrome_pgo_phase;
@@ -44,9 +55,11 @@ v8_enable_wasm_simd256_revec = true
 # Helium already sets enable_widevine. The CDM arrives through the component
 # updater (see patches/krypton/services/component-updates-upstream-fallback);
 # bundle_widevine_cdm stays false because it needs a prebuilt CDM only Google
-# has. enable_cdm_host_verification stays at its default: it needs Widevine
-# signing certificates Google does not distribute, and L3 playback works
-# without it.
+# has. Retain Krypton's existing host verification setting until the signing
+# inputs and packaging for the new verification path are approved.
+enable_cdm_host_verification = false
+# Permit the Windows CDM. Krypton's DRM choice gates registration.
+enable_playready = true
 enable_library_cdms = true
 ignore_missing_widevine_signing_cert = true
 

@@ -9,9 +9,10 @@ CRLSet and the existing services-consent path remain unchanged. This is the
 brief's intentional exception to the old default: existing installs must opt
 in again for Widevine playback; all other off-state decisions remain Helium's.
 
+The same startup choice also gates registration of the Windows CDM.
 --- a/chrome/browser/component_updater/BUILD.gn
 +++ b/chrome/browser/component_updater/BUILD.gn
-@@ -171,6 +171,7 @@
+@@ -169,6 +169,7 @@
      "//components/commerce/core:feature_list",
      "//components/embedder_support/origin_trials",
      "//components/helium_services",
@@ -19,7 +20,7 @@ in again for Widevine playback; all other off-state decisions remain Helium's.
      "//components/on_device_translation/buildflags",
      "//components/optimization_guide/core",
      "//components/optimization_guide/proto:optimization_guide_proto",
-@@ -242,7 +243,6 @@
+@@ -237,7 +238,6 @@
      ]
    }
  
@@ -68,7 +69,7 @@ in again for Widevine playback; all other off-state decisions remain Helium's.
    sources = [
      "actor/action_result.cc",
      "actor/action_result.h",
-@@ -209,6 +207,7 @@
+@@ -208,6 +206,7 @@
      "//components/error_page/common",
      "//components/favicon_base",
      "//components/gcm_driver/common",
@@ -76,7 +77,7 @@ in again for Widevine playback; all other off-state decisions remain Helium's.
      "//components/language_detection/content/common",
      "//components/metrics",
      "//components/metrics:net",
-@@ -377,9 +376,7 @@
+@@ -376,9 +375,7 @@
        "conflicts/remote_module_watcher_win.cc",
        "conflicts/remote_module_watcher_win.h",
      ]
@@ -86,7 +87,7 @@ in again for Widevine playback; all other off-state decisions remain Helium's.
 +    deps += [ "//chrome/installer/util:isolation_support" ]
  
      public_deps += [
-       "//components/dom_distiller/core",  # Needed by chrome_content_client.cc.
+       "//components/web_distiller/core",  # Needed by chrome_content_client.cc.
 --- a/chrome/common/media/cdm_registration.cc
 +++ b/chrome/common/media/cdm_registration.cc
 @@ -3,6 +3,7 @@
@@ -106,6 +107,15 @@ in again for Widevine playback; all other off-state decisions remain Helium's.
    AddSoftwareSecureWidevine(cdms);
    AddHardwareSecureWidevine(cdms);
  }
+@@ -346,6 +349,8 @@
+ #if BUILDFLAG(IS_WIN)
+ #if BUILDFLAG(ENABLE_PLAYREADY)
+ void AddPlayReady(std::vector<content::CdmInfo>* cdms) {
++  if (!krypton::privacy::IsStartupEnabled(krypton::privacy::Id::kWidevine))
++    return;
+   DVLOG(1) << __func__;
+   if ((base::win::GetVersion() < base::win::Version::WIN11) ||
+       !media::SupportMediaFoundationEncryptedPlayback()) {
 --- a/components/component_updater/BUILD.gn
 +++ b/components/component_updater/BUILD.gn
 @@ -55,6 +55,7 @@

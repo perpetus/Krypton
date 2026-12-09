@@ -6,16 +6,10 @@
 
 #include <string_view>
 
+#include "chrome/browser/ui/krypton_ui/runtime_exports.h"
 #include "krypton_ui/abi.h"
 
 namespace krypton_ui {
-
-struct RuntimeExports {
-  KrUiIsSupportedFn is_supported = nullptr;
-  KrUiCreateFn create = nullptr;
-  KrUiPlatformNameFn platform_name = nullptr;
-  KrUiShutdownFn shutdown = nullptr;
-};
 
 // An empty view means the contract is complete. Error text has static storage.
 [[nodiscard]] std::string_view ValidateExports(const RuntimeExports& exports);

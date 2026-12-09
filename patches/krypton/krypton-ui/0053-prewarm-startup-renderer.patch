@@ -2,15 +2,15 @@ Overlap the initial web renderer launch with native shell creation.
 
 --- a/chrome/browser/ui/startup/startup_browser_creator_impl.cc
 +++ b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
-@@ -74,6 +74,7 @@
- #include "components/tab_groups/tab_group_id.h"
- #include "content/public/browser/child_process_security_policy.h"
- #include "content/public/browser/dom_storage_context.h"
+@@ -72,6 +72,7 @@
+ #include "components/custom_handlers/protocol_handler_registry.h"
+ #include "components/helium_services/pref_names.h"
+ #include "components/prefs/pref_service.h"
 +#include "content/public/browser/spare_render_process_host_manager.h"
  #include "content/public/browser/storage_partition.h"
  #include "content/public/common/content_switches.h"
- #include "ui/base/page_transition_types.h"
-@@ -332,6 +333,7 @@
+ #include "ui/base/mojom/window_open_disposition.mojom.h"
+@@ -342,6 +343,7 @@
    const bool open_in_background =
        command_line_->HasSwitch(switches::kOpenInBackground);
  
@@ -18,7 +18,7 @@ Overlap the initial web renderer launch with native shell creation.
    const bool create_new_browser =
        !browser ||
        browser->GetType() != BrowserWindowInterface::Type::TYPE_NORMAL;
-@@ -345,6 +347,20 @@
+@@ -355,6 +357,20 @@
          BrowserWindowInterface::CreationStatus::kOk) {
        return nullptr;
      }
@@ -39,7 +39,7 @@ Overlap the initial web renderer launch with native shell creation.
      // Startup browsers are not counted as being created by a user_gesture
      // because of historical accident, even though the startup browser was
      // created in response to the user clicking on chrome. There was an
-@@ -374,7 +390,6 @@
+@@ -377,7 +393,6 @@
    CHECK(profile_);
  
    bool first_tab = true;
@@ -47,7 +47,6 @@ Overlap the initial web renderer launch with native shell creation.
    custom_handlers::ProtocolHandlerRegistry* registry =
        ProtocolHandlerRegistryFactory::GetForBrowserContext(profile_);
    for (auto& tab : tabs) {
-
 --- a/content/public/browser/spare_render_process_host_manager.h
 +++ b/content/public/browser/spare_render_process_host_manager.h
 @@ -29,6 +29,9 @@
@@ -60,7 +59,6 @@ Overlap the initial web renderer launch with native shell creation.
  
    class Observer : public base::CheckedObserver {
     public:
-
 --- a/content/browser/renderer_host/spare_render_process_host_manager_impl.cc
 +++ b/content/browser/renderer_host/spare_render_process_host_manager_impl.cc
 @@ -390,6 +390,15 @@
@@ -79,10 +77,9 @@ Overlap the initial web renderer launch with native shell creation.
  }
  
  // static
-
 --- a/chrome/browser/sessions/session_restore.cc
 +++ b/chrome/browser/sessions/session_restore.cc
-@@ -117,6 +117,7 @@
+@@ -121,6 +121,7 @@
  #include "content/public/browser/render_widget_host.h"
  #include "content/public/browser/render_widget_host_view.h"
  #include "content/public/browser/session_storage_namespace_handle.h"
@@ -90,7 +87,7 @@ Overlap the initial web renderer launch with native shell creation.
  #include "content/public/browser/storage_partition.h"
  #include "content/public/browser/web_contents.h"
  #include "extensions/browser/extension_registry.h"
-@@ -907,6 +908,27 @@
+@@ -912,6 +913,27 @@
            show_state = ui::mojom::WindowShowState::kNormal;
            has_visible_browser = true;
          }

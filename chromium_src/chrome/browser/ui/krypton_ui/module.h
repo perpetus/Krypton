@@ -11,7 +11,7 @@
 #include "base/sequence_checker.h"
 #include "base/types/expected.h"
 #include "base/win/windows_types.h"
-#include "chrome/browser/ui/krypton_ui/runtime_contract.h"
+#include "chrome/browser/ui/krypton_ui/runtime_exports.h"
 
 namespace krypton_ui {
 

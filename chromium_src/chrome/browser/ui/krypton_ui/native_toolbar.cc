@@ -29,6 +29,7 @@
 #include "chrome/browser/ui/webui/webui_toolbar/utils/toolbar_button_utils.h"
 #include "chrome/grit/generated_resources.h"
 #include "components/zoom/zoom_observer.h"
+#include "krypton_ui/abi.h"
 #include "ui/actions/actions.h"
 #include "ui/base/accelerators/accelerator.h"
 #include "ui/base/interaction/element_identifier.h"
@@ -267,7 +268,7 @@ NativeToolbar::NativeToolbar(
     ui::AcceleratorProvider& accelerators,
     WindowSession& session,
     ControlAnchors& anchors,
-    MenuModelSnapshot::PublishImage images,
+    PublishImage images,
     base::RepeatingCallback<void(KrImageId)> release_image,
     base::RepeatingClosure changed)
     : browser_(browser),

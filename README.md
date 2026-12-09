@@ -21,7 +21,7 @@
 <p align="center">
   <a href="https://github.com/perpetus/krypton-windows/releases/latest"><img src="https://img.shields.io/github/v/release/perpetus/krypton-windows?label=release&color=3b5bdb" alt="Latest Krypton release"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6" alt="Windows 10 and 11">
-  <img src="https://img.shields.io/badge/Engine-158-3b5bdb" alt="Engine 158">
+  <img src="https://img.shields.io/badge/Engine-159-3b5bdb" alt="Engine 159">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="GPL-3.0 license"></a>
 </p>
 
@@ -31,7 +31,7 @@
 
 Krypton keeps every tab in a sidebar, opens pages side by side and blocks ads
 before they load. It's free, open source, and made for Windows. Krypton
-0.22.6.3 uses engine version 158.0.8127.107.
+0.23.0.1 uses engine version 159.0.8154.58.
 
 This repository holds Krypton's browser source, privacy features and build tools. The interface lives in
 [KryptonUI](https://github.com/perpetus/KryptonUI), and downloads in

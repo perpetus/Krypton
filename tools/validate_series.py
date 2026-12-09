@@ -74,31 +74,34 @@ def _fetch_archive():
     downloads.check_downloads(info, layout.DOWNLOAD_CACHE, None)
 
 
-def extract(archive):
-    if not archive.exists():
+def extract(archives):
+    if not archives[0].exists():
         _fetch_archive()
     wanted = _touched_files()
-    print(f'{len(wanted)} files to extract from {archive.name}', flush=True)
+    print(f'{len(wanted)} files to extract from {", ".join(p.name for p in archives)}', flush=True)
     if _PRISTINE.exists():
         shutil.rmtree(_PRISTINE)
     _PRISTINE.mkdir(parents=True)
     found = set()
-    mode = 'r:zst' if archive.suffix == '.zst' else 'r:*'
-    with tarfile.open(archive, mode) as tar:
-        for member in tar:
-            if not member.isfile():
-                continue
-            rel = member.name.split('/', 1)[1] if '/' in member.name else member.name
-            if rel not in wanted:
-                continue
-            out = _PRISTINE / rel
-            out.parent.mkdir(parents=True, exist_ok=True)
-            with tar.extractfile(member) as src, open(out, 'wb') as dst:
-                shutil.copyfileobj(src, dst)
-            found.add(rel)
-            if len(found) == len(wanted):
-                break
-    missing = wanted - found
+    for archive in archives:
+        mode = 'r:zst' if archive.suffix == '.zst' else 'r:*'
+        with tarfile.open(archive, mode) as tar:
+            for member in tar:
+                if not member.isfile():
+                    continue
+                rel = member.name.split('/', 1)[1] if '/' in member.name else member.name
+                if rel not in wanted:
+                    continue
+                out = _PRISTINE / rel
+                out.parent.mkdir(parents=True, exist_ok=True)
+                with tar.extractfile(member) as src, open(out, 'wb') as dst:
+                    shutil.copyfileobj(src, dst)
+                found.add(rel)
+    mounted = {source.relative_to(source_root).as_posix()
+               for _, patch_dir in layout.PATCH_LAYERS
+               if (source_root := patch_dir.parent / 'chromium').is_dir()
+               for source in source_root.rglob('*') if source.is_file()}
+    missing = wanted - found - mounted
     print(f'extracted {len(found)}; {len(missing)} absent from the archive')
     missing -= _extract_from_dependencies(missing)
     for rel in sorted(missing):
@@ -172,7 +175,19 @@ def apply(patch_bin, layers):
     print(f'{len(selected)} patches from {", ".join(layers)}', flush=True)
     failures = []
     fuzzy = []
+    sys.path.insert(0, str(layout.HELIUM_UTILS))
+    try:
+        from mount import find_sources, mount_sources
+    finally:
+        sys.path.pop(0)
+    patch_dirs = dict(layout.PATCH_LAYERS)
+    mounted = set()
     for index, (name, path) in enumerate(selected, 1):
+        if name not in mounted:
+            mounted.add(name)
+            sources = find_sources(patch_dirs[name])
+            if sources and mount_sources(sources, _TREE):
+                raise SystemExit(f'Validation tree already contains paths from {sources}')
         result = subprocess.run([
             str(patch_bin), '-p1', '--ignore-whitespace', '-i', str(path), '-d',
             str(_TREE), '--no-backup-if-mismatch', '--forward'
@@ -256,7 +271,8 @@ def check_references():
     def tokens_of(directory):
         found = {}
         for path in directory.rglob('*'):
-            if path.is_file() and path.suffix not in ('.rej', '.orig', '.png', '.ico', '.icon'):
+            if (path.is_file() and path.name != '.helium_mount'
+                    and path.suffix not in ('.rej', '.orig', '.png', '.ico', '.icon')):
                 text = path.read_text(encoding='utf-8', errors='replace')
                 # Prose in source comments does not name a missing symbol.
                 text = re.sub(r'(?m)^\s*//[^\n]*$', '', text)
@@ -277,6 +293,13 @@ def check_references():
         return found
 
     pristine = tokens_of(_PRISTINE)
+    # Core now carries files beside the quilt series. The build mounts those
+    # files before applying patches, so their names are present at baseline.
+    for _, patch_dir in layout.PATCH_LAYERS:
+        source_root = patch_dir.parent / 'chromium'
+        if source_root.is_dir():
+            for token, paths in tokens_of(source_root).items():
+                pristine.setdefault(token, set()).update(paths)
     introduced = {}
     for path in skipped:
         for _, line in _added_lines(path)[0]:
@@ -311,9 +334,8 @@ def main():
                         help='separate validation workspace (never the active source tree)')
     sub = parser.add_subparsers(dest='command', required=True)
     ext = sub.add_parser('extract', help='extract the touched files from the archive')
-    ext.add_argument('--archive', type=Path,
-                     default=layout.DOWNLOAD_CACHE /
-                     f'chromium-{layout.chromium_version()}-base.tar.zst')
+    ext.add_argument('--archive', type=Path, action='append',
+                     help='source archive to extract, repeat in build extraction order')
     app = sub.add_parser('apply', help='apply the layers to a fresh copy of the subset')
     app.add_argument('--patch', type=Path, default=_DEFAULT_PATCH)
     app.add_argument('--layers', nargs='+', default=[n for n, _ in layout.PATCH_LAYERS],
@@ -330,7 +352,8 @@ def main():
         parser.error('validation workspace must not overlap the active source tree')
     _PRISTINE, _TREE = work_dir / 'pristine', tree
     if args.command == 'extract':
-        extract(args.archive)
+        base_archive = layout.DOWNLOAD_CACHE / f'chromium-{layout.chromium_version()}-base.tar.zst'
+        extract(args.archive or [base_archive])
         return 0
     return apply(args.patch, args.layers)
 

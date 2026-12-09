@@ -46,7 +46,7 @@ Inactive profile Views, browser UI anchors and local extension shortcuts follow 
  }
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
-@@ -1919,6 +1919,8 @@
+@@ -1850,6 +1850,8 @@
      deps = [
        ":browser_native_widget_aura",
        ":browser_native_widget_factory",
@@ -57,7 +57,7 @@ Inactive profile Views, browser UI anchors and local extension shortcuts follow 
  
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
-@@ -1739,6 +1739,11 @@
+@@ -1771,6 +1771,11 @@
  }
  
  views::Widget* BrowserView::GetWidgetForAnchoring() {
@@ -69,7 +69,7 @@ Inactive profile Views, browser UI anchors and local extension shortcuts follow 
  #if BUILDFLAG(IS_MAC)
    if (WindowFeatureController::From(browser())->UsesImmersiveFullscreenMode()) {
      return IsFullscreen() ? overlay_widget_.get() : GetWidget();
-@@ -1788,6 +1793,11 @@
+@@ -1820,6 +1825,11 @@
  // BrowserView, BrowserWindow implementation:
  
  void BrowserView::Show() {
@@ -81,7 +81,7 @@ Inactive profile Views, browser UI anchors and local extension shortcuts follow 
    // Attempts to show closed windows should no-op.
    if (browser_widget_->IsClosed()) {
      return;
-@@ -4906,6 +4916,14 @@
+@@ -4995,6 +5005,14 @@
    if (tab_strip_view() && !tab_strip_view()->IsTabStripCloseable()) {
      return views::CloseRequestResult::kCannotClose;
    }
@@ -96,7 +96,7 @@ Inactive profile Views, browser UI anchors and local extension shortcuts follow 
  
    // Give beforeunload handlers, the user, or policy the chance to cancel the
    // close before we hide the window below.
-@@ -6516,7 +6534,11 @@
+@@ -6673,7 +6691,11 @@
      return;
    }
  
@@ -111,7 +111,7 @@ Inactive profile Views, browser UI anchors and local extension shortcuts follow 
    // BrowserWindowInterface clients. The latter is more accurate definition
 --- a/chrome/browser/sessions/session_service_base.cc
 +++ b/chrome/browser/sessions/session_service_base.cc
-@@ -757,6 +757,19 @@
+@@ -766,6 +766,19 @@
            browser->GetSessionID(),
            BrowserWindow::FromBrowser(browser)->IsVisibleOnAllWorkspaces()));
  
@@ -145,17 +145,17 @@ Inactive profile Views, browser UI anchors and local extension shortcuts follow 
  
  #include <stddef.h>
  
-@@ -1407,6 +1412,10 @@
+@@ -1439,6 +1444,10 @@
+       }
      }
  
-     base::TimeTicks now = base::TimeTicks::Now();
 +#if BUILDFLAG(ENABLE_KRYPTON_UI)
 +    // A restored Space host finds the window whose frame it shares.
 +    const krypton_ui::ScopedRestoredWindow krypton_window(extra_data);
 +#endif
      BrowserWindowInterface* browser_window =
-         CreateBrowserWindow(std::move(params));
-     if (auto* manager =
+         waap::CreateBrowserWindowAndRecordCreationSource(
+             std::move(params), waap::NewWindowCreationSource::kSessionRestore);
 --- a/chrome/browser/ui/views/extensions/extension_keybinding_registry_views.h
 +++ b/chrome/browser/ui/views/extensions/extension_keybinding_registry_views.h
 @@ -81,6 +81,10 @@

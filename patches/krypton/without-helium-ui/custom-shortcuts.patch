@@ -7,6 +7,18 @@
 # Chromium's own vertical-tabs collapse command and every other shortcut
 # stay as Helium has them.
 
+# Drop the Settings row whose preference and localization key came from
+# the skipped layout patch. The shared Settings bundle substitutes the key.
+--- a/chrome/browser/ui/browser_shortcuts/BUILD.gn
++++ b/chrome/browser/ui/browser_shortcuts/BUILD.gn
+@@ -30,7 +30,6 @@
+     "//chrome/app:command_ids",
+     "//chrome/app:generated_resources",
+     "//chrome/browser/ui:accelerator_table",
+-    "//chrome/browser/ui/helium:helium_layout_state_controller",
+     "//chrome/common:constants",
+     "//ui/events:event_constants",
+     "//ui/events:events_base",
 --- a/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
 +++ b/chrome/browser/ui/browser_shortcuts/browser_shortcut_metadata.cc
 @@ -12,7 +12,6 @@
@@ -101,3 +113,17 @@
  
    LoadFromPrefs();
    RebuildCommandCache();
+--- a/chrome/browser/resources/settings/appearance_page/appearance_behavior_page.html
++++ b/chrome/browser/resources/settings/appearance_page/appearance_behavior_page.html
+@@ -21,11 +21,6 @@
+       label="$i18n{copyPageUrlShortcut}">
+   </settings-toggle-button>
+ 
+-  <settings-toggle-button class="hr" id="verticalCollapseShortcut"
+-      pref-key="helium.settings.behavior.vertical_collapse_shortcut"
+-      label="$i18n{verticalCollapseShortcut}">
+-  </settings-toggle-button>
+-
+   <settings-toggle-button class="hr" id="autoPinNewTabGroups"
+       pref-key="auto_pin_new_tab_groups"
+       label="$i18n{autoPinNewTabGroups}">

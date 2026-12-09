@@ -13,21 +13,21 @@ same Frameless name in the native layout menu.
  #include "chrome/browser/ui/krypton_ui/multi_page_commands.h"
  #include "chrome/browser/ui/krypton_ui/multi_page_session.h"
  #endif
-@@ -1117,6 +1118,11 @@
-     params->browser->GetTabStripModel()->AddTab(
-         std::move(tab_to_insert), params->tabstrip_index, params->transition,
-         params->tabstrip_add_types, group);
+@@ -1170,6 +1171,11 @@
+       params->browser->GetTabStripModel()->AddTab(
+           std::move(tab_to_insert), params->tabstrip_index, params->transition,
+           params->tabstrip_add_types, group);
 +#if BUILDFLAG(ENABLE_KRYPTON_UI)
 +    if (params->disposition == WindowOpenDisposition::kNewBackgroundTab) {
 +      krypton_ui::BrowserAdapter::NotifyBackgroundTabOpened(*params->browser);
 +    }
 +#endif
  
-     // For NEW_SPLIT_VIEW, pair the new tab with the active tab. The
-     // "already split" case is handled in
+       // For NEW_SPLIT_VIEW, pair the new tab with the active tab. The
+       // "already split" case is handled above by navigating the partner pane.
 --- a/chrome/app/generated_resources.grd
 +++ b/chrome/app/generated_resources.grd
-@@ -4632,11 +4632,11 @@
+@@ -4800,11 +4800,11 @@
        <message name="IDS_KRYPTON_LAYOUT_ROUNDED_FRAME" desc="Check item that rounds the corners of the page area.">
          Rounded frame
        </message>

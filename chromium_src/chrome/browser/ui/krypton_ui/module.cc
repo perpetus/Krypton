@@ -13,6 +13,8 @@
 #include "base/path_service.h"
 #include "base/strings/stringprintf.h"
 #include "base/trace_event/trace_event.h"
+#include "chrome/browser/ui/krypton_ui/runtime_contract.h"
+#include "krypton_ui/abi.h"
 
 namespace krypton_ui {
 

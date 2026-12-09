@@ -392,22 +392,20 @@ std::vector<std::string> NativeExtensions::ActionsInArea(bool pinned) const {
     return ids;
   }
 
-  const auto& pinned_ids = model_->GetPinnedActionIds();
   for (const auto& id : ReadOrder()) {
-    if (actions_.contains(id) && !std::ranges::contains(pinned_ids, id)) {
+    if (actions_.contains(id)) {
       ids.push_back(id);
     }
   }
   for (const auto& id : model_->GetAllActionIds()) {
-    if (actions_.contains(id) && !std::ranges::contains(pinned_ids, id) &&
-        !std::ranges::contains(ids, id)) {
+    if (actions_.contains(id) && !std::ranges::contains(ids, id)) {
       ids.push_back(id);
     }
   }
   return ids;
 }
 
-std::vector<KrActionId> NativeExtensions::UnpinnedOrder() const {
+std::vector<KrActionId> NativeExtensions::GridOrder() const {
   std::vector<KrActionId> order;
   for (const auto& id : ActionsInArea(false)) {
     order.push_back(actions_.at(id)->key);
@@ -451,8 +449,8 @@ void NativeExtensions::MoveAction(KrActionId key, bool pinned, size_t index) {
     std::rotate(to, from, from + 1);
   }
 
-  // Replace only the slots for the displayed unpinned actions. A pinned or
-  // temporarily disabled extension keeps its place when it comes back.
+  // Move only the displayed grid entries. A temporarily unavailable
+  // extension keeps its place, and the toolbar has its own order.
   auto order = ReadOrder();
   for (const auto& id : ids) {
     if (!std::ranges::contains(order, id)) {
@@ -536,7 +534,7 @@ std::unique_ptr<ui::MenuModel> NativeExtensions::CreateMenu(KrActionId key,
   }
   auto root = std::make_unique<ExtensionsMenu>();
   auto* contents = browser_->GetTabStripModel()->GetActiveWebContents();
-  const auto unpinned = UnpinnedOrder();
+  const auto grid_order = GridOrder();
   int command = 1;
   for (const auto& id : model_->GetAllActionIds()) {
     const auto found = actions_.find(id);
@@ -550,7 +548,7 @@ std::unique_ptr<ui::MenuModel> NativeExtensions::CreateMenu(KrActionId key,
       continue;
     auto label = action.source->GetActionName();
     base::ReplaceSubstringsAfterOffset(&label, 0, u"&", u"&&");
-    const bool reorderable = std::ranges::contains(unpinned, action.key);
+    const bool reorderable = std::ranges::contains(grid_order, action.key);
     auto menu = std::make_unique<ActionMenuModel>(
         *context,
         ActionMenuModel::Action{
@@ -667,7 +665,8 @@ bool NativeExtensions::CanShowToolbarActionPopupForAPICall(
 void NativeExtensions::OnActionsInitialized() {
   for (const auto& id : model_->GetAllActionIds())
     EnsureAction(id);
-  last_pinned_ = model_->GetPinnedActionIds();
+  const auto pinned = model_->GetPinnedActionIds();
+  last_pinned_.assign(pinned.begin(), pinned.end());
   ReconcileOrder();
   changed_.Run();
 }
@@ -703,9 +702,9 @@ void NativeExtensions::OnActionUpdated(const std::string& id) {
   refresh_menus_.Run();
 }
 void NativeExtensions::OnPinnedActionsChanged() {
-  const auto& pinned = model_->GetPinnedActionIds();
+  const auto pinned = model_->GetPinnedActionIds();
   const bool same_members = std::ranges::is_permutation(last_pinned_, pinned);
-  last_pinned_ = pinned;
+  last_pinned_.assign(pinned.begin(), pinned.end());
   if (same_members) {
     refresh_menus_.Run();
   } else {

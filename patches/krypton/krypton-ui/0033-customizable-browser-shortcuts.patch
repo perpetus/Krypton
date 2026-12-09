@@ -2,17 +2,17 @@ Apply Krypton shortcut overrides to the live accelerator table and menus.
 
 --- a/chrome/app/generated_resources.grd
 +++ b/chrome/app/generated_resources.grd
-@@ -270,6 +270,7 @@
+@@ -279,6 +279,7 @@
      <messages fallback_to_english="true">
        <!-- Access Code Cast specific strings -->
        <part file="krypton_privacy_features.grdp" />
 +      <part file="krypton_shortcuts.grdp" />
        <part file="access_code_cast_strings.grdp" />
  
-       <!-- Actor specific strings -->
+       <!-- Action search synonym strings -->
 --- a/chrome/browser/prefs/browser_prefs.cc
 +++ b/chrome/browser/prefs/browser_prefs.cc
-@@ -1726,6 +1726,9 @@
+@@ -1792,6 +1792,9 @@
  }
  
  void RegisterLocalState(PrefRegistrySimple* registry) {
@@ -24,7 +24,7 @@ Apply Krypton shortcut overrides to the live accelerator table and menus.
    // prefs en masse. See RegisterProfilePrefs for per-profile prefs. Please
 --- a/chrome/browser/ui/views/frame/browser_view.h
 +++ b/chrome/browser/ui/views/frame/browser_view.h
-@@ -1422,6 +1422,9 @@
+@@ -1431,6 +1431,9 @@
    base::CallbackListSubscription paint_as_active_subscription_;
  
    PrefChangeRegistrar registrar_;
@@ -45,7 +45,7 @@ Apply Krypton shortcut overrides to the live accelerator table and menus.
  #include "chrome/browser/ui/krypton_ui/contents_layout.h"
  #include "chrome/browser/ui/krypton_ui/multi_page_controller.h"
  #include "chrome/browser/ui/krypton_ui/native_location_bar.h"
-@@ -1226,6 +1228,15 @@
+@@ -1228,6 +1230,15 @@
      global_error_observation_.Observe(global_error_service);
    }
  
@@ -61,7 +61,7 @@ Apply Krypton shortcut overrides to the live accelerator table and menus.
    if (base::FeatureList::IsEnabled(features::kCustomizableBrowserShortcuts)) {
      browser_shortcut_service_ =
          browser_shortcuts::BrowserShortcutServiceFactory::GetForProfile(
-@@ -5670,6 +5681,9 @@
+@@ -5742,6 +5753,9 @@
  #if BUILDFLAG(ENABLE_KRYPTON_UI)
  bool BrowserView::ExecuteCapturedAccelerator(const ui::Accelerator& accelerator,
                                               int command_id) {
@@ -71,7 +71,7 @@ Apply Krypton shortcut overrides to the live accelerator table and menus.
    if (!chrome::IsCommandEnabled(browser(), command_id)) {
      return false;
    }
-@@ -6218,6 +6232,13 @@
+@@ -6309,6 +6323,13 @@
        browser_->GetProfile()->GetOTRProfileID().IsCaptivePortal();
  #endif
    std::vector<AcceleratorMapping> accelerator_list(GetAcceleratorList());
@@ -85,7 +85,7 @@ Apply Krypton shortcut overrides to the live accelerator table and menus.
    if (browser_shortcut_service_ &&
        base::FeatureList::IsEnabled(features::kCustomizableBrowserShortcuts)) {
      std::erase_if(accelerator_list, [this](const AcceleratorMapping& entry) {
-@@ -6306,6 +6327,11 @@
+@@ -6397,6 +6418,11 @@
  
  void BrowserView::OnBrowserShortcutsChanged() {
    ReloadAccelerators();
@@ -97,7 +97,7 @@ Apply Krypton shortcut overrides to the live accelerator table and menus.
  }
  
  void BrowserView::UpdatePlatformAccelerators() {
-@@ -6566,6 +6592,11 @@
+@@ -6657,6 +6683,11 @@
  bool BrowserView::FindCommandIdForAccelerator(
      const ui::Accelerator& accelerator,
      int* command_id) const {
@@ -111,7 +111,7 @@ Apply Krypton shortcut overrides to the live accelerator table and menus.
      return false;
 --- a/chrome/app/generated_resources.grd.gritdeps
 +++ b/chrome/app/generated_resources.grd.gritdeps
-@@ -11,6 +11,7 @@
+@@ -13,6 +13,7 @@
  chrome/app/glic_strings.grdp
  chrome/app/gmc_strings.grdp
  chrome/app/krypton_privacy_features.grdp

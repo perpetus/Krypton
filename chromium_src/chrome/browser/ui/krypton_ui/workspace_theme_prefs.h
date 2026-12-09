@@ -6,6 +6,7 @@
 #include <optional>
 
 #include "chrome/browser/ui/krypton_ui/workspace_prefs.h"
+#include "krypton_ui/abi/theme.h"
 
 namespace krypton_ui {
 inline constexpr char kWorkspaceThemesPref[] = "krypton_ui.workspace_themes";

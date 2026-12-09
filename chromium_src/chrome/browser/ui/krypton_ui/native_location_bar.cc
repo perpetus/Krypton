@@ -24,6 +24,7 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/bubble_anchor_util.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
+#include "chrome/browser/ui/krypton_ui/command_bar_entry.h"
 #include "chrome/browser/ui/krypton_ui/control_anchors.h"
 #include "chrome/browser/ui/krypton_ui/privacy_features_bridge.h"
 #include "chrome/browser/ui/krypton_ui/window_session.h"
@@ -46,6 +47,7 @@
 #include "components/strings/grit/components_strings.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/web_contents.h"
+#include "krypton_ui/abi.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/accessibility/ax_node_data.h"
 #include "ui/base/l10n/l10n_util.h"
@@ -361,6 +363,39 @@ class NativeLocationBar::Editor final : public OmniboxView {
   bool was_composing_ = false;
 };
 
+class NativeLocationBar::Controller final : public OmniboxController {
+public:
+  explicit Controller(NativeLocationBar &owner)
+      : OmniboxController(std::make_unique<ChromeOmniboxClient>(
+            &owner, &*owner.browser_, owner.browser_->GetProfile())),
+        owner_(owner) {}
+
+  bool IsCurrentQuery() const {
+    return request_ && request_ == owner_->request_ &&
+           edit_revision_ == owner_->edit_revision_;
+  }
+
+  void OnStart(AutocompleteController *, const AutocompleteInput &) override {
+    request_ = owner_->request_;
+    edit_revision_ = owner_->edit_revision_;
+  }
+
+  void OnResultChanged(AutocompleteController *controller,
+                       bool default_match_changed) override {
+    // The edit model can change the displayed text synchronously here. A
+    // caret-only native edit can advance the revision without a new query.
+    if (IsCurrentQuery() && owner_->open_ && owner_->focused_ &&
+        !owner_->editor_->composing()) {
+      OmniboxController::OnResultChanged(controller, default_match_changed);
+    }
+  }
+
+private:
+  const raw_ref<NativeLocationBar> owner_;
+  uint32_t request_ = 0;
+  uint64_t edit_revision_ = 0;
+};
+
 class NativeLocationBar::Popup final : public OmniboxPopupView,
                                        public OmniboxEditModel::Observer {
  public:
@@ -445,9 +480,7 @@ void NativeLocationBar::Close() {
 
 void NativeLocationBar::Initialize() {
   CHECK(!controller_);
-  controller_ =
-      std::make_unique<OmniboxController>(std::make_unique<ChromeOmniboxClient>(
-          this, &*browser_, browser_->GetProfile()));
+  controller_ = std::make_unique<Controller>(*this);
   editor_ = std::make_unique<Editor>(*this, *controller_);
   popup_ = std::make_unique<Popup>(*this, *controller_);
   controller_->edit_model()->set_popup_view(popup_.get());
@@ -549,7 +582,7 @@ void NativeLocationBar::CancelQuery(uint32_t request) {
 
 void NativeLocationBar::PublishEdit() {
   const auto* ui = session_->api();
-  if (!ui || !open_ || editor_->composing()) {
+  if (!ui || !open_ || !request_ || editor_->composing()) {
     return;
   }
   const std::string text = base::UTF16ToUTF8(editor_->GetText());
@@ -577,7 +610,10 @@ bool NativeLocationBar::CommandQuery() const {
 }
 
 void NativeLocationBar::PublishSuggestions() {
-  PublishSuggestionSnapshot(nullptr, std::nullopt);
+  suggestions_pending_ = false;
+  if (controller_->IsCurrentQuery() || CommandQuery()) {
+    PublishSuggestionSnapshot(nullptr, std::nullopt);
+  }
 }
 
 void NativeLocationBar::PublishSuggestionSnapshot(

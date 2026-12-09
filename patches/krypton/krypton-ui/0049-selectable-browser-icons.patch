@@ -2,7 +2,6 @@
 # Local State selection before windows are created. Keep Windows relaunch details,
 # profile-badged window icons and taskbar download progress in sync.
 
-diff --git a/chrome/app/chrome_exe.rc b/chrome/app/chrome_exe.rc
 --- a/chrome/app/chrome_exe.rc
 +++ b/chrome/app/chrome_exe.rc
 @@ -2,6 +2,7 @@
@@ -31,10 +30,9 @@ diff --git a/chrome/app/chrome_exe.rc b/chrome/app/chrome_exe.rc
  
  /////////////////////////////////////////////////////////////////////////////
  //
-diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
-@@ -159,6 +159,20 @@
+@@ -164,6 +164,20 @@
          "app/llvm_profile_util.h",
          "app/main_dll_loader_win.cc",
          "app/main_dll_loader_win.h",
@@ -55,7 +53,6 @@ diff --git a/chrome/BUILD.gn b/chrome/BUILD.gn
        ]
  
        deps += [
-diff --git a/chrome/browser/win/app_icon.h b/chrome/browser/win/app_icon.h
 --- a/chrome/browser/win/app_icon.h
 +++ b/chrome/browser/win/app_icon.h
 @@ -7,13 +7,35 @@
@@ -94,8 +91,6 @@ diff --git a/chrome/browser/win/app_icon.h b/chrome/browser/win/app_icon.h
  HICON GetAppIcon();
  HICON GetSmallAppIcon();
  
-
-diff --git a/chrome/browser/win/app_icon.cc b/chrome/browser/win/app_icon.cc
 --- a/chrome/browser/win/app_icon.cc
 +++ b/chrome/browser/win/app_icon.cc
 @@ -4,7 +4,18 @@
@@ -242,12 +237,10 @@ diff --git a/chrome/browser/win/app_icon.cc b/chrome/browser/win/app_icon.cc
 +  HMODULE module = GetIconModule(icon_id);
    if (!module)
      module = GetModuleHandle(nullptr);
-   DCHECK(module);
-
-diff --git a/chrome/browser/win/BUILD.gn b/chrome/browser/win/BUILD.gn
+   CHECK(module, base::NotFatalUntil::M163);
 --- a/chrome/browser/win/BUILD.gn
 +++ b/chrome/browser/win/BUILD.gn
-@@ -66,6 +66,7 @@
+@@ -69,6 +69,7 @@
  
  source_set("impl") {
    sources = [
@@ -255,10 +248,9 @@ diff --git a/chrome/browser/win/BUILD.gn b/chrome/browser/win/BUILD.gn
      "app_icon.cc",
      "browser_util.cc",
      "chrome_elf_init.cc",
-diff --git a/chrome/browser/prefs/browser_prefs.cc b/chrome/browser/prefs/browser_prefs.cc
 --- a/chrome/browser/prefs/browser_prefs.cc
 +++ b/chrome/browser/prefs/browser_prefs.cc
-@@ -24,6 +24,9 @@
+@@ -26,6 +26,9 @@
  #include "build/android_buildflags.h"
  #include "build/branding_buildflags.h"
  #include "build/build_config.h"
@@ -268,7 +260,7 @@ diff --git a/chrome/browser/prefs/browser_prefs.cc b/chrome/browser/prefs/browse
  #if BUILDFLAG(IS_WIN)
  #include "chrome/browser/krypton_agent/history_prefs.h"
  #endif
-@@ -1726,6 +1729,9 @@
+@@ -1792,6 +1795,9 @@
  }
  
  void RegisterLocalState(PrefRegistrySimple* registry) {
@@ -278,10 +270,9 @@ diff --git a/chrome/browser/prefs/browser_prefs.cc b/chrome/browser/prefs/browse
  #if BUILDFLAG(ENABLE_KRYPTON_UI)
    krypton_ui::RegisterShortcutLocalState(registry);
  #endif
-diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_browser_main.cc
 --- a/chrome/browser/chrome_browser_main.cc
 +++ b/chrome/browser/chrome_browser_main.cc
-@@ -39,6 +39,9 @@
+@@ -40,6 +40,9 @@
  #include "base/values.h"
  #include "build/branding_buildflags.h"
  #include "build/build_config.h"
@@ -291,7 +282,7 @@ diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_brows
  
  #if BUILDFLAG(IS_WIN)
  #include "chrome/browser/krypton_agent/agent_session.h"
-@@ -1564,6 +1567,16 @@
+@@ -1587,6 +1590,16 @@
  void ChromeBrowserMainParts::PreProfileInit() {
    TRACE_EVENT0("startup", "ChromeBrowserMainParts::PreProfileInit");
  
@@ -308,7 +299,6 @@ diff --git a/chrome/browser/chrome_browser_main.cc b/chrome/browser/chrome_brows
    media::AudioManager::SetGlobalAppName(
        l10n_util::GetStringUTF8(IDS_SHORT_PRODUCT_NAME));
  
-diff --git a/chrome/browser/ui/views/frame/browser_window_property_manager_win.h b/chrome/browser/ui/views/frame/browser_window_property_manager_win.h
 --- a/chrome/browser/ui/views/frame/browser_window_property_manager_win.h
 +++ b/chrome/browser/ui/views/frame/browser_window_property_manager_win.h
 @@ -24,10 +24,10 @@
@@ -324,7 +314,6 @@ diff --git a/chrome/browser/ui/views/frame/browser_window_property_manager_win.h
    void OnProfileIconVersionChange();
  
    PrefChangeRegistrar profile_pref_registrar_;
-diff --git a/chrome/browser/ui/views/frame/browser_window_property_manager_win.cc b/chrome/browser/ui/views/frame/browser_window_property_manager_win.cc
 --- a/chrome/browser/ui/views/frame/browser_window_property_manager_win.cc
 +++ b/chrome/browser/ui/views/frame/browser_window_property_manager_win.cc
 @@ -6,6 +6,7 @@
@@ -361,7 +350,6 @@ diff --git a/chrome/browser/ui/views/frame/browser_window_property_manager_win.c
  }
  
  // static
-diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/frame/BUILD.gn
 --- a/chrome/browser/ui/views/frame/BUILD.gn
 +++ b/chrome/browser/ui/views/frame/BUILD.gn
 @@ -1874,6 +1874,7 @@
@@ -372,7 +360,6 @@ diff --git a/chrome/browser/ui/views/frame/BUILD.gn b/chrome/browser/ui/views/fr
        "//chrome/common:constants",
        "//extensions/browser",
        "//ui/base",
-diff --git a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.h b/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.h
 --- a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.h
 +++ b/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.h
 @@ -12,6 +12,7 @@
@@ -416,7 +403,6 @@ diff --git a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.
  
    // This will be null pre Win10.
    scoped_refptr<VirtualDesktopHelper> virtual_desktop_helper_;
-diff --git a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc b/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
 --- a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
 +++ b/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.cc
 @@ -20,11 +20,13 @@
@@ -585,7 +571,6 @@ diff --git a/chrome/browser/ui/views/frame/browser_desktop_window_tree_host_win.
  }
  
  void BrowserDesktopWindowTreeHostWin::ShowViewsSystemMenuAtDefaultLocation() {
-diff --git a/chrome/browser/download/download_status_updater.h b/chrome/browser/download/download_status_updater.h
 --- a/chrome/browser/download/download_status_updater.h
 +++ b/chrome/browser/download/download_status_updater.h
 @@ -7,6 +7,8 @@
@@ -607,7 +592,6 @@ diff --git a/chrome/browser/download/download_status_updater.h b/chrome/browser/
  
    // Add the specified DownloadManager to the list of managers for which
    // this object reports status.
-diff --git a/chrome/browser/download/download_status_updater_win.cc b/chrome/browser/download/download_status_updater_win.cc
 --- a/chrome/browser/download/download_status_updater_win.cc
 +++ b/chrome/browser/download/download_status_updater_win.cc
 @@ -61,7 +61,10 @@
@@ -622,7 +606,6 @@ diff --git a/chrome/browser/download/download_status_updater_win.cc b/chrome/bro
    float progress = 0;
    int download_count = 0;
    bool progress_known = GetProgress(&progress, &download_count);
-diff --git a/chrome/browser/profiles/profile_shortcut_manager_win.cc b/chrome/browser/profiles/profile_shortcut_manager_win.cc
 --- a/chrome/browser/profiles/profile_shortcut_manager_win.cc
 +++ b/chrome/browser/profiles/profile_shortcut_manager_win.cc
 @@ -18,6 +18,7 @@
@@ -633,7 +616,7 @@ diff --git a/chrome/browser/profiles/profile_shortcut_manager_win.cc b/chrome/br
  #include "base/functional/bind.h"
  #include "base/functional/callback_helpers.h"
  #include "base/logging.h"
-@@ -1147,7 +1148,11 @@
+@@ -1139,7 +1140,11 @@
      params.profile_name = entry->GetName();
      params.avatar_image_2x = profiles::GetWin2xAvatarImage(entry);
    }

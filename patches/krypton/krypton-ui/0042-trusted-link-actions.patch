@@ -127,7 +127,7 @@ preferences in the browser. Keep the original navigation disposition available.
  #include "base/metrics/histogram_macros.h"
  #include "base/task/single_thread_task_runner.h"
  #include "base/time/time.h"
-@@ -397,8 +398,7 @@
+@@ -398,8 +399,7 @@
  void HTMLAnchorElementBase::NavigateToHyperlink(
      ResourceRequest request,
      NavigationPolicy navigation_policy,
@@ -137,7 +137,7 @@ preferences in the browser. Keep the original navigation disposition available.
      base::TimeTicks platform_time_stamp,
      KURL completed_url) {
    LocalDOMWindow* window = GetDocument().domWindow();
-@@ -426,11 +426,7 @@
+@@ -436,11 +436,7 @@
    AnchorElementUtils::EnforceBlobUrlNoopenerIfNeeded(frame_request,
                                                       completed_url, *window);
  
@@ -150,7 +150,7 @@ preferences in the browser. Keep the original navigation disposition available.
    frame_request.SetInputStartTime(platform_time_stamp);
  
    Frame* target_frame =
-@@ -539,14 +535,37 @@
+@@ -549,14 +545,37 @@
      return;
    }
  
@@ -196,7 +196,7 @@ preferences in the browser. Keep the original navigation disposition available.
      // We distinguish single/double click with some modifiers.
 --- a/content/renderer/render_frame_impl.cc
 +++ b/content/renderer/render_frame_impl.cc
-@@ -5860,13 +5860,18 @@
+@@ -5855,13 +5855,18 @@
    // process: DownloadURL handles downloads, OpenURL handles all navigations
    // that will end up in a different tab/window, and BeginNavigation handles
    // everything else.
@@ -241,7 +241,7 @@ preferences in the browser. Keep the original navigation disposition available.
  #include "content/public/browser/render_process_host.h"
  #include "content/public/browser/render_widget_host_view.h"
  #include "content/public/browser/site_instance.h"
-@@ -572,9 +576,10 @@
+@@ -607,9 +611,10 @@
  
  content::WebContents* BrowserWebContentsDelegate::OpenURLFromTab(
      content::WebContents* source,
@@ -253,7 +253,7 @@ preferences in the browser. Keep the original navigation disposition available.
    TRACE_EVENT1("navigation", "BrowserWebContentsDelegate::OpenURLFromTab",
                 "source", source);
  #if DCHECK_IS_ON()
-@@ -589,23 +594,59 @@
+@@ -624,23 +629,59 @@
    }
  
  #if BUILDFLAG(ENABLE_KRYPTON_UI)
@@ -328,7 +328,7 @@ preferences in the browser. Keep the original navigation disposition available.
 +    }
    }
  #endif
-   // If the source is already split, navigate the other pane instead of
+   tabs::TabInterface* const source_tab =
 --- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 +++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
 @@ -6,6 +6,7 @@
@@ -339,7 +339,7 @@ preferences in the browser. Keep the original navigation disposition available.
  #include "chrome/browser/ui/krypton_ui/multi_page_commands.h"
  #include "chrome/browser/ui/krypton_ui/multi_page_menu.h"
  #include "chrome/browser/ui/krypton_ui/multi_page_session.h"
-@@ -2018,17 +2019,6 @@
+@@ -2058,17 +2059,6 @@
                   : IDS_CONTENT_CONTEXT_OPENLINKNEWTAB);
      }
  
@@ -357,7 +357,7 @@ preferences in the browser. Keep the original navigation disposition available.
      if (show_open_in_new_window) {
        AddItemWithOptionalIcon(IDC_CONTENT_CONTEXT_OPENLINKNEWWINDOW,
                                IDS_CONTENT_CONTEXT_OPENLINKNEWWINDOW,
-@@ -2230,6 +2220,19 @@
+@@ -2257,6 +2247,19 @@
      }
  #endif  // !BUILDFLAG(IS_CHROMEOS)
  
@@ -376,4 +376,4 @@ preferences in the browser. Keep the original navigation disposition available.
 +#endif
      menu_model_.AddSeparator(ui::NORMAL_SEPARATOR);
  
-     // Send-Tab-To-Self (user's other devices), link level.
+     // For links (without a text selection or valid image), the Glic smart

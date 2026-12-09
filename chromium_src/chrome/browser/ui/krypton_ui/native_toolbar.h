@@ -15,14 +15,14 @@
 #include "base/observer_list.h"
 #include "base/scoped_observation.h"
 #include "base/timer/timer.h"
-#include "chrome/browser/ui/krypton_ui/menu_model_snapshot.h"
+#include "base/types/expected.h"
 #include "chrome/browser/ui/toolbar/pinned_toolbar/pinned_toolbar_actions_model.h"
 #include "chrome/browser/ui/views/frame/app_menu_button_observer.h"
 #include "chrome/browser/ui/views/frame/toolbar_button_provider.h"
 #include "chrome/browser/ui/views/toolbar/app_menu_control.h"
 #include "chrome/browser/ui/views/toolbar/pinned_toolbar_actions.h"
 #include "chrome/browser/ui/views/toolbar/reload_control.h"
-#include "krypton_ui/abi.h"
+#include "krypton_ui/abi/core/types.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/views/accessible_pane_view.h"
 
@@ -30,6 +30,7 @@ class BrowserWindowInterface;
 class CommandUpdater;
 namespace ui {
 class AcceleratorProvider;
+class ImageModel;
 }
 
 namespace krypton_ui {
@@ -59,12 +60,15 @@ class NativeToolbar final : public views::AccessiblePaneView,
                             public PinnedToolbarActionsModel::Observer {
   METADATA_HEADER(NativeToolbar, views::AccessiblePaneView)
  public:
+  using PublishImage = base::RepeatingCallback<
+      base::expected<KrImageId, std::string>(const ui::ImageModel&)>;
+
   NativeToolbar(BrowserWindowInterface& browser,
                 CommandUpdater& commands,
                 ui::AcceleratorProvider& accelerators,
                 WindowSession& session,
                 ControlAnchors& anchors,
-                MenuModelSnapshot::PublishImage images,
+                PublishImage images,
                 base::RepeatingCallback<void(KrImageId)> release_image,
                 base::RepeatingClosure changed);
   ~NativeToolbar() override;
@@ -180,7 +184,7 @@ class NativeToolbar final : public views::AccessiblePaneView,
   const raw_ref<PinnedToolbarActionsModel> pinned_model_;
   raw_ptr<ExtensionsContainerViews> extensions_container_ = nullptr;
   const base::RepeatingClosure changed_;
-  const MenuModelSnapshot::PublishImage images_;
+  const PublishImage images_;
   const base::RepeatingCallback<void(KrImageId)> release_image_;
   ui::ScopedUnownedUserData<ToolbarButtonProvider> registration_;
   base::ScopedObservation<PinnedToolbarActionsModel,

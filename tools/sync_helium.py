@@ -4,7 +4,7 @@
 # the terms of the GPL-3.0 license that can be found in the LICENSE file.
 """Move Krypton to a new Helium release.
 
-Checks out a helium-windows release tag in upstream/helium-windows, which also
+Checks out a helium-windows tag or commit in upstream/helium-windows, which also
 moves the Helium core it pins, then reports what Krypton has to react to:
 
   - the Chromium version, if it moved (re-extract the validation subset);
@@ -37,6 +37,7 @@ _WATCHED = (
     ('downloads.x64.ini', 'the prepared Chromium archive for x64'),
     ('resources/platform_resources.txt', 'resources/core may need new art'),
     ('helium-chromium/flags.gn', 'flags.krypton.gn may not reassign anything set here'),
+    ('helium-chromium/chromium', 'shared source files mounted before applying patches'),
     ('helium-chromium/resources/helium_resources.txt', 'resources/core may need new art'),
     ('helium-chromium/deps.ini', 'pinned dependencies (uBlock, onboarding, ...)'),
 )
@@ -68,7 +69,7 @@ def _snapshot():
 def main():
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('tag', nargs='?', help='helium-windows release tag (default: newest)')
+    parser.add_argument('tag', nargs='?', help='helium-windows release tag or commit (default: newest tag)')
     core = parser.add_mutually_exclusive_group()
     core.add_argument('--core-ref', help='explicit Helium core commit for a custom Windows port')
     core.add_argument('--release-core', action='store_true',

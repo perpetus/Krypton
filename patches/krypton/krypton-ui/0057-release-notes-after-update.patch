@@ -13,16 +13,16 @@ Add the notes alongside the usual startup tabs and restored session.
 +#include "chrome/browser/ui/krypton_ui/release_notes_prefs.h"
  #endif
  
- #include <stddef.h>
-@@ -63,6 +64,7 @@
+ #include <algorithm>
+@@ -65,6 +66,7 @@
  #include "chrome/browser/ui/ui_features.h"
- #include "chrome/browser/ui/waap/initial_webui_window_metrics_manager.h"
+ #include "chrome/browser/ui/waap/window_creation.h"
  #include "chrome/browser/ui/webui/whats_new/whats_new_util.h"
 +#include "chrome/common/chrome_constants.h"
  #include "chrome/common/chrome_switches.h"
  #include "chrome/common/chrome_version.h"
  #include "chrome/common/pref_names.h"
-@@ -112,6 +114,57 @@
+@@ -107,6 +109,57 @@
  #endif  // BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
  
  namespace {
@@ -80,7 +80,7 @@ Add the notes alongside the usual startup tabs and restored session.
  
  // Utility functions ----------------------------------------------------------
  
-@@ -716,8 +769,18 @@
+@@ -720,8 +773,18 @@
  
    bool no_first_run =
        base::CommandLine::ForCurrentProcess()->HasSwitch(switches::kNoFirstRun);
@@ -100,7 +100,7 @@ Add the notes alongside the usual startup tabs and restored session.
  #if BUILDFLAG(ENABLE_KRYPTON_UI)
        // The native adapter starts first run after its HWND and services attach.
        // Keep explicit launch URLs; an older module uses the existing setup page.
-@@ -764,6 +827,10 @@
+@@ -768,6 +831,10 @@
      StartupTabs distribution_tabs =
          provider.GetDistributionFirstRunTabs(browser_creator_);
      if (!distribution_tabs.empty()) {
@@ -111,7 +111,7 @@ Add the notes alongside the usual startup tabs and restored session.
        return {std::move(distribution_tabs), launch_result};
      }
  
-@@ -818,6 +885,10 @@
+@@ -822,6 +889,10 @@
  
    // Maybe add any tabs which the user has previously pinned.
    AppendTabs(pinned_tabs, &tabs);
@@ -136,7 +136,7 @@ Add the notes alongside the usual startup tabs and restored session.
  
  #include <stddef.h>
  
-@@ -1473,6 +1478,12 @@
+@@ -1489,6 +1494,12 @@
                                                   switch_pair.second);
    }
  
@@ -159,7 +159,7 @@ Add the notes alongside the usual startup tabs and restored session.
  #endif
  
  #include <array>
-@@ -1734,6 +1735,9 @@
+@@ -1800,6 +1801,9 @@
  #endif
  #if BUILDFLAG(ENABLE_KRYPTON_UI)
    krypton_ui::RegisterShortcutLocalState(registry);

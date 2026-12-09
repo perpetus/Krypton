@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-#include "krypton_ui/abi.h"
+#include "krypton_ui/abi/core/types.h"
 
 class PrefService;
 namespace user_prefs {

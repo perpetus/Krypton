@@ -10,7 +10,7 @@
  #include "chrome/browser/actor/actor_keyed_service.h"
  #include "chrome/browser/actor/actor_surface_handle.h"
  #include "chrome/browser/actor/actor_task.h"
-@@ -20,7 +21,6 @@
+@@ -21,7 +22,6 @@
  #include "content/public/browser/navigation_handle.h"
  #include "content/public/browser/navigation_throttle.h"
  #include "content/public/browser/navigation_throttle_registry.h"
@@ -18,7 +18,7 @@
  #include "content/public/browser/web_contents.h"
  #include "ui/base/page_transition_types.h"
  
-@@ -28,7 +28,31 @@
+@@ -29,7 +29,33 @@
  #include "base/android/device_info.h"
  #endif
  
@@ -29,28 +29,30 @@
  namespace actor {
 +namespace {
 +
-+// Exclude history transfers, which can replay an earlier typed transition.
++// Actor history actions carry a marker distinct from browser back and forward.
 +bool IsUserUiNavigation(content::NavigationHandle& navigation) {
 +  if (navigation.IsRendererInitiated()) {
 +    return false;
 +  }
 +  const auto transition = navigation.GetPageTransition();
-+  return !(transition & ::ui::PAGE_TRANSITION_FORWARD_BACK) &&
-+         (::ui::PageTransitionCoreTypeIs(transition,
++  if (transition & ::ui::PAGE_TRANSITION_FORWARD_BACK) {
++    return !HistoryToolNavigation::GetForNavigationHandle(navigation);
++  }
++  return ::ui::PageTransitionCoreTypeIs(transition,
 +                                         ::ui::PAGE_TRANSITION_TYPED) ||
 +          ::ui::PageTransitionCoreTypeIs(transition,
 +                                         ::ui::PAGE_TRANSITION_GENERATED) ||
 +          ::ui::PageTransitionCoreTypeIs(transition,
 +                                         ::ui::PAGE_TRANSITION_AUTO_BOOKMARK) ||
 +          (transition & ::ui::PAGE_TRANSITION_HOME_PAGE) ||
-+          (transition & ::ui::PAGE_TRANSITION_FROM_ADDRESS_BAR));
++         (transition & ::ui::PAGE_TRANSITION_FROM_ADDRESS_BAR);
 +}
 +
 +}  // namespace
  
  // static
  void ActorNavigationThrottle::MaybeCreateAndAdd(
-@@ -73,6 +97,17 @@
+@@ -74,6 +100,17 @@
      return;
    }
  
@@ -68,7 +70,7 @@
    registry.AddThrottle(std::make_unique<ActorNavigationThrottle>(
        base::PassKey<ActorNavigationThrottle>(), registry, *task));
  }
-@@ -216,21 +251,17 @@
+@@ -217,21 +254,17 @@
      return content::NavigationThrottle::CANCEL_AND_IGNORE;
    }
  
@@ -99,7 +101,8 @@
    if (!is_redirection && !navigation_handle()->IsRendererInitiated()) {
      journal.Log(navigation_url, task_id_, "NavThrottle",
                  JournalDetailsBuilder()
-@@ -245,40 +276,6 @@
+@@ -245,42 +278,7 @@
+     // take the user away from the active task, while allowing Glic's own
      // background navigations (which do not carry these user UI transition
      // qualifiers) to proceed without prompting.
 -    ::ui::PageTransition transition = navigation_handle()->GetPageTransition();
@@ -126,14 +129,15 @@
 -      is_user_ui_navigation = true;
 -    }
 -
--    // Exclude session history navigations. A back/forward navigation replays
--    // the core transition of the entry it restores, so returning to a page the
--    // user originally typed arrives here as PAGE_TRANSITION_TYPED with the
--    // FORWARD_BACK qualifier. Without this exclusion both the Actor's own
--    // history tool (which calls GoBack() and GoForward()) and the user's
--    // Back/Forward buttons would be confirmed.
--    if (transition & ::ui::PAGE_TRANSITION_FORWARD_BACK) {
--      is_user_ui_navigation = false;
+-    // History entries retain their original core transition, so use the
+-    // FORWARD_BACK qualifier here. Skip the leave confirmation for navigations
+-    // tagged by HistoryTool. Other browser-initiated history navigations
+-    // follow the user UI confirmation checks below.
+-    const bool is_history_navigation =
+-        (transition & ::ui::PAGE_TRANSITION_FORWARD_BACK) != 0;
+-    if (is_history_navigation) {
+-      is_user_ui_navigation =
+-          !HistoryToolNavigation::GetForNavigationHandle(*navigation_handle());
 -    }
 -
 -    if (!is_user_ui_navigation) {
@@ -141,9 +145,19 @@
        return content::NavigationThrottle::PROCEED;
      }
  
+@@ -296,6 +311,9 @@
+     // Cross-document history traversals can target the same URL and should
+     // still be confirmed. Same-document navigations are handled separately
+     // in WillCommitWithoutUrlLoader().
++    const bool is_history_navigation =
++        (navigation_handle()->GetPageTransition() &
++         ::ui::PAGE_TRANSITION_FORWARD_BACK) != 0;
+     content::WebContents* web_contents = navigation_handle()->GetWebContents();
+     if (web_contents && !is_history_navigation &&
+         navigation_url.EqualsIgnoringRef(web_contents->GetLastCommittedURL())) {
 --- a/chrome/browser/actor/BUILD.gn
 +++ b/chrome/browser/actor/BUILD.gn
-@@ -364,6 +364,10 @@
+@@ -373,6 +373,10 @@
        "//chrome/browser/ui/tabs:tab_strip_model_observer",
      ]
    }

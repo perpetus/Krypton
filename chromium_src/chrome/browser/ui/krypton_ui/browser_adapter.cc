@@ -17,6 +17,7 @@
 #include "chrome/browser/ui/krypton_ui/space_profiles.h"
 #include "chrome/browser/ui/krypton_ui/translation_menu_model.h"
 #include "components/web_modal/web_contents_modal_dialog_manager.h"
+#include "krypton_ui/abi.h"
 #include "ui/base/ime/input_method.h"
 #include "ui/base/ime/text_input_client.h"
 
@@ -684,20 +685,19 @@ BrowserAdapter::BrowserAdapter(BrowserView &view)
           weak_factory_.GetWeakPtr()),
       base::BindRepeating(
           [](base::WeakPtr<BrowserAdapter> owner) {
-            return owner && owner->extensions_
-                       ? owner->extensions_->UnpinnedOrder()
-                       : std::vector<KrActionId>();
+            return owner && owner->extensions_ ? owner->extensions_->GridOrder()
+                                               : std::vector<KrActionId>();
           },
           weak_factory_.GetWeakPtr()),
       base::BindRepeating(
           [](base::WeakPtr<BrowserAdapter> owner, uint32_t kind, uint64_t zone,
-             tabs::TabInterface* target) -> std::unique_ptr<ui::MenuModel> {
+             tabs::TabInterface *target) -> std::unique_ptr<ui::MenuModel> {
             return owner ? owner->CreateContextMenu(kind, target, zone)
                          : nullptr;
           },
           weak_factory_.GetWeakPtr()),
       base::BindRepeating(
-          [](base::WeakPtr<BrowserAdapter> owner, tabs::TabInterface& tab) {
+          [](base::WeakPtr<BrowserAdapter> owner, tabs::TabInterface &tab) {
             if (owner) {
               owner->SetEssential(tab, !EssentialForTab(tab.GetContents()));
             }
@@ -1981,6 +1981,11 @@ bool BrowserAdapter::ExecuteNativeShortcut(int command) {
       return true;
     case kShortcutQuickWindow:
       return OpenQuickWindow(*browser_->GetProfile(), GURL());
+    case kShortcutToggleSidebar: {
+      const auto *api = session_.api();
+      return api && KR_HAS_SLOT(api, KrShellUI, toggle_sidebar) &&
+             api->toggle_sidebar && api->toggle_sidebar(api->self) == KR_OK;
+    }
     case kShortcutToggleTopBarPin: {
       auto& prefs = WindowPrefs();
       auto layout = ReadLayoutPrefs(prefs);

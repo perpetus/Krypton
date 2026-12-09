@@ -4,7 +4,7 @@
 
 --- a/chrome/browser/ui/views/bookmarks/bookmark_bar_view.cc
 +++ b/chrome/browser/ui/views/bookmarks/bookmark_bar_view.cc
-@@ -699,7 +699,8 @@
+@@ -723,7 +723,8 @@
    // bottom margin of the toolbar into the button position.
    int toolbar_bottom_margin = 0;
    // Note: |browser_view_| may be null during tests.
@@ -16,7 +16,7 @@
    }
 --- a/chrome/browser/ui/views/bubble_anchor_util_views.cc
 +++ b/chrome/browser/ui/views/bubble_anchor_util_views.cc
-@@ -82,7 +82,7 @@
+@@ -145,7 +145,7 @@
              kLocationIconElementId, views::BubbleBorder::TOP_LEFT};
    }
  
@@ -35,7 +35,7 @@
  import("//extensions/buildflags/buildflags.gni")
  
  assert(!is_android)
-@@ -2861,6 +2862,12 @@
+@@ -2873,6 +2874,12 @@
      if (is_win) {
        deps += [ ":browser_frame_view_win" ]
      }
@@ -145,7 +145,7 @@
  
  #include <stdint.h>
  
-@@ -1041,8 +1050,17 @@
+@@ -1043,8 +1052,17 @@
    top_container_ = AddChildView(std::make_unique<TopContainerView>(this));
    top_container_insertion_index_ = GetIndexOf(top_container_.get());
  
@@ -165,7 +165,7 @@
  
    top_container_separator_ = top_container_->AddChildView(
        ContentsSeparator::CreateContentsSeparator());
-@@ -1073,46 +1091,51 @@
+@@ -1075,46 +1093,51 @@
  
    // Tabstrip comes basically last because it should be before toolbar in the
    // focus order but also needs to paint on top of everything.
@@ -255,7 +255,7 @@
    }
  
    if (auto* const organizer_panel_controller =
-@@ -1247,6 +1270,9 @@
+@@ -1249,6 +1272,9 @@
    // since it is responsible for showing autofill related bubbles from toolbar's
    // child views and it is an observer for avatar toolbar button if any.
    autofill_bubble_handler_.reset();
@@ -265,7 +265,7 @@
  
    // These are raw pointers to child views, so they need to be set to null
    // before `RemoveAllChildViews()` is called to avoid dangling.
-@@ -1540,6 +1566,11 @@
+@@ -1556,6 +1582,11 @@
  }
  
  bool BrowserView::ShouldDrawTabStrip() const {
@@ -277,7 +277,7 @@
    // Return false if this window does not normally display a tabstrip or if the
    // tabstrip is currently hidden, e.g. because we're in fullscreen.
    if (!WindowFeatureController::From(browser_)->SupportsWindowFeature(
-@@ -1572,6 +1603,11 @@
+@@ -1588,6 +1619,11 @@
  }
  
  bool BrowserView::ShouldDrawVerticalTabStrip() const {
@@ -289,7 +289,7 @@
    auto* controller = tabs::VerticalTabStripStateController::From(browser_);
    return ShouldDrawTabStrip() && controller &&
           controller->ShouldDisplayVerticalTabs() &&
-@@ -1707,6 +1743,11 @@
+@@ -1723,6 +1759,11 @@
  
  void BrowserView::OnVerticalTabStripModeChanged(
      tabs::VerticalTabStripStateController* controller) {
@@ -301,7 +301,7 @@
    // Clear selection model
    if (auto* active_tab = browser_->GetTabStripModel()->GetActiveTab()) {
      tabs::TabStripModelSelectionState selection_state(
-@@ -2462,6 +2503,11 @@
+@@ -2503,6 +2544,11 @@
  }
  
  LocationBar* BrowserView::GetLocationBar() const {
@@ -313,7 +313,7 @@
    return toolbar_ ? toolbar_->location_bar() : nullptr;
  }
  
-@@ -2510,6 +2556,13 @@
+@@ -2551,6 +2597,13 @@
  }
  
  void BrowserView::UpdateToolbar(content::WebContents* contents) {
@@ -327,7 +327,7 @@
    // We may end up here during destruction.
    if (toolbar_) {
      toolbar_->Update(contents);
-@@ -2521,6 +2574,13 @@
+@@ -2562,6 +2615,13 @@
  }
  
  bool BrowserView::UpdateToolbarSecurityState() {
@@ -341,7 +341,7 @@
    // We may end up here during destruction.
    if (toolbar_) {
      return toolbar_->UpdateSecurityState();
-@@ -2536,6 +2596,11 @@
+@@ -2577,6 +2637,11 @@
  }
  
  void BrowserView::ResetToolbarTabState(content::WebContents* contents) {
@@ -353,7 +353,7 @@
    // We may end up here during destruction.
    if (toolbar_) {
      toolbar_->ResetTabState(contents);
-@@ -2982,6 +3047,13 @@
+@@ -3024,6 +3089,13 @@
  }
  
  void BrowserView::FocusAppMenu() {
@@ -367,7 +367,7 @@
    // Chrome doesn't have a traditional menu bar, but it has a menu button in the
    // main toolbar that plays the same role.  If the user presses a key that
    // would typically focus the menu bar, tell the toolbar to focus the menu
-@@ -3195,6 +3267,11 @@
+@@ -3237,6 +3309,11 @@
  }
  
  bool BrowserView::IsToolbarVisible() const {
@@ -379,7 +379,7 @@
  #if BUILDFLAG(IS_MAC)
    // Immersive full screen makes it possible to display the toolbar when
    // kShowFullscreenToolbar is not set.
-@@ -3222,6 +3299,11 @@
+@@ -3264,6 +3341,11 @@
  }
  
  bool BrowserView::IsLocationBarVisible() const {
@@ -391,7 +391,7 @@
    return WindowFeatureController::From(browser_)->SupportsWindowFeature(
               WindowFeatureController::WindowFeature::kFeatureLocationBar) &&
           GetLocationBar()->IsVisible();
-@@ -3238,12 +3320,34 @@
+@@ -3280,12 +3362,34 @@
      apps::IntentPickerBubbleType bubble_type,
      const std::optional<url::Origin>& initiating_origin,
      IntentPickerResponse callback) {
@@ -426,7 +426,7 @@
    toolbar_->ShowBookmarkBubble(url, already_bookmarked);
  }
  
-@@ -3695,7 +3799,8 @@
+@@ -3752,7 +3856,8 @@
    // can change its preferred size. Re-lay-out the toolbar to reflect the
    // possible change.
    if (selection.active_tab_changed()) {
@@ -436,7 +436,7 @@
  
      // Update the accessible URL when the selected tab changes. This ensures
      // that the accessibility document URL is updated for both keyboard and
-@@ -3767,7 +3872,7 @@
+@@ -3824,7 +3929,7 @@
      int command_id,
      ui::Accelerator* accelerator) const {
    // Let's let the ToolbarView own the canonical implementation of this method.
@@ -445,7 +445,7 @@
  }
  
  ///////////////////////////////////////////////////////////////////////////////
-@@ -4316,6 +4421,11 @@
+@@ -4373,6 +4478,11 @@
  
  void BrowserView::OnWidgetActivationChanged(views::Widget* widget,
                                              bool active) {
@@ -457,7 +457,7 @@
    if (browser_->GetWindow()) {
      if (active) {
        if (restore_focus_on_activation_.has_value() &&
-@@ -4341,6 +4451,11 @@
+@@ -4398,6 +4508,11 @@
  
  void BrowserView::OnWidgetBoundsChanged(views::Widget* widget,
                                          const gfx::Rect& new_bounds) {
@@ -469,7 +469,7 @@
    TryNotifyWindowBoundsChanged(new_bounds);
  }
  
-@@ -4361,6 +4476,11 @@
+@@ -4418,6 +4533,11 @@
  }
  
  void BrowserView::OnWidgetMove() {
@@ -481,7 +481,7 @@
    if (!initialized_) {
      // Creating the widget can trigger a move. Ignore it until we've initialized
      // things.
-@@ -4433,6 +4553,13 @@
+@@ -4490,6 +4610,13 @@
  }
  
  void BrowserView::UpdateTabSearchBubbleHost() {
@@ -495,7 +495,7 @@
    if (!GetIsNormalType() || organizer_panel::IsOrganizerPanelFeatureEnabled()) {
      return;
    }
-@@ -4612,6 +4739,11 @@
+@@ -4668,6 +4795,11 @@
  }
  
  void BrowserView::GetAccessiblePanes(std::vector<views::View*>* panes) {
@@ -507,7 +507,7 @@
    // This should be in the order of pane traversal of the panes using F6
    // (Windows) or Ctrl+Back/Forward (Chrome OS).  If one of these is
    // invisible or has no focusable children, it will be automatically
-@@ -4753,6 +4885,11 @@
+@@ -4809,6 +4941,11 @@
  }
  
  int BrowserView::NonClientHitTest(const gfx::Point& point) {
@@ -519,7 +519,7 @@
  #if BUILDFLAG(IS_MAC)
    // The top container while in immersive fullscreen on macOS lives in another
    // Widget (OverlayWidgetMac). This means that BrowserView does not need to
-@@ -4977,6 +5114,11 @@
+@@ -5033,6 +5170,11 @@
  // BrowserView, views::View overrides:
  
  void BrowserView::Layout(PassKey) {
@@ -531,7 +531,7 @@
    TRACE_EVENT0("ui", "BrowserView::Layout");
    // Do not perform layout if the view is not yet initialized, in fullscreen
    // transition, shutting down, or if the underlying widget has already closed.
-@@ -5031,10 +5173,11 @@
+@@ -5092,10 +5234,11 @@
    LayoutSuperclass<views::View>(this);
  
    // TODO(jamescook): Why was this in the middle of layout code?
@@ -545,7 +545,7 @@
      // When the WebUI Omnibox is embedded directly in the `BrowserView` (instead
      // of being a separate popup widget), its layout depends on the position of
      // the `LocationBarView`. We must update its layout after the
-@@ -5178,9 +5321,16 @@
+@@ -5239,9 +5382,16 @@
    SetThemeProfileForWindow(GetNativeWindow(), browser_->GetProfile());
  #endif
  
@@ -565,7 +565,7 @@
      // When the WebUI Omnibox is embedded directly in the `BrowserView` (instead
      // of being a separate popup widget), the popup view needs a reference to
      // `BrowserView` to add the popup frame as a child view. We inject it here
-@@ -5269,9 +5419,22 @@
+@@ -5330,9 +5480,22 @@
    layout_views.top_container_separator = top_container_separator_;
    // LINT.ThenChange(//chrome/browser/ui/views/frame/layout/browser_view_layout.h:BrowserViewLayoutViews)
  
@@ -591,7 +591,7 @@
  
    EnsureFocusOrder();
  
-@@ -5311,7 +5474,9 @@
+@@ -5372,7 +5535,9 @@
    }
  
    if (auto* const vertical_tab_strip_state_controller =
@@ -602,7 +602,7 @@
      if (vertical_tab_strip_state_controller->ShouldDisplayVerticalTabs()) {
        vertical_tab_strip_region_view_->InitializeTabStrip();
      } else {
-@@ -5353,8 +5518,65 @@
+@@ -5421,8 +5586,65 @@
    }
  }
  
@@ -668,7 +668,7 @@
    if (!initialized_) {
      return;
    }
-@@ -5413,6 +5635,11 @@
+@@ -5481,6 +5703,11 @@
      return false;
    }
  
@@ -690,7 +690,7 @@
  #include "chrome/browser/ui/tabs/organizer/organizer_panel_controller.h"
  #include "chrome/browser/ui/tabs/tab_strip_model_observer.h"
  #include "chrome/browser/ui/tabs/vertical_tab_strip_state_controller.h"
-@@ -78,6 +79,10 @@
+@@ -79,6 +80,10 @@
  class BookmarkBarController;
  class BookmarkBarView;
  class BrowserWindowInterface;
@@ -701,7 +701,7 @@
  class BrowserViewLayout;
  class ContentsContainerView;
  class ContentsWebView;
-@@ -192,6 +197,11 @@
+@@ -193,6 +198,11 @@
    const BrowserWindowInterface* browser() const { return browser_; }
  
    Profile* GetProfile() const;
@@ -713,7 +713,7 @@
  
    const TopControlsSlideController* top_controls_slide_controller() const {
      return top_controls_slide_controller_.get();
-@@ -842,6 +852,13 @@
+@@ -850,6 +860,13 @@
    void DeleteBrowserWindow() final;
  
   private:
@@ -729,8 +729,8 @@
    friend class BrowserViewLayoutDelegateImpl;
 --- a/chrome/browser/ui/views/frame/browser_widget.cc
 +++ b/chrome/browser/ui/views/frame/browser_widget.cc
-@@ -217,6 +217,9 @@
-   }
+@@ -227,6 +227,9 @@
+ #endif
  
    Init(std::move(params));
 +#if BUILDFLAG(ENABLE_KRYPTON_UI)
@@ -738,7 +738,7 @@
 +#endif
  
  #if BUILDFLAG(IS_LINUX)
-   SelectNativeTheme();
+   if (!base::FeatureList::IsEnabled(
 --- a/chrome/browser/ui/views/frame/tab_modal_dialog_host.cc
 +++ b/chrome/browser/ui/views/frame/tab_modal_dialog_host.cc
 @@ -128,6 +128,14 @@

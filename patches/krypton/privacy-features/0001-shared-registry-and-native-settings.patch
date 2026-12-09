@@ -15,10 +15,10 @@ plumbing makes no network requests and leaves Helium's feature gates intact.
 +      <part file="krypton_privacy_features.grdp" />
        <part file="access_code_cast_strings.grdp" />
  
-       <!-- Actor specific strings -->
+       <!-- Action search synonym strings -->
 --- a/chrome/app/generated_resources.grd.gritdeps
 +++ b/chrome/app/generated_resources.grd.gritdeps
-@@ -10,6 +10,7 @@
+@@ -12,6 +12,7 @@
  chrome/app/extensions_strings.grdp
  chrome/app/glic_strings.grdp
  chrome/app/gmc_strings.grdp
@@ -28,7 +28,7 @@ plumbing makes no network requests and leaves Helium's feature gates intact.
  chrome/app/nearby_share_strings.grdp
 --- a/chrome/browser/BUILD.gn
 +++ b/chrome/browser/BUILD.gn
-@@ -1068,7 +1068,6 @@
+@@ -1071,7 +1071,6 @@
    }
  
    deps = [
@@ -36,7 +36,7 @@ plumbing makes no network requests and leaves Helium's feature gates intact.
      ":active_use_util",
      ":after_startup_task_utils",
      ":bad_message",
-@@ -1160,6 +1159,7 @@
+@@ -1167,6 +1166,7 @@
      "//chrome/browser/history",
      "//chrome/browser/infobars",
      "//chrome/browser/interstitials",
@@ -44,7 +44,7 @@ plumbing makes no network requests and leaves Helium's feature gates intact.
      "//chrome/browser/language",
      "//chrome/browser/language_detection",
      "//chrome/browser/lifetime",
-@@ -1256,6 +1256,7 @@
+@@ -1264,6 +1264,7 @@
      "//chrome/browser/ui/color:mixers",
      "//chrome/browser/ui/dialogs:browser_dialogs",
      "//chrome/browser/ui/javascript_dialogs",
@@ -62,7 +62,7 @@ plumbing makes no network requests and leaves Helium's feature gates intact.
  
  #include "chrome/browser/ui/krypton_ui/buildflags.h"
  #if BUILDFLAG(ENABLE_KRYPTON_UI)
-@@ -1026,6 +1027,11 @@
+@@ -1048,6 +1049,11 @@
    bool failed_to_load_resource_bundle = false;
    const int load_local_state_result =
        OnLocalStateLoaded(&failed_to_load_resource_bundle);
@@ -74,7 +74,7 @@ plumbing makes no network requests and leaves Helium's feature gates intact.
  
    if (load_local_state_result == CHROME_RESULT_CODE_MISSING_DATA &&
        failed_to_load_resource_bundle) {
-@@ -2212,6 +2218,7 @@
+@@ -2243,6 +2249,7 @@
  }
  
  void ChromeBrowserMainParts::PostMainMessageLoopRun() {
@@ -102,7 +102,7 @@ plumbing makes no network requests and leaves Helium's feature gates intact.
  
  #include "chrome/browser/ui/krypton_ui/buildflags.h"
  #if BUILDFLAG(ENABLE_KRYPTON_UI)
-@@ -1722,6 +1723,7 @@
+@@ -1788,6 +1789,7 @@
  }
  
  void RegisterLocalState(PrefRegistrySimple* registry) {
@@ -123,7 +123,7 @@ plumbing makes no network requests and leaves Helium's feature gates intact.
  
  #include <stddef.h>
  
-@@ -485,6 +489,10 @@
+@@ -486,6 +490,10 @@
  
  void ShowSettingsSubPageInTabbedBrowser(BrowserWindowInterface* browser,
                                          std::string_view sub_page) {

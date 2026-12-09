@@ -51,7 +51,7 @@
  
 --- a/chrome/browser/ui/views/bookmarks/saved_tab_groups/saved_tab_group_everything_menu.cc
 +++ b/chrome/browser/ui/views/bookmarks/saved_tab_groups/saved_tab_group_everything_menu.cc
-@@ -293,9 +293,12 @@
+@@ -297,9 +297,12 @@
  
    BrowserView* browser_view = BrowserView::GetBrowserViewForBrowser(browser_);
    CHECK(browser_view);
@@ -69,7 +69,7 @@
        std::move(root), views::MenuRunner::HAS_MNEMONICS);
 --- a/chrome/browser/ui/views/frame/browser_view.cc
 +++ b/chrome/browser/ui/views/frame/browser_view.cc
-@@ -677,6 +677,18 @@
+@@ -679,6 +679,18 @@
    return dst->HitTestPoint(*point);
  }
  
@@ -88,7 +88,7 @@
  }  // namespace
  
  // Implements the exclusive access context and bubble context.
-@@ -1948,6 +1960,10 @@
+@@ -2099,6 +2111,10 @@
  }
  
  void BrowserView::UpdateLoadingAnimations(bool is_visible) {
@@ -99,7 +99,7 @@
    const bool tabs_need_loading_ui =
        browser_->GetTabStripModel()->TabsNeedLoadingUI();
    const bool should_animate = is_visible && tabs_need_loading_ui;
-@@ -3259,7 +3271,8 @@
+@@ -3301,7 +3317,8 @@
  }
  
  bool BrowserView::IsTabStripEditable() const {
@@ -109,7 +109,7 @@
  }
  
  void BrowserView::DisableTabStripEditingForTesting() {
-@@ -4048,7 +4061,8 @@
+@@ -4105,7 +4122,8 @@
  }
  
  void BrowserView::ReparentTopContainerForEndOfImmersive() {
@@ -119,7 +119,7 @@
      return;
    }
  
-@@ -4401,6 +4415,11 @@
+@@ -4458,6 +4476,11 @@
    // Permanently suppress layout during teardown to avoid running layout on
    // destroying child views or widgets.
    suppress_layout_for_teardown_ = true;
@@ -131,7 +131,7 @@
  
    // Destroy any remaining WebContents early on. Doing so may result in
    // calling back to one of the Views/LayoutManagers or supporting classes of
-@@ -5683,7 +5702,7 @@
+@@ -5751,7 +5774,7 @@
      return;
    }
  
@@ -140,7 +140,7 @@
      // Loading animations are shown in the tab for tabbed windows. Update them
      // even if the tabstrip isn't currently visible so they're in the right
      // state when it returns.
-@@ -6302,21 +6321,15 @@
+@@ -6389,21 +6412,15 @@
  }
  
  void BrowserView::ShowIncognitoClearBrowsingDataDialog() {
@@ -164,7 +164,7 @@
  }
  
  void BrowserView::UpdateWebAppStatusIconsVisiblity() {
-@@ -6526,6 +6539,10 @@
+@@ -6613,6 +6630,10 @@
  // TODO(crbug.com/529834985): See if we can consolidate the logic here and in
  // TabView::UpdateAccessibleName/TabView::UpdateAccessibleName.
  void BrowserView::UpdateAccessibleNameForTabAt(int index) {
@@ -267,17 +267,3 @@
    }
  
    auto* controller = WindowMetadataController::From(bwi);
---- a/chrome/browser/ui/views/user_education/impl/browser_feature_promo_preconditions.cc
-+++ b/chrome/browser/ui/views/user_education/impl/browser_feature_promo_preconditions.cc
-@@ -135,8 +135,10 @@
- user_education::FeaturePromoResult
- ToolbarNotCollapsedPrecondition::CheckPrecondition(
-     user_education::UnownedTypedDataCollection&) const {
-+  // Only the Views toolbar collapses into an overflow menu.
-+  const ToolbarView* const toolbar = browser_view_->toolbar();
-   if (const auto* const controller =
--          browser_view_->toolbar()->toolbar_controller()) {
-+          toolbar ? toolbar->toolbar_controller() : nullptr) {
-     if (controller->InOverflowMode()) {
-       return user_education::FeaturePromoResult::kWindowTooSmall;
-     }

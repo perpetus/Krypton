@@ -5,7 +5,7 @@
 
 --- a/chrome/app/settings_strings.grdp
 +++ b/chrome/app/settings_strings.grdp
-@@ -1240,6 +1240,9 @@
+@@ -1256,6 +1256,9 @@
      </message>
      <message name="IDS_SETTINGS_PERFORMANCE_BATTERY_SAVER_MODE_SETTING" desc="Energy saver mode setting label. This mode allows the browser to conserve battery by reducing energy usage">
        Energy Saver
@@ -17,7 +17,7 @@
        Turn on when your computer is unplugged
 --- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 +++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-@@ -1340,6 +1340,8 @@
+@@ -1366,6 +1366,8 @@
         IDS_SETTINGS_PERFORMANCE_BATTERY_SAVER_MODE_LINK_OS_SETTING_DESCRIPTION},
        {"batterySaverModeEnabledOnBatteryLabel",
         IDS_SETTINGS_PERFORMANCE_BATTERY_SAVER_MODE_ON_BATTERY_LABEL},
@@ -34,9 +34,9 @@
  
 +import {isWindows} from '//resources/js/platform.js';
  import {html} from '//resources/lit/v3_0/lit.rollup.js';
+ 
  import type {SettingsBatteryPageElement} from './battery_page.js';
- import {BatterySaverModeState} from './performance_metrics_proxy.js';
-@@ -29,7 +30,8 @@
+@@ -28,7 +29,8 @@
          sub-label-with-link="$i18n{batterySaverModeDescription}"
          @sub-label-link-clicked="${this.onBatterySaverSubLabelLinkClicked_}"
          .numericUncheckedValues="${this.numericUncheckedValues_}"
@@ -46,7 +46,7 @@
      </settings-toggle-button>
      <cr-collapse id="radioGroupCollapse"
          ?opened="${this.isBatterySaverModeEnabled_()}">
-@@ -37,11 +39,21 @@
+@@ -36,11 +38,21 @@
          <settings-radio-group id="radioGroup" @change="${this.onChange_}"
              pref-key="performance_tuning.battery_saver_mode.state"
              group-aria-label="$i18n{batterySaverModeRadioGroupAriaLabel}">
@@ -68,6 +68,17 @@
            <controlled-radio-button id="enabledOnBatteryButton"
                label="$i18n{batterySaverModeEnabledOnBatteryLabel}"
                name="${BatterySaverModeState.ENABLED_ON_BATTERY}"
+--- a/chrome/browser/resources/settings/performance_page/battery_page.ts
++++ b/chrome/browser/resources/settings/performance_page/battery_page.ts
+@@ -53,7 +53,7 @@
+       loadTimeData.getBoolean('isBatterySaverModeManagedByOS');
+   protected accessor numericUncheckedValues_: BatterySaverModeState[] =
+       [BatterySaverModeState.DISABLED];
+-  private accessor batterySaverStatePref_: chrome.settingsPrivate.PrefObject|
++  protected accessor batterySaverStatePref_: chrome.settingsPrivate.PrefObject|
+       undefined;
+ 
+   private metricsProxy_: PerformanceMetricsProxy =
 --- a/chrome/browser/resources/settings/performance_page/performance_page_index.html.ts
 +++ b/chrome/browser/resources/settings/performance_page/performance_page_index.html.ts
 @@ -2,6 +2,7 @@
@@ -76,9 +87,9 @@
  
 +import {isWindows} from '//resources/js/platform.js';
  import {html} from '//resources/lit/v3_0/lit.rollup.js';
- import type {PerformancePageIndexElement} from './performance_page_index.js';
  
-@@ -15,7 +16,7 @@
+ import type {PerformancePageIndexElement} from './performance_page_index.js';
+@@ -21,7 +22,7 @@
    <settings-memory-page slot="view" id="memory"></settings-memory-page>
  
    <settings-battery-page slot="view" id="battery"

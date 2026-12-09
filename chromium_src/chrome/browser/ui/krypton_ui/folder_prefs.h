@@ -3,7 +3,7 @@
 #ifndef CHROME_BROWSER_UI_KRYPTON_UI_FOLDER_PREFS_H_
 #define CHROME_BROWSER_UI_KRYPTON_UI_FOLDER_PREFS_H_
 #include "chrome/browser/ui/krypton_ui/live_folder_model.h"
-#include "krypton_ui/abi.h"
+#include "krypton_ui/abi/core/types.h"
 #include <string>
 #include <vector>
 class PrefService;

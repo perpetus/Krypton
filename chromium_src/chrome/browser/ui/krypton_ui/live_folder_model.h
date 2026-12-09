@@ -5,7 +5,6 @@
 
 #include "base/types/expected.h"
 #include "base/values.h"
-#include "krypton_ui/abi.h"
 #include "url/gurl.h"
 #include <string>
 #include <vector>

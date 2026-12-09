@@ -50,7 +50,7 @@ class NativeExtensions final : public ExtensionsToolbarViewModel::Delegate,
   void RefreshImages();
   void Invoke(KrActionId id);
   void MoveAction(KrActionId id, bool pinned, size_t index);
-  std::vector<KrActionId> UnpinnedOrder() const;
+  std::vector<KrActionId> GridOrder() const;
   static KrActionId TileActionId(const ui::MenuModel& menu, size_t index);
   std::unique_ptr<ui::MenuModel> CreateMenu(KrActionId id, bool panel = false);
 

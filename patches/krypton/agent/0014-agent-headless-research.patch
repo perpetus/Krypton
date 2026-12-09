@@ -1,6 +1,5 @@
 Krypton: bind hidden actor research to an explicit storage partition and prompt gate.
 
-diff --git a/chrome/browser/actor/headless_web_contents_manager.h b/chrome/browser/actor/headless_web_contents_manager.h
 --- a/chrome/browser/actor/headless_web_contents_manager.h
 +++ b/chrome/browser/actor/headless_web_contents_manager.h
 @@ -9,12 +9,14 @@
@@ -15,10 +14,10 @@ diff --git a/chrome/browser/actor/headless_web_contents_manager.h b/chrome/brows
  namespace content {
  class BrowserContext;
 +class SiteInstance;
+ class JavaScriptDialogManager;
  class WebContents;
  }  // namespace content
- 
-@@ -42,6 +44,8 @@
+@@ -48,6 +50,8 @@
    // Creates a headless WebContents owned by this manager. The returned pointer
    // stays valid until observers are notified of its destruction.
    content::WebContents* Create();
@@ -27,18 +26,17 @@ diff --git a/chrome/browser/actor/headless_web_contents_manager.h b/chrome/brows
  
    // Notifies observers, then destroys `contents`. `contents` must be owned by
    // this manager.
-diff --git a/chrome/browser/actor/headless_web_contents_manager.cc b/chrome/browser/actor/headless_web_contents_manager.cc
 --- a/chrome/browser/actor/headless_web_contents_manager.cc
 +++ b/chrome/browser/actor/headless_web_contents_manager.cc
-@@ -8,6 +8,7 @@
- #include <utility>
+@@ -9,6 +9,7 @@
  
  #include "base/check.h"
+ #include "chrome/browser/actor/javascript_dialog_interceptor.h"
 +#include "content/public/browser/site_instance.h"
  #include "content/public/browser/web_contents.h"
  
  namespace actor {
-@@ -28,6 +29,17 @@
+@@ -29,6 +30,17 @@
    content::WebContents::CreateParams params(browser_context_);
    std::unique_ptr<content::WebContents> contents =
        content::WebContents::Create(params);
@@ -56,19 +54,18 @@ diff --git a/chrome/browser/actor/headless_web_contents_manager.cc b/chrome/brow
    contents->SetDelegate(this);
    return contents_.emplace_back(std::move(contents)).get();
  }
-diff --git a/chrome/browser/actor/actor_surface_registry.h b/chrome/browser/actor/actor_surface_registry.h
 --- a/chrome/browser/actor/actor_surface_registry.h
 +++ b/chrome/browser/actor/actor_surface_registry.h
-@@ -54,6 +54,8 @@
+@@ -56,6 +56,9 @@
    // Creates a headless WebContents owned by the headless manager and returns
-   // its surface.
-   ActorSurface* CreateHeadlessWebContents();
+   // its surface. Features use ActorKeyedService::CreateHeadlessActorSurface().
+   ActorSurface* CreateHeadlessWebContents(base::PassKey<ActorKeyedService>);
 +  ActorSurface* CreateHiddenWebContents(
-+      scoped_refptr<content::SiteInstance> site_instance);
++      scoped_refptr<content::SiteInstance> site_instance,
++      base::PassKey<ActorKeyedService> pass_key);
  
    // `contents` must be owned by the headless manager.
-   ActorSurface* CreateForHeadless(content::WebContents* contents);
-diff --git a/chrome/browser/actor/actor_surface_registry.cc b/chrome/browser/actor/actor_surface_registry.cc
+   ActorSurface* CreateForHeadless(content::WebContents* contents,
 --- a/chrome/browser/actor/actor_surface_registry.cc
 +++ b/chrome/browser/actor/actor_surface_registry.cc
 @@ -5,6 +5,7 @@
@@ -87,23 +84,23 @@ diff --git a/chrome/browser/actor/actor_surface_registry.cc b/chrome/browser/act
  #include "content/public/browser/web_contents.h"
  
  namespace actor {
-@@ -102,6 +104,12 @@
-   return CreateForHeadless(headless_manager_->Create());
+@@ -106,6 +108,13 @@
+   return CreateForHeadless(headless_manager_->Create(), pass_key);
  }
  
 +ActorSurface* ActorSurfaceRegistry::CreateHiddenWebContents(
-+    scoped_refptr<content::SiteInstance> site_instance) {
++    scoped_refptr<content::SiteInstance> site_instance,
++    base::PassKey<ActorKeyedService> pass_key) {
 +  return CreateForHeadless(
-+      headless_manager_->CreateHidden(std::move(site_instance)));
++      headless_manager_->CreateHidden(std::move(site_instance)), pass_key);
 +}
 +
  ActorSurface* ActorSurfaceRegistry::CreateForHeadless(
-     content::WebContents* contents) {
-   CHECK(contents);
-diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/chrome_content_browser_client.cc
+     content::WebContents* contents,
+     base::PassKey<ActorKeyedService>) {
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
-@@ -4288,6 +4288,11 @@
+@@ -4313,6 +4313,11 @@
      net::SSLCertRequestInfo* cert_request_info,
      net::ClientCertIdentityList client_certs,
      std::unique_ptr<content::ClientCertificateDelegate> delegate) {
@@ -115,7 +112,7 @@ diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/ch
    prerender::NoStatePrefetchContents* no_state_prefetch_contents =
        web_contents
            ? prerender::ChromeNoStatePrefetchContentsDelegate::FromWebContents(
-@@ -5841,6 +5846,7 @@
+@@ -5881,6 +5886,7 @@
    if (krypton_agent::RestrictIsolatedNavigation(registry)) {
      return;
    }
@@ -123,7 +120,7 @@ diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/ch
  #endif
    CreateAndAddChromeThrottlesForNavigation(registry);
  }
-@@ -5851,6 +5857,7 @@
+@@ -5891,6 +5897,7 @@
    if (krypton_agent::RestrictIsolatedNavigation(registry)) {
      return;
    }
@@ -131,7 +128,7 @@ diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/ch
  #endif
    CreateAndAddChromeThrottlesForCommitWithoutUrlLoader(registry);
  }
-@@ -7556,6 +7563,11 @@
+@@ -7658,6 +7665,11 @@
      bool do_not_prompt_for_login,
      content::GuestPageHolder* guest,
      content::LoginDelegate::LoginAuthRequiredCallback auth_required_callback) {
@@ -143,3 +140,62 @@ diff --git a/chrome/browser/chrome_content_browser_client.cc b/chrome/browser/ch
  #if BUILDFLAG(IS_CHROMEOS)
    // Negotiate challenge is handled via GSSAPI library, which can not receive
    // external credentials. However, on ChromeOS we can suggest the user to
+--- a/chrome/browser/actor/actor_keyed_service.h
++++ b/chrome/browser/actor/actor_keyed_service.h
+@@ -17,6 +17,7 @@
+ #include "base/functional/callback.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/memory/raw_ptr.h"
++#include "base/memory/scoped_refptr.h"
+ #include "base/memory/weak_ptr.h"
+ #include "base/observer_list.h"
+ #include "base/scoped_observation.h"
+@@ -46,6 +47,7 @@
+ class Profile;
+ 
+ namespace content {
++class SiteInstance;
+ class BrowserContext;
+ }  // namespace content
+ 
+@@ -176,6 +178,8 @@
+   // lives until the returned object is destroyed, or until this service shuts
+   // down.
+   [[nodiscard]] ScopedHeadlessActorSurface CreateHeadlessActorSurface();
++  [[nodiscard]] ScopedHeadlessActorSurface CreateHiddenActorSurface(
++      scoped_refptr<content::SiteInstance> site_instance);
+ 
+   // Destroys the headless actor surface `actor_surface_handle` and its page.
+   // First tells the tasks acting on or observing it, while the page is still
+--- a/chrome/browser/actor/actor_keyed_service.cc
++++ b/chrome/browser/actor/actor_keyed_service.cc
+@@ -71,6 +71,7 @@
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/download_item_utils.h"
+ #include "content/public/browser/navigation_handle.h"
++#include "content/public/browser/site_instance.h"
+ #include "content/public/browser/web_contents.h"
+ #include "content/public/browser/web_contents_observer.h"
+ #include "third_party/abseil-cpp/absl/strings/str_format.h"
+@@ -256,6 +257,21 @@
+       base::PassKey<ActorKeyedService>(), actor_surface_handle,
+       base::BindOnce(&ActorKeyedService::DestroyHeadlessActorSurface,
+                      weak_ptr_factory_.GetWeakPtr(), actor_surface_handle));
++}
++
++ScopedHeadlessActorSurface ActorKeyedService::CreateHiddenActorSurface(
++    scoped_refptr<content::SiteInstance> site_instance) {
++  CHECK(surface_registry_);
++  CHECK_EQ(site_instance->GetBrowserContext(), profile_);
++  const ActorSurfaceHandle handle =
++      surface_registry_
++          ->CreateHiddenWebContents(std::move(site_instance),
++                                    base::PassKey<ActorKeyedService>())
++          ->GetHandle();
++  return ScopedHeadlessActorSurface(
++      base::PassKey<ActorKeyedService>(), handle,
++      base::BindOnce(&ActorKeyedService::DestroyHeadlessActorSurface,
++                     weak_ptr_factory_.GetWeakPtr(), handle));
+ }
+ 
+ void ActorKeyedService::DestroyHeadlessActorSurface(
