@@ -31,7 +31,7 @@
 
 Krypton keeps every tab in a sidebar, opens pages side by side and blocks ads
 before they load. It's free, open source, and made for Windows. Krypton
-0.23.0.1 uses engine version 159.0.8154.58.
+0.23.0.2 uses engine version 159.0.8154.58.
 
 This repository holds Krypton's browser source, privacy features and build tools. The interface lives in
 [KryptonUI](https://github.com/perpetus/KryptonUI), and downloads in

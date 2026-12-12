@@ -16,6 +16,7 @@ constexpr int kEdit = 2;
 constexpr int kMove = 3;
 constexpr int kTheme = 4;
 constexpr int kFirstWorkspace = 100;
+constexpr size_t kShortMenuCommandLimit = 8;
 std::u16string Label(const Workspace& space) {
   auto label = base::UTF8ToUTF16(space.name);
   // User names are literal, including ampersands.
@@ -96,6 +97,20 @@ WorkspaceMenuModel::WorkspaceMenuModel(const WorkspaceCatalog& catalog,
   }
 }
 WorkspaceMenuModel::~WorkspaceMenuModel() = default;
+std::vector<int> WorkspaceMenuModel::CompactCommands(KrSpaceId target) const {
+  // The root contains one separator between the switches and the actions.
+  if (GetItemCount() <= kShortMenuCommandLimit + 1) {
+    return {};
+  }
+  std::vector<int> commands{kCreate, kEdit, kTheme, kMove};
+  for (const auto& entry : entries_) {
+    if (entry.operation == Operation::kSwitch &&
+        (entry.space == active_ || entry.space == target)) {
+      commands.push_back(entry.command);
+    }
+  }
+  return commands;
+}
 bool WorkspaceMenuModel::IsCommandIdChecked(int command) const {
   const auto found = std::ranges::find(entries_, command, &Entry::command);
   return found != entries_.end() && found->operation == Operation::kSwitch &&

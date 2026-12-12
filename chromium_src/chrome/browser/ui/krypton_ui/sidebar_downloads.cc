@@ -350,8 +350,14 @@ void SidebarDownloads::OnDownloadCreated(content::DownloadManager*,
 }
 void SidebarDownloads::OnManagerInitialized() {
   initialized_ = true;
-  browser_->GetProfile()->GetDownloadManager()->CheckForHistoryFilesRemoval();
+  CheckForHistoryFilesRemoval();
   PublishAll();
+}
+
+void SidebarDownloads::CheckForHistoryFilesRemoval() {
+  if (manager_.IsObserving() && session_->api()) {
+    manager_.GetSource()->CheckForHistoryFilesRemoval();
+  }
 }
 void SidebarDownloads::ManagerGoingDown(content::DownloadManager*) {
   observations_.RemoveAllObservations();
@@ -668,23 +674,38 @@ void SidebarDownloads::Command(uint64_t id, uint32_t command) {
   auto* item = Find(id);
   if (!item)
     return;
+  const auto state = item->GetState();
+  if (state == download::DownloadItem::COMPLETE &&
+      (command == KR_DOWNLOAD_OPEN || command == KR_DOWNLOAD_SHOW_IN_FOLDER)) {
+    CheckForHistoryFilesRemoval();
+  }
   switch (command) {
     case KR_DOWNLOAD_CANCEL:
       item->Cancel(true);
       break;
+    case KR_DOWNLOAD_REMOVE:
+      if (state == download::DownloadItem::CANCELLED ||
+          (state == download::DownloadItem::INTERRUPTED &&
+           !item->CanResume()) ||
+          (state == download::DownloadItem::COMPLETE &&
+           item->GetFileExternallyRemoved())) {
+        item->Remove();
+      }
+      return;
     case KR_DOWNLOAD_SHOW_IN_FOLDER:
-      if (item->GetState() == download::DownloadItem::COMPLETE &&
-          !item->GetFileExternallyRemoved())
+      if (state == download::DownloadItem::COMPLETE &&
+          !item->GetFileExternallyRemoved()) {
         item->ShowDownloadInShell();
+      }
       break;
     case KR_DOWNLOAD_OPEN:
       if (item->IsDangerous() || item->IsInsecure()) {
         // Keep the browser's existing warning/confirmation flow authoritative.
         chrome::ShowDownloads(&*browser_);
-      } else if (item->GetState() == download::DownloadItem::COMPLETE) {
+      } else if (state == download::DownloadItem::COMPLETE) {
         if (!item->GetFileExternallyRemoved() && item->CanOpenDownload())
           item->OpenDownload();
-      } else if (item->GetState() == download::DownloadItem::IN_PROGRESS) {
+      } else if (state == download::DownloadItem::IN_PROGRESS) {
         if (item->IsPaused()) {
           if (item->CanResume())
             item->Resume(true);
@@ -727,13 +748,8 @@ void SidebarDownloads::Recycle(uint64_t id) {
       ->PostTaskAndReply(
           FROM_HERE,
           base::BindOnce(&RecycleDownloadFile, item->GetTargetFilePath()),
-          base::BindOnce(
-              [](base::WeakPtr<SidebarDownloads> owner) {
-                if (owner && owner->manager_.IsObserving()) {
-                  owner->manager_.GetSource()->CheckForHistoryFilesRemoval();
-                }
-              },
-              weak_factory_.GetWeakPtr()));
+          base::BindOnce(&SidebarDownloads::CheckForHistoryFilesRemoval,
+                         weak_factory_.GetWeakPtr()));
 }
 
 }  // namespace krypton_ui

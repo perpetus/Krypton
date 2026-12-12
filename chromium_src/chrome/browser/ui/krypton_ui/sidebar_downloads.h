@@ -40,6 +40,7 @@ class SidebarDownloads final : public content::DownloadManager::Observer,
   void Initialize();
   void Dismiss(KrDownloadId id);
   void Command(uint64_t id, uint32_t command);
+  void CheckForHistoryFilesRemoval();
   void UpdateImageScale(float scale);
   std::unique_ptr<ui::MenuModel> CreateMenu(uint64_t id);
   download::DownloadItem* Find(uint64_t id) const;

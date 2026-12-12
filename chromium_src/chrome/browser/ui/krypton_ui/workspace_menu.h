@@ -59,6 +59,7 @@ class WorkspaceMenuModel final : public ui::SimpleMenuModel,
   bool IsCommandIdEnabled(int command) const override;
   void ExecuteCommand(int command, int event_flags) override;
   [[nodiscard]] static std::string_view Glyph(int command);
+  [[nodiscard]] std::vector<int> CompactCommands(KrSpaceId target) const;
   [[nodiscard]] static constexpr bool Handles(uint32_t kind) {
     return kind == KR_MENU_SPACE || kind == KR_MENU_WORKSPACES;
   }

@@ -52,6 +52,7 @@ class MenuModelSnapshot final : public ui::MenuModelDelegate {
   MenuModelSnapshot(const MenuModelSnapshot&) = delete;
   MenuModelSnapshot& operator=(const MenuModelSnapshot&) = delete;
 
+  // A compact list, when provided, marks other root rows for the full menu.
   [[nodiscard]] base::expected<void, std::string> Capture(
       ui::MenuModel& model,
       const ui::ColorProvider* colors = nullptr,
@@ -59,7 +60,9 @@ class MenuModelSnapshot final : public ui::MenuModelDelegate {
       base::span<const int> root_commands = {},
       KeepOpen keep_open = nullptr,
       ExtensionTile extension_tile = nullptr,
-      base::span<const KrActionId> extension_order = {});
+      base::span<const KrActionId> extension_order = {},
+      std::optional<base::span<const int>> compact_root_commands =
+          std::nullopt);
   [[nodiscard]] bool KeepsOpen(int32_t command) const;
   void Clear();
   [[nodiscard]] bool valid() const { return valid_; }
@@ -121,7 +124,8 @@ class MenuModelSnapshot final : public ui::MenuModelDelegate {
 
   [[nodiscard]] base::expected<int32_t, std::string> CaptureMenu(
       ui::MenuModel& model,
-      std::vector<SourceItem>& path);
+      std::vector<SourceItem>& path,
+      std::optional<base::span<const int>> compact_commands = std::nullopt);
   [[nodiscard]] base::expected<ItemData, std::string> CaptureItem(
       ui::MenuModel& model,
       size_t index);

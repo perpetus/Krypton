@@ -131,7 +131,7 @@ wait for the sidebar result before reporting completion.
 -  if (controller->IsReservedCommandOrKey(id, event)) {
 +  if (
 +#if BUILDFLAG(ENABLE_KRYPTON_UI)
-+      id == krypton_ui::kShortcutCopyCleanLink ||
++      krypton_ui::IsReservedShortcut(id, accelerator) ||
 +#endif
 +      controller->IsReservedCommandOrKey(id, event)) {
      UpdateAcceleratorMetrics(accelerator, id);

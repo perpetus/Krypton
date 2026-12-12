@@ -78,15 +78,12 @@ class SidebarLibrary::Impl final : public history::HistoryServiceObserver {
         &Impl::DownloadsChanged, weak_factory_.GetWeakPtr()));
   }
   void Visibility(uint32_t section, bool visible) {
-    if (visible &&
-        (section == KR_LIBRARY_DOWNLOADS || section == KR_LIBRARY_MEDIA)) {
-      browser_->GetProfile()
-          ->GetDownloadManager()
-          ->CheckForHistoryFilesRemoval();
-    }
-
     if (section > KR_LIBRARY_HISTORY || !Api()) {
       return;
+    }
+    if (visible &&
+        (section == KR_LIBRARY_DOWNLOADS || section == KR_LIBRARY_MEDIA)) {
+      downloads_->CheckForHistoryFilesRemoval();
     }
     visible_[section] = visible;
     if (section == KR_LIBRARY_MEDIA && visible && MediaEnabled()) {

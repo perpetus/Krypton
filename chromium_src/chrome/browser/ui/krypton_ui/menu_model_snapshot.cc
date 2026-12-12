@@ -117,7 +117,8 @@ base::expected<void, std::string> MenuModelSnapshot::Capture(
     base::span<const int> root_commands,
     KeepOpen keep_open,
     ExtensionTile extension_tile,
-    base::span<const KrActionId> extension_order) {
+    base::span<const KrActionId> extension_order,
+    std::optional<base::span<const int>> compact_root_commands) {
   Clear();
   const base::AutoReset<raw_ptr<const ui::ColorProvider>> scoped_colors(
       &colors_, colors);
@@ -130,7 +131,7 @@ base::expected<void, std::string> MenuModelSnapshot::Capture(
   const base::AutoReset<base::span<const int>> scoped_commands(&root_commands_,
                                                                root_commands);
   std::vector<SourceItem> path;
-  const auto root = CaptureMenu(model, path);
+  const auto root = CaptureMenu(model, path, compact_root_commands);
   if (!root.has_value()) {
     auto error = root.error();
     Clear();
@@ -205,7 +206,8 @@ base::expected<void, std::string> MenuModelSnapshot::Publish(
 
 base::expected<int32_t, std::string> MenuModelSnapshot::CaptureMenu(
     ui::MenuModel& model,
-    std::vector<SourceItem>& path) {
+    std::vector<SourceItem>& path,
+    std::optional<base::span<const int>> compact_commands) {
   for (const auto& ancestor : path) {
     if (ancestor.model.get() == &model) {
       return base::unexpected("Cyclic source menu model");
@@ -235,6 +237,10 @@ base::expected<int32_t, std::string> MenuModelSnapshot::CaptureMenu(
     }
     auto item = std::move(*captured);
     const auto type = model.GetTypeAt(index);
+    if (compact_commands && type != ui::MenuModel::TYPE_SEPARATOR &&
+        !std::ranges::contains(*compact_commands, item.value.command_id)) {
+      item.value.flags |= KR_MENU_ITEM_MORE;
+    }
     path.push_back({source, index, model.GetCommandIdAt(index), type});
     if (type == ui::MenuModel::TYPE_SUBMENU ||
         type == ui::MenuModel::TYPE_ACTIONABLE_SUBMENU) {

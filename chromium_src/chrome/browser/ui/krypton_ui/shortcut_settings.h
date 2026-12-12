@@ -11,6 +11,10 @@
 class PrefService;
 struct AcceleratorMapping;
 
+namespace ui {
+class Accelerator;
+}
+
 namespace krypton_ui {
 
 enum ShortcutCommand {
@@ -26,6 +30,8 @@ enum ShortcutCommand {
   kShortcutToggleTopBarPin = 0x4b52000a,
   kShortcutToggleSidebar = 0x4b52000b,
 };
+
+bool IsReservedShortcut(int command_id, const ui::Accelerator& accelerator);
 
 void ApplyShortcutOverrides(std::vector<AcceleratorMapping>& mappings,
                             const PrefService& local_state,

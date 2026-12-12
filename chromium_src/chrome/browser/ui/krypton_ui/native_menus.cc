@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <map>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -77,6 +78,7 @@ constexpr int kNewWorkspace = 0x6c100003;
 constexpr int kNewNote = 0x6c100004;
 constexpr int kNewEasel = 0x6c100005;
 constexpr int kMoveToFolder = 0x6c200000;
+
 std::string_view ContextGlyph(int command) {
   switch (command) {
     case kRenameTab:
@@ -514,6 +516,7 @@ struct NativeMenus::Source final : public ui::SimpleMenuModel::Delegate {
   GURL page_url;
   MenuModelSnapshot::GlyphTable glyphs = &BrowserCommandGlyph;
   base::span<const int> root_commands;
+  std::vector<int> compact_root_commands;
   std::unique_ptr<ui::MenuModel> tab_workspaces;
   std::unique_ptr<ui::SimpleMenuModel> tab_folders;
   std::unique_ptr<ui::SimpleMenuModel> tab_organize;
@@ -653,6 +656,11 @@ base::expected<void, std::string> NativeMenus::Present(
     source->model = workspace_menu_.Run(target);
     if (!source->model) {
       return base::unexpected("Workspaces are unavailable in this window.");
+    }
+    if (kind == KR_MENU_SPACE) {
+      source->compact_root_commands =
+          static_cast<const WorkspaceMenuModel&>(*source->model)
+              .CompactCommands(target);
     }
     glyphs = &WorkspaceMenuModel::Glyph;
   } else if (kind == KR_MENU_SIDEBAR || kind == KR_MENU_SITE_DATA ||
@@ -801,6 +809,19 @@ base::expected<void, std::string> NativeMenus::Present(
     model->AddSubMenu(kOrganizeTabMenu, u"Organize tab",
                       source->tab_organize.get());
     model->AddItemWithStringId(IDC_RESTORE_TAB, IDS_RESTORE_TAB);
+    int pin_or_essential = TabStripModel::CommandTogglePinned;
+    if (model->GetIndexOfCommandId(WorkspaceTabMenuModel::kEssential) &&
+        (source->IsCommandIdEnabled(WorkspaceTabMenuModel::kEssential) ||
+         !model->GetIndexOfCommandId(pin_or_essential))) {
+      pin_or_essential = WorkspaceTabMenuModel::kEssential;
+    }
+    source->compact_root_commands = {TabStripModel::CommandNewTabToRight,
+                                     TabStripModel::CommandReload,
+                                     TabStripModel::CommandDuplicate,
+                                     pin_or_essential,
+                                     kRenameTab,
+                                     MultiPageMenuModel::kSubmenu,
+                                     TabStripModel::CommandCloseTab};
     source->model = std::move(model);
     glyphs = tab->GetContents()->IsAudioMuted() ? &MutedTabContextGlyph
                                                 : &TabContextGlyph;
@@ -927,13 +948,18 @@ base::expected<void, std::string> NativeMenus::Publish(
   const auto extension_order = source.has_extension_grid
                                    ? extension_order_.Run()
                                    : std::vector<KrActionId>();
+  // The page menu is short enough to show in full.
+  std::optional<base::span<const int>> compact_commands;
+  if (!source.compact_root_commands.empty()) {
+    compact_commands = base::span<const int>(source.compact_root_commands);
+  }
   auto captured = source.snapshot.Capture(
       root, colors, source.glyphs, source.root_commands,
       source.kind == KR_MENU_SECURITY ? &SiteInfoKeepsOpen
       : source.translation_panel      ? &TranslationMenuKeepsOpen
                                       : nullptr,
       source.has_extension_grid ? &NativeExtensions::TileActionId : nullptr,
-      extension_order);
+      extension_order, compact_commands);
   if (!captured.has_value()) {
     return captured;
   }

@@ -204,6 +204,15 @@ KrStr Borrow(const std::string &text) { return {text.data(), text.size()}; }
 
 } // namespace
 
+bool IsReservedShortcut(int command_id, const ui::Accelerator& accelerator) {
+  if (command_id == kShortcutCopyCleanLink) {
+    return true;
+  }
+  // A Ctrl+Alt binding may also be an AltGr keystroke meant for the page.
+  return command_id == kShortcutToggleSidebar &&
+         !(accelerator.IsCtrlDown() && accelerator.IsAltDown());
+}
+
 void ApplyShortcutOverrides(std::vector<AcceleratorMapping> &mappings,
                             const PrefService &local_state,
                             const PrefService &profile_prefs,

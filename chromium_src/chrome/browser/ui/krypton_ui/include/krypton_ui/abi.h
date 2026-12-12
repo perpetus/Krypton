@@ -814,7 +814,8 @@ typedef enum KrMenuItemType {
 enum KrMenuItemFlags {
   KR_MENU_ITEM_ENABLED = 1u << 0,
   KR_MENU_ITEM_CHECKED = 1u << 1,
-  KR_MENU_ITEM_KEEP_OPEN = 1u << 2 /* panel command updates without dismissal */
+  KR_MENU_ITEM_KEEP_OPEN = 1u << 2, /* panel command updates without dismissal */
+  KR_MENU_ITEM_MORE = 1u << 3      /* listed only in the full menu */
 };
 
 /* Source component metadata is independent of the current menu renderer.
@@ -1379,7 +1380,8 @@ typedef enum KrDownloadCommand {
    * possible, otherwise open the source page. Blocked: ask to unblock. */
   KR_DOWNLOAD_OPEN = 0,
   KR_DOWNLOAD_CANCEL = 1, /* also removes partial data */
-  KR_DOWNLOAD_SHOW_IN_FOLDER = 2
+  KR_DOWNLOAD_SHOW_IN_FOLDER = 2,
+  KR_DOWNLOAD_REMOVE = 3 /* removes a canceled or failed download from history and the list */
 } KrDownloadCommand;
 
 enum KrMediaFlags {
