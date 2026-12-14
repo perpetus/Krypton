@@ -7,14 +7,17 @@
 
 #include <dwmapi.h>
 
+#include "chrome/browser/ui/krypton_ui/browser_containers.h"
 #include "chrome/browser/ui/krypton_ui/dictation_controller.h"
 #include "chrome/browser/ui/krypton_ui/frame_material.h"
+#include "chrome/browser/ui/krypton_ui/library_favicons.h"
 #include "chrome/browser/ui/krypton_ui/live_folders.h"
 #include "chrome/browser/ui/krypton_ui/multi_page_controller.h"
 #include "chrome/browser/ui/krypton_ui/multi_page_session.h"
 #include "chrome/browser/ui/krypton_ui/site_customization.h"
 #include "chrome/browser/ui/krypton_ui/space_hosts.h"
 #include "chrome/browser/ui/krypton_ui/space_profiles.h"
+#include "chrome/browser/ui/krypton_ui/tab_archive.h"
 #include "chrome/browser/ui/krypton_ui/translation_menu_model.h"
 #include "components/web_modal/web_contents_modal_dialog_manager.h"
 #include "krypton_ui/abi.h"
@@ -192,6 +195,10 @@ public:
         discard_(tab.RegisterWillDiscardContents(
             base::BindRepeating(&Tab::Discard, base::Unretained(this)))) {}
   ~Tab() override { owner_->images_.Release(icon); }
+  void DidInsert() {
+    inserted_ = true;
+    PublishContainer();
+  }
   void SetTopEdgeSampling(bool enabled) {
     auto* contents = web_contents();
     if (!enabled) {
@@ -323,6 +330,12 @@ private:
       owner_->site_customization_->NavigationReady(*handle);
     }
   }
+  void PrimaryPageChanged(content::Page&) override { PublishContainer(); }
+  void PublishContainer() {
+    if (inserted_ && tab_ && owner_->containers_) {
+      owner_->containers_->PublishTab(*tab_);
+    }
+  }
   void DidFinishNavigation(content::NavigationHandle *handle) override {
     if (tab_ && owner_->site_customization_) {
       owner_->site_customization_->NavigationFinished(*tab_, *handle);
@@ -356,6 +369,7 @@ private:
   }
   const raw_ref<BrowserAdapter> owner_;
   const base::WeakPtr<tabs::TabInterface> tab_;
+  bool inserted_ = false;
   base::CallbackListSubscription discard_;
 };
 
@@ -832,7 +846,9 @@ base::expected<void, std::string> BrowserAdapter::Attach() {
   for (const char* name :
        {kColorSchemePref, kMenuMaterialPref, kWindowMaterialPref,
         kAppearanceFlagsPref, kIconPackPref, kGlassModePref,
-        kAgentChatNewTabOverridePref, kInterfaceFontPref}) {
+        kAgentChatNewTabOverridePref, kInterfaceFontPref, kCornerStylePref,
+        kRowHeightPref, kReduceMotionPref, kAnimationSpeedPref,
+        kInterfaceFontSizePref, kChromeOpacityPref}) {
     layout_prefs_.Add(name, publish_layout);
   }
   if (!hosted_) {
@@ -882,6 +898,7 @@ base::expected<void, std::string> BrowserAdapter::Attach() {
                                           base::Unretained(this)));
   }
   PublishWorkspaces();
+  containers_->Start();
   if (CanFolders()) {
     folders_ = ReadFolders(WindowPrefs());
     layout_prefs_.Add(kFoldersPref,
@@ -950,6 +967,12 @@ base::expected<void, std::string> BrowserAdapter::Attach() {
                        browser_services_->weak_factory_.GetWeakPtr()));
   }
   sidebar_->Initialize();
+  if (!IsQuickWindow(*browser_)) {
+    tab_archive_ = TabArchive::ForProfile(*browser_->GetProfile());
+    if (tab_archive_) {
+      tab_archive_->AddWindow(*this);
+    }
+  }
   site_customization_ = std::make_unique<SiteCustomization>(*this);
   site_customization_->Initialize();
   if (CanFolders()) {
@@ -965,6 +988,7 @@ void BrowserAdapter::Close() {
   if (closed_) {
     return;
   }
+  DiscardSpaceDraft();
   if (const auto *draft = workspace_themes_.preview()) {
     // Closing a browser dismisses its editor too. Save before invalidating
     // deferred callbacks and destroying the UI that owns the draft surface.
@@ -976,6 +1000,11 @@ void BrowserAdapter::Close() {
   shortcuts_suspended_ = false;
   shortcut_catalog_requested_ = false;
   agent_panel_.reset();
+  containers_.reset();
+  if (auto* archive = tab_archive_.get()) {
+    tab_archive_ = nullptr;
+    archive->RemoveWindow(*this);
+  }
   CloseSpaceHost();
   live_folders_.reset();
   page_corner_overlays_.reset();
@@ -998,6 +1027,7 @@ void BrowserAdapter::Close() {
   site_permissions_.reset();
   screenshot_.reset();
   sidebar_.reset();
+  library_favicons_.reset();
   location_->Close();
   switcher_previews_.clear();
   switcher_request_ = 0;
@@ -1055,6 +1085,7 @@ void BrowserAdapter::Insert(tabs::TabInterface &tab, size_t index) {
                       WorkspaceForTab(tab.GetContents())};
   const auto *api = session_.api();
   api->tab_inserted(api->self, index, &initial);
+  tabs_.at(Identity(tab))->DidInsert();
   PublishTab(tab);
   tabs_.at(Identity(tab))->SetTopEdgeSampling(sample_top_edge_color_);
   if (base::FeatureList::IsEnabled(kKryptonMultiPage) &&
@@ -1162,6 +1193,7 @@ void BrowserAdapter::PublishTab(tabs::TabInterface &tab) {
 void BrowserAdapter::OnTabStripModelChanged(
     TabStripModel *, const TabStripModelChange &change,
     const TabStripSelectionChange &selection) {
+  OnArchiveTabChanged();
   if (selection.active_tab_changed() && dictation_) {
     dictation_->Stop();
   }
@@ -1211,6 +1243,9 @@ void BrowserAdapter::OnTabStripModelChanged(
         }
       }
       api->tab_removed(api->self, id);
+      if (containers_) {
+        containers_->RemoveTab(id);
+      }
       anchors_.Untrack({AnchorKind::kTab, id});
       tabs_.erase(id);
     }
@@ -1228,6 +1263,9 @@ void BrowserAdapter::OnTabStripModelChanged(
       multi_page_->Replaced(Identity(*value.tab));
     }
     EnsureWorkspace(*value.tab);
+    if (containers_) {
+      containers_->PublishTab(*value.tab);
+    }
     PublishTab(*value.tab);
     break;
   }
@@ -1307,6 +1345,7 @@ void BrowserAdapter::OnTabChangedAt(tabs::TabInterface *tab,
   }
 }
 void BrowserAdapter::OnTabPinnedStateChanged(tabs::TabInterface *tab, int) {
+  OnArchiveTabChanged();
   RecordPinnedHome(*tab);
   if (!tab->IsPinned() && FolderForTab(tab->GetContents())) {
     AssignFolder(*tab, 0);
@@ -2527,6 +2566,8 @@ KrBrowser BrowserAdapter::MakeBrowser() {
   KrBrowser host{};
   host.struct_size = sizeof(host);
   host.self = this;
+  containers_ = std::make_unique<BrowserContainers>(*this);
+  BrowserContainers::Bind(host);
   if (!agent_panel_) {
     agent_panel_ = std::make_unique<AgentPanel>(*browser_, session_);
   }
@@ -2570,8 +2611,10 @@ KrBrowser BrowserAdapter::MakeBrowser() {
     owner.UpdateAgentSurface();
   };
   if (!sidebar_) {
+    library_favicons_ =
+        std::make_unique<LibraryFavicons>(*browser_->GetProfile(), images_);
     sidebar_ = std::make_unique<SidebarServices>(
-        *browser_, session_, images_,
+        *browser_, session_, images_, *library_favicons_,
         base::BindRepeating(
             [](tabs::TabInterface& tab) { return Identity(tab); }));
   }
@@ -2654,7 +2697,24 @@ KrBrowser BrowserAdapter::MakeBrowser() {
         KR_HAS_FIELD(value, KrAppearancePrefs, browser_icon)
             ? value->browser_icon
             : KR_BROWSER_ICON_DEFAULT,
-        {}};
+        {},
+        KR_HAS_FIELD(value, KrAppearancePrefs, corner_style)
+            ? value->corner_style
+            : 0u,
+        KR_HAS_FIELD(value, KrAppearancePrefs, row_height) ? value->row_height
+                                                           : 0u,
+        KR_HAS_FIELD(value, KrAppearancePrefs, reduce_motion)
+            ? value->reduce_motion
+            : 0u,
+        KR_HAS_FIELD(value, KrAppearancePrefs, animation_speed)
+            ? value->animation_speed
+            : 0u,
+        KR_HAS_FIELD(value, KrAppearancePrefs, interface_font_size)
+            ? value->interface_font_size
+            : 0u,
+        KR_HAS_FIELD(value, KrAppearancePrefs, chrome_opacity)
+            ? value->chrome_opacity
+            : 0u};
     std::string interface_font;
     if (KR_HAS_FIELD(value, KrAppearancePrefs, interface_font)) {
       interface_font = Read(value->interface_font);
@@ -2776,6 +2836,9 @@ KrBrowser BrowserAdapter::MakeBrowser() {
   };
   host.switch_space = [](void *self, KrSpaceId space) noexcept {
     auto &owner = *static_cast<BrowserAdapter *>(self);
+    if (owner.FindSpace(space) && space != owner.PublishedSpace()) {
+      ++owner.space_selection_generation_;
+    }
     std::ignore = owner.session_.Defer(
         base::BindOnce(&BrowserAdapter::SwitchWorkspace,
                        owner.weak_factory_.GetWeakPtr(), space));
@@ -2788,6 +2851,11 @@ KrBrowser BrowserAdapter::MakeBrowser() {
     auto &owner = *static_cast<BrowserAdapter *>(self);
     Workspace value{space->id, std::string(Read(space->name)),
                     std::string(Read(space->glyph)), space->color};
+    if (owner.space_draft_ && value.id == owner.space_draft_->space.id &&
+        kind == KR_WORKSPACE_UPSERT) {
+      owner.EditWorkspace(kind, std::move(value));
+      return;
+    }
     std::ignore = owner.session_.Defer(base::BindOnce(
         &BrowserAdapter::EditWorkspace, owner.weak_factory_.GetWeakPtr(), kind,
         std::move(value)));
@@ -3306,7 +3374,11 @@ KrBrowser BrowserAdapter::MakeBrowser() {
                 offsetof(KrWorkspaceTheme, points) + sizeof(snapshot.points));
     auto &owner = *static_cast<BrowserAdapter *>(self);
     if (!snapshot.space) {
-      snapshot.space = owner.active_space_;
+      snapshot.space = owner.PublishedSpace();
+    }
+    if (owner.space_draft_ && snapshot.space == owner.space_draft_->space.id) {
+      owner.ApplyWorkspaceTheme(snapshot, commit);
+      return;
     }
     std::ignore = owner.session_.Defer(base::BindOnce(
         [](base::WeakPtr<BrowserAdapter> owner, KrWorkspaceTheme theme,
@@ -3355,7 +3427,8 @@ KrBrowser BrowserAdapter::MakeBrowser() {
 #endif
         if (!command || !KR_HAS_FIELD(command, KrFolderCommand, collapsed))
           return KR_ERR_INVALID_ARGUMENT;
-        return static_cast<BrowserAdapter *>(self)->FolderCommand(*command);
+        return static_cast<BrowserAdapter*>(self)->FolderCommand(
+            *command, /*rename_created=*/true);
 #if defined(__cpp_exceptions)
       } catch (...) {
         return KR_ERR_PLATFORM;
@@ -3448,6 +3521,8 @@ KrBrowser BrowserAdapter::MakeBrowser() {
     }
   };
   BindBrowserServices(host);
+  BindLibrary(host);
+  BindSpaceDraft(host);
   host.multi_page_capabilities = [](void *) noexcept -> uint32_t {
     return base::FeatureList::IsEnabled(kKryptonMultiPage)
                ? KR_MULTI_PAGE_COMPLETE | KR_MULTI_PAGE_SNAP_LAYOUTS

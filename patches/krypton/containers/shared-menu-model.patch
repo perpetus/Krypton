@@ -1,0 +1,147 @@
+Krypton: Use the container menu model with local command IDs and native Settings.
+Keep the existing localized strings and raster images.
+
+--- a/brave/browser/ui/containers/BUILD.gn
++++ b/brave/browser/ui/containers/BUILD.gn
+@@ -24,10 +24,11 @@
+     "//brave/components/containers/core/browser",
+     "//brave/components/containers/core/common",
+     "//brave/components/containers/core/mojom",
+-    "//chrome/app:command_ids",
++    "//chrome/browser/ui/krypton_ui:container_commands",
+     "//chrome/app:generated_resources",
+     "//chrome/app/vector_icons",
+     "//components/vector_icons",
++    "//ui/gfx",
+     "//chrome/browser/ui/browser_window",
+     "//ui/base",
+     "//ui/menus",
+--- a/brave/browser/ui/containers/containers_menu_model.h
++++ b/brave/browser/ui/containers/containers_menu_model.h
+@@ -40,7 +40,10 @@
+     virtual void OnNoContainerSelected() = 0;
+     virtual void OnNewTemporaryContainerSelected() = 0;
+     virtual base::flat_set<std::string> GetCurrentContainerIds() = 0;
+-    virtual BrowserWindowInterface* GetBrowserToOpenSettings() = 0;
++    virtual BrowserWindowInterface* GetBrowserToOpenSettings() {
++      return nullptr;
++    }
++    virtual void OpenContainerSettings();
+     virtual float GetScaleFactor() = 0;
+   };
+ 
+--- a/brave/browser/ui/containers/containers_menu_model.cc
++++ b/brave/browser/ui/containers/containers_menu_model.cc
+@@ -10,7 +10,7 @@
+ 
+ #include "base/strings/utf_string_conversions.h"
+ #include "brave/browser/ui/containers/container_model.h"
+-#include "chrome/app/chrome_command_ids.h"
++#include "chrome/browser/ui/krypton_ui/container_commands.h"
+ #include "chrome/browser/ui/chrome_pages.h"
+ #include "chrome/grit/generated_resources.h"
+ 
+@@ -44,8 +44,8 @@
+ 
+ void ContainersMenuModel::BuildMenuItems() {
+   // Trim the items to fit within the command ID range.
+-  const auto max_items = static_cast<size_t>(IDC_OPEN_IN_CONTAINER_END -
+-                                             IDC_OPEN_IN_CONTAINER_START);
++  const auto max_items = static_cast<size_t>(krypton_ui::kLastOpenInContainer -
++                                             krypton_ui::kOpenWithoutContainer);
+   if (items_.size() > max_items) {
+     items_.erase(items_.begin() + max_items, items_.end());
+     LOG(WARNING) << "Too many containers for the current menu model. "
+@@ -53,13 +53,14 @@
+   }
+ 
+   // 1. Add an item to indicate "No container" state.
+-  AddCheckItemWithStringId(IDC_OPEN_IN_CONTAINER_NO_CONTAINER,
++  AddCheckItemWithStringId(krypton_ui::kOpenWithoutContainer,
+                            IDS_CXMENU_NO_CONTAINER);
+ 
+   // 2. Add items for each container.
+   int index = 0;
+   for (const auto& item : items_) {
+     AddCheckItem(ItemIndexToCommandId(index), base::UTF8ToUTF16(item.name()));
++    SetMayHaveMnemonicsAt(index + 1, false);
+     SetIcon(index + 1,
+ #if BUILDFLAG(IS_MAC)
+             // On macOS, vector icon version of menu items are not supported.
+@@ -80,26 +81,26 @@
+   AddSeparator(ui::NORMAL_SEPARATOR);
+ 
+   // 4. Add an item to create a new temporary container.
+-  AddItemWithStringId(IDC_NEW_TEMPORARY_CONTAINER,
++  AddItemWithStringId(krypton_ui::kNewTemporaryContainer,
+                       IDS_CXMENU_NEW_TEMPORARY_CONTAINER);
+   // 5. Add an item to open settings page.
+-  AddItemWithStringId(IDC_OPEN_CONTAINERS_SETTING,
++  AddItemWithStringId(krypton_ui::kManageContainers,
+                       IDS_CXMENU_OPEN_CONTAINERS_SETTINGS);
+ }
+ 
+ void ContainersMenuModel::ExecuteCommand(int command_id, int event_flags) {
+-  if (command_id == IDC_OPEN_IN_CONTAINER_START) {
++  if (command_id == krypton_ui::kOpenWithoutContainer) {
+     // "No container" is selected.
+     delegate_->OnNoContainerSelected();
+     return;
+   }
+ 
+-  if (command_id == IDC_NEW_TEMPORARY_CONTAINER) {
++  if (command_id == krypton_ui::kNewTemporaryContainer) {
+     delegate_->OnNewTemporaryContainerSelected();
+     return;
+   }
+ 
+-  if (command_id == IDC_OPEN_CONTAINERS_SETTING) {
++  if (command_id == krypton_ui::kManageContainers) {
+     // Open the containers settings page
+     OpenContainerSettingsPage();
+     return;
+@@ -110,8 +111,13 @@
+ }
+ 
+ void ContainersMenuModel::OpenContainerSettingsPage() {
+-  chrome::ShowSettingsSubPage(delegate_->GetBrowserToOpenSettings(),
+-                              "containers");
++  delegate_->OpenContainerSettings();
++}
++
++void ContainersMenuModel::Delegate::OpenContainerSettings() {
++  if (auto* browser = GetBrowserToOpenSettings()) {
++    chrome::ShowSettingsSubPage(browser, "containers");
++  }
+ }
+ 
+ void ContainersMenuModel::ContainerSelected(int command_id) {
+@@ -120,8 +126,8 @@
+ }
+ 
+ bool ContainersMenuModel::IsCommandIdChecked(int command_id) const {
+-  if (command_id == IDC_OPEN_IN_CONTAINER_START) {
+-    // IDC_OPEN_IN_CONTAINER_START is the command ID for the "No container"
++  if (command_id == krypton_ui::kOpenWithoutContainer) {
++    // krypton_ui::kOpenWithoutContainer is the command ID for the "No container"
+     return current_container_ids_.empty();
+   }
+ 
+@@ -134,7 +140,7 @@
+ }
+ 
+ int ContainersMenuModel::CommandIdToItemIndex(int command_id) const {
+-  const auto item_index = command_id - IDC_OPEN_IN_CONTAINER_START - 1;
++  const auto item_index = command_id - krypton_ui::kOpenWithoutContainer - 1;
+   CHECK(item_index >= 0 && item_index < static_cast<int>(items_.size()))
+       << "Command ID " << command_id
+       << " is out of range for the current menu model.";
+@@ -145,7 +151,7 @@
+   CHECK(item_index >= 0 && item_index < static_cast<int>(items_.size()))
+       << "Item index " << item_index
+       << " is out of range for the current menu model.";
+-  return item_index + IDC_OPEN_IN_CONTAINER_START + 1;
++  return item_index + krypton_ui::kOpenWithoutContainer + 1;
+ }
+ 
+ }  // namespace containers

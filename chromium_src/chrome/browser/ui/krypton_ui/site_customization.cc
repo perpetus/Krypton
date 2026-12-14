@@ -17,6 +17,7 @@
 #include "base/memory/raw_ref.h"
 #include "base/memory/weak_ptr.h"
 #include "base/strings/pattern.h"
+#include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
@@ -26,6 +27,7 @@
 #include "chrome/browser/sessions/session_service_factory.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/krypton_ui/browser_adapter.h"
+#include "chrome/browser/ui/krypton_ui/library_favicons.h"
 #include "chrome/browser/ui/krypton_ui/multi_page_controller.h"
 #include "chrome/browser/ui/krypton_ui/multi_page_session.h"
 #include "chrome/browser/ui/krypton_ui/workspace_session.h"
@@ -118,6 +120,24 @@ bool DomainMatches(const GURL& url, std::string_view pattern) {
     return url.DomainIs(pattern);
   }
   return url.host() == pattern;
+}
+GURL RuleFaviconPage(const Rule& rule) {
+  std::string_view pattern = rule.pattern;
+  if (rule.match == Match::kDomain) {
+    if (pattern.starts_with("*.")) {
+      pattern.remove_prefix(2);
+    }
+    return GURL("https://" + std::string(pattern) + "/");
+  }
+  if (rule.match == Match::kExact) {
+    const GURL url(pattern.find("://") == std::string_view::npos
+                       ? "https://" + std::string(pattern)
+                       : std::string(pattern));
+    if (url.SchemeIsHTTPOrHTTPS() && url.has_host()) {
+      return GURL(base::StrCat({"https://", url.host(), "/"}));
+    }
+  }
+  return GURL();
 }
 bool Matches(const Rule& rule, const GURL& url, bool enabled_only = true) {
   if ((enabled_only && !rule.enabled) || !url.SchemeIsHTTPOrHTTPS()) {
@@ -336,6 +356,9 @@ class SiteCustomization::Impl {
   }
   ~Impl() {
     weak_.InvalidateWeakPtrs();
+    for (const auto& [id, row] : published_) {
+      owner_->library_favicons_->Remove(id);
+    }
     if (editor_) {
       editor_->Close();
     }
@@ -507,59 +530,148 @@ class SiteCustomization::Impl {
       return;
     }
   }
+  struct LibraryRule {
+    uint32_t section;
+    uint32_t flags;
+    std::string title, subtitle, group;
+    KrImageId image;
+    KrLibraryItemId before;
+    bool operator==(const LibraryRule&) const = default;
+  };
+  bool SendLibraryRule(KrLibraryItemId id, const LibraryRule& row) {
+    const auto* api = owner_->session_.api();
+    if (!api || !KR_HAS_SLOT(api, KrShellUI, upsert_library_item) ||
+        !api->upsert_library_item) {
+      return false;
+    }
+    const KrLibraryItem item{sizeof(item),
+                             id,
+                             row.section,
+                             row.flags,
+                             Borrow(row.title),
+                             Borrow(row.subtitle),
+                             Borrow(row.group),
+                             row.image,
+                             0,
+                             {},
+                             {},
+                             {}};
+    return api->upsert_library_item(api->self, &item, row.before) == KR_OK;
+  }
+  void LibraryFaviconReady(KrLibraryItemId id, KrImageId image) {
+    if (auto found = published_.find(id); found != published_.end()) {
+      const auto previous = found->second.image;
+      found->second.image = image;
+      if (!SendLibraryRule(id, found->second)) {
+        found->second.image = previous;
+        library_order_needs_replay_[found->second.section ==
+                                    KR_LIBRARY_BOOSTS] = true;
+      }
+    }
+  }
+  void LibraryVisibility(uint32_t section, bool visible) {
+    bool& flag =
+        section == KR_LIBRARY_BOOSTS ? boosts_visible_ : routes_visible_;
+    if (flag != visible) {
+      flag = visible;
+      PublishBoosts();
+    }
+  }
   void PublishBoosts() {
     const auto* api = owner_->session_.api();
     if (!api || !KR_HAS_SLOT(api, KrShellUI, remove_library_item) ||
-        !api->set_library_section || !api->upsert_library_item ||
-        !api->remove_library_item) {
+        !api->upsert_library_item || !api->remove_library_item) {
       return;
     }
-    const KrLibrarySectionState section{sizeof(section), KR_LIBRARY_BOOSTS,
-                                        KR_LIBRARY_SECTION_ENABLED};
-    api->set_library_section(api->self, &section);
-    for (const auto id : published_) {
-      if (!Find((id & ~kRuleIdMask) == kBoostIdPrefix, id & kRuleIdMask)) {
-        api->remove_library_item(api->self, id);
+    for (auto it = published_.begin(); it != published_.end();) {
+      const bool boost = (it->first & ~kRuleIdMask) == kBoostIdPrefix;
+      if ((!boost && Private()) || !Find(boost, it->first & kRuleIdMask)) {
+        if (api->remove_library_item(api->self, it->first) != KR_OK) {
+          library_order_needs_replay_[boost] = true;
+          return;
+        }
+        owner_->library_favicons_->Remove(it->first);
+        it = published_.erase(it);
+      } else {
+        ++it;
       }
     }
-    published_.clear();
-    for (const auto& rule : boosts_) {
-      const KrLibraryItem item{
-          sizeof(item),         kBoostIdPrefix | rule.id,
-          KR_LIBRARY_BOOSTS,    rule.enabled ? KR_LIBRARY_ITEM_ENABLED : 0u,
-          Borrow(rule.title),   Borrow(rule.pattern),
-          Borrow(rule.pattern), 0};
-      api->upsert_library_item(api->self, &item, 0);
-      published_.push_back(kBoostIdPrefix | rule.id);
-    }
-    const KrLibrarySectionState routing{
-        sizeof(routing), KR_LIBRARY_ROUTING,
-        static_cast<uint32_t>(Private() ? KR_LIBRARY_SECTION_HIDDEN
-                                        : KR_LIBRARY_SECTION_ENABLED)};
-    if (api->set_library_section(api->self, &routing) != KR_OK || Private()) {
-      return;
-    }
-    for (const auto& rule : routes_) {
-      auto subtitle = rule.pattern;
-      if (!rule.workspace) {
-        subtitle += " \xE2\x86\x92 Most recent workspace";
+    for (bool boost : {true, false}) {
+      if (!boost && Private()) {
+        continue;
       }
-      for (const auto& space : owner_->workspaces_.spaces) {
-        if (space.id == rule.workspace) {
-          subtitle += " \xE2\x86\x92 " + space.name;
-          break;
+      const auto& rules = boost ? boosts_ : routes_;
+      const auto prefix = boost ? kBoostIdPrefix : kRouteIdPrefix;
+      auto& previous = boost ? published_boost_order_ : published_route_order_;
+      std::vector<KrLibraryItemId> order;
+      std::vector<KrLibraryItemId> retained;
+      order.reserve(rules.size());
+      retained.reserve(rules.size());
+      for (const auto& rule : rules) {
+        const auto id = prefix | rule.id;
+        order.push_back(id);
+        if (published_.contains(id)) {
+          retained.push_back(id);
         }
       }
-      const KrLibraryItem item{sizeof(item),
-                               kRouteIdPrefix | rule.id,
-                               KR_LIBRARY_ROUTING,
-                               rule.enabled ? KR_LIBRARY_ITEM_ENABLED : 0u,
-                               Borrow(rule.title),
-                               Borrow(subtitle),
-                               {},
-                               0};
-      api->upsert_library_item(api->self, &item, 0);
-      published_.push_back(kRouteIdPrefix | rule.id);
+      std::erase_if(previous, [this](KrLibraryItemId id) {
+        return !published_.contains(id);
+      });
+      const bool reordered =
+          library_order_needs_replay_[boost] || previous != retained;
+
+      KrLibraryItemId before = 0;
+      for (auto it = rules.rbegin(); it != rules.rend(); ++it) {
+        const auto& rule = *it;
+        const auto id = prefix | rule.id;
+        auto subtitle = rule.pattern;
+        if (!boost) {
+          if (!rule.workspace) {
+            subtitle += " \xE2\x86\x92 Most recent workspace";
+          }
+          for (const auto& space : owner_->workspaces_.spaces) {
+            if (space.id == rule.workspace) {
+              subtitle += " \xE2\x86\x92 " + space.name;
+              break;
+            }
+          }
+        }
+        KrImageId image = 0;
+        if (boost ? boosts_visible_ : routes_visible_) {
+          image = owner_->library_favicons_->Track(
+              id, RuleFaviconPage(rule),
+              base::BindRepeating(&Impl::LibraryFaviconReady,
+                                  weak_.GetWeakPtr()));
+        }
+        LibraryRule next{static_cast<uint32_t>(boost ? KR_LIBRARY_BOOSTS
+                                                     : KR_LIBRARY_ROUTING),
+                         rule.enabled ? KR_LIBRARY_ITEM_ENABLED : 0u,
+                         rule.title,
+                         std::move(subtitle),
+                         boost ? rule.pattern : std::string(),
+                         image,
+                         before};
+        const auto found = published_.find(id);
+        if (found != published_.end() && !reordered) {
+          found->second.before = next.before;
+        }
+        if (reordered || found == published_.end() || found->second != next) {
+          if (!SendLibraryRule(id, next)) {
+            if (found == published_.end()) {
+              owner_->library_favicons_->Remove(id);
+            }
+            library_order_needs_replay_[boost] = true;
+            return;
+          }
+          published_.insert_or_assign(id, std::move(next));
+        }
+        if (!(boost ? boosts_visible_ : routes_visible_)) {
+          owner_->library_favicons_->Remove(id);
+        }
+        before = id;
+      }
+      previous = std::move(order);
+      library_order_needs_replay_[boost] = false;
     }
   }
   void DismissLibrary() {
@@ -567,6 +679,43 @@ class SiteCustomization::Impl {
     if (api && KR_HAS_SLOT(api, KrShellUI, dismiss_library) &&
         api->dismiss_library) {
       api->dismiss_library(api->self);
+    }
+  }
+  KrResult SetLibraryItemEnabled(uint32_t section,
+                                 KrLibraryItemId item,
+                                 bool enabled) {
+    if (Private() || section != KR_LIBRARY_BOOSTS ||
+        (item & ~kRuleIdMask) != kBoostIdPrefix) {
+      return KR_ERR_INVALID_ARGUMENT;
+    }
+    const auto id = item & kRuleIdMask;
+    const auto* rule = Find(true, id);
+    if (!rule) {
+      return KR_ERR_INVALID_ARGUMENT;
+    }
+    if (rule->enabled != enabled) {
+      Mutate(true, id, false, enabled);
+    }
+    return KR_OK;
+  }
+  KrResult CopyBoostToClipboard(const base::DictValue& record) {
+    const auto json = base::WriteJsonWithOptions(
+        record, base::JSONWriter::OPTIONS_PRETTY_PRINT);
+    if (!json) {
+      return KR_ERR_PLATFORM;
+    }
+    ui::ScopedClipboardWriter writer(ui::ClipboardBuffer::kCopyPaste);
+    writer.WriteText(base::UTF8ToUTF16(*json));
+    owner_->Notify("Boost copied");
+    return KR_OK;
+  }
+  void ConfirmLibraryRemoval(bool boost, uint64_t id) {
+    const auto* api = owner_->session_.api();
+    if (api && KR_HAS_SLOT(api, KrShellUI, confirm_library_command) &&
+        api->confirm_library_command) {
+      api->confirm_library_command(
+          api->self, boost ? KR_LIBRARY_BOOSTS : KR_LIBRARY_ROUTING,
+          (boost ? kBoostIdPrefix : kRouteIdPrefix) | id, KR_LIBRARY_REMOVE);
     }
   }
   void LibraryCommand(uint32_t section,
@@ -581,9 +730,24 @@ class SiteCustomization::Impl {
       return;
     }
     const auto id = item & kRuleIdMask;
+    if (Private() || (item && !Find(boost, id))) {
+      return;
+    }
+    if (boost && item && command == KR_LIBRARY_COPY_BOOST) {
+      if (const auto* record = BoostRecord(id)) {
+        std::ignore = CopyBoostToClipboard(*record);
+      }
+      return;
+    }
+    if (boost && item && command == KR_LIBRARY_OPEN &&
+        !Find(true, id)->enabled) {
+      std::ignore = SetLibraryItemEnabled(section, item, true);
+      return;
+    }
     if (command == KR_LIBRARY_TOGGLE || command == KR_LIBRARY_REMOVE) {
       Mutate(boost, id, command == KR_LIBRARY_REMOVE);
     } else if (command == KR_LIBRARY_OPEN ||
+               (boost && item && command == KR_LIBRARY_EDIT_BOOST) ||
                (command == KR_LIBRARY_CREATE && !item)) {
       if (boost) {
         DismissLibrary();
@@ -611,7 +775,10 @@ class SiteCustomization::Impl {
           weak_.GetWeakPtr(), boost, id, revision_, tab, url));
     }
   }
-  void Mutate(bool boost, uint64_t id, bool remove) {
+  void Mutate(bool boost,
+              uint64_t id,
+              bool remove,
+              std::optional<bool> enabled = std::nullopt) {
     if (Private()) {
       return;
     }
@@ -628,7 +795,8 @@ class SiteCustomization::Impl {
       if (remove) {
         list->erase(it);
       } else {
-        row->Set("enabled", !row->FindBool("enabled").value_or(true));
+        row->Set("enabled",
+                 enabled.value_or(!row->FindBool("enabled").value_or(true)));
         if (boost && row->FindBool("enabled").value_or(false)) {
           StampBoost(data, *row);
         }
@@ -658,7 +826,8 @@ class SiteCustomization::Impl {
       if (list->size() >= kMaxRules) {
         return false;
       }
-      id = 1;
+      const char* next_key = boost ? "next_boost_id" : "next_routing_rule_id";
+      id = std::max(uint64_t{1}, Number(data, next_key));
       for (const auto& item : *list) {
         if (const auto* r = item.GetIfDict()) {
           const auto used = Number(*r, "id");
@@ -668,8 +837,12 @@ class SiteCustomization::Impl {
           id = std::max(id, used + 1);
         }
       }
+      if (id > kRuleIdMask) {
+        return false;
+      }
       row.Set("id", base::NumberToString(id));
       list->Append(std::move(row));
+      data.Set(next_key, base::NumberToString(id + 1));
     } else {
       bool found = false;
       for (auto& item : *list) {
@@ -1088,15 +1261,7 @@ class SiteCustomization::Impl {
       return KR_OK;
     }
     if (kind == KR_BOOST_SHARE) {
-      const auto json = base::WriteJsonWithOptions(
-          value->Record(), base::JSONWriter::OPTIONS_PRETTY_PRINT);
-      if (!json) {
-        return KR_ERR_PLATFORM;
-      }
-      ui::ScopedClipboardWriter writer(ui::ClipboardBuffer::kCopyPaste);
-      writer.WriteText(base::UTF8ToUTF16(*json));
-      owner_->Notify("Boost copied");
-      return KR_OK;
+      return CopyBoostToClipboard(value->Record());
     }
     if (kind == KR_BOOST_ZAP || kind == KR_BOOST_FOCUS) {
       preview_ = std::move(*value);
@@ -1182,8 +1347,19 @@ class SiteCustomization::Impl {
           owner_(owner),
           boost_(boost),
           revision_(owner->revision_),
-          site_only_(site_only) {
+          site_only_(site_only),
+          library_item_(item && !site_only) {
       next_ = boost ? 0x6d610000 : 0x6d600000;
+      if (library_item_) {
+        if (owner->Find(boost, item)) {
+          AddItem(Add(Action::kEdit, item), u"Edit");
+          if (boost) {
+            AddItem(Add(Action::kCopy, item), u"Copy");
+          }
+          AddItem(Add(Action::kRemove, item), u"Delete");
+        }
+        return;
+      }
       if (auto* tab = owner->owner_->browser_->GetActiveTabInterface()) {
         initial_ = tab->GetContents()->GetLastCommittedURL();
         tab_ = tab->GetWeakPtr();
@@ -1257,6 +1433,20 @@ class SiteCustomization::Impl {
         return;
       }
       const auto [action, id] = found->second;
+      if (library_item_) {
+        const uint32_t section =
+            boost_ ? KR_LIBRARY_BOOSTS : KR_LIBRARY_ROUTING;
+        const auto item = (boost_ ? kBoostIdPrefix : kRouteIdPrefix) | id;
+        if (action == Action::kRemove) {
+          owner_->ConfirmLibraryRemoval(boost_, id);
+        } else {
+          owner_->LibraryCommand(section, item,
+                                 action == Action::kCopy ? KR_LIBRARY_COPY_BOOST
+                                 : boost_                ? KR_LIBRARY_EDIT_BOOST
+                                                         : KR_LIBRARY_OPEN);
+        }
+        return;
+      }
       if (boost_ && (action == Action::kCreate || action == Action::kEdit)) {
         owner_->DismissLibrary();
       }
@@ -1283,7 +1473,7 @@ class SiteCustomization::Impl {
     }
 
    private:
-    enum class Action { kCreate, kEdit, kToggle, kRemove };
+    enum class Action { kCreate, kEdit, kToggle, kRemove, kCopy };
     int Add(Action action, uint64_t id) {
       const int command = next_++;
       actions_.emplace(command, std::pair(action, id));
@@ -1293,6 +1483,7 @@ class SiteCustomization::Impl {
     bool boost_;
     uint64_t revision_;
     bool site_only_ = false;
+    bool library_item_ = false;
     base::WeakPtr<tabs::TabInterface> tab_;
     GURL initial_;
     int next_ = 0x6d600000;
@@ -1395,7 +1586,12 @@ class SiteCustomization::Impl {
   raw_ref<BrowserAdapter> owner_;
   PrefChangeRegistrar prefs_;
   std::vector<Rule> routes_, boosts_;
-  std::vector<KrLibraryItemId> published_;
+  base::flat_map<KrLibraryItemId, LibraryRule> published_;
+  std::vector<KrLibraryItemId> published_boost_order_;
+  std::vector<KrLibraryItemId> published_route_order_;
+  bool library_order_needs_replay_[2]{};
+  bool boosts_visible_ = false;
+  bool routes_visible_ = false;
   base::flat_map<std::pair<std::string, SkColor>, ui::ImageModel> icons_;
   base::WeakPtr<views::Widget> editor_;
   std::optional<BoostValue> preview_;
@@ -1457,6 +1653,14 @@ void SiteCustomization::LibraryCommand(uint32_t section,
                                        KrLibraryItemId item,
                                        uint32_t command) {
   impl_->LibraryCommand(section, item, command);
+}
+void SiteCustomization::LibraryVisibility(uint32_t section, bool visible) {
+  impl_->LibraryVisibility(section, visible);
+}
+KrResult SiteCustomization::SetLibraryItemEnabled(uint32_t section,
+                                                  KrLibraryItemId item,
+                                                  bool enabled) {
+  return impl_->SetLibraryItemEnabled(section, item, enabled);
 }
 void SiteCustomization::EditTabIcon(tabs::TabInterface& tab) {
   impl_->EditTabIcon(tab);

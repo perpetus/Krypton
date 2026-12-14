@@ -142,3 +142,9 @@ krypton/krypton-ui/0056-extension-move-labels.patch
 krypton/krypton-ui/0057-release-notes-after-update.patch
 krypton/krypton-ui/0058-interface-font-credits.patch
 krypton/build/chrome-dll-cs-cold-section.patch
+krypton/containers/default-on.patch
+krypton/containers/shared-menu-model.patch
+krypton/containers/link-context-menu.patch
+krypton/containers/space-new-tab-partition.patch
+krypton/library/archive-container-references.patch
+krypton/library/clear-tab-archive-with-history.patch

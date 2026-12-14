@@ -198,8 +198,8 @@ void BrowserAdapter::PublishWorkspaces() {
   const auto accent = view_->GetColorProvider()->GetColor(ui::kColorAccent);
   published_workspace_fallback_accent_.reset();
   std::vector<KrSpace> spaces;
-  spaces.reserve(workspaces_.spaces.size());
-  for (const auto& space : workspaces_.spaces) {
+  spaces.reserve(workspaces_.spaces.size() + (space_draft_ ? 1 : 0));
+  const auto append = [&](const Workspace& space) {
     if (!space.color) {
       published_workspace_fallback_accent_ = accent;
     }
@@ -209,11 +209,91 @@ void BrowserAdapter::PublishWorkspaces() {
                       {space.name.data(), space.name.size()},
                       {space.glyph.data(), space.glyph.size()},
                       color});
+  };
+  for (const auto& space : workspaces_.spaces) {
+    append(space);
+  }
+  if (space_draft_ && !workspaces_.Contains(space_draft_->space.id)) {
+    append(space_draft_->space);
   }
   api->set_spaces(api->self, spaces.data(), spaces.size(), sizeof(KrSpace),
-                  active_space_);
+                  PublishedSpace());
   RefreshQuickWindowsForProfile();
 }
+
+KrSpaceId BrowserAdapter::PublishedSpace() const {
+  return space_draft_ ? space_draft_->space.id : active_space_;
+}
+
+KrResult BrowserAdapter::MoveLibrarySpace(KrSpaceId space, size_t index) {
+  if (closed_ || browser_->GetProfile()->IsOffTheRecord() ||
+      IsQuickWindow(*browser_)) {
+    return KR_ERR_UNSUPPORTED;
+  }
+  return ReorderWorkspace(WindowPrefs(), space, index)
+             ? KR_OK
+             : KR_ERR_INVALID_ARGUMENT;
+}
+
+KrResult BrowserAdapter::MoveLibrarySpaceTab(KrTabId id,
+                                             KrSpaceId space,
+                                             size_t index) {
+  if (!GetLiveWindow() || !HostsSpace(space) || IsQuickWindow(*browser_)) {
+    return KR_ERR_UNSUPPORTED;
+  }
+  auto* model = browser_->GetTabStripModel();
+  auto* tab = FindTab(id);
+  if (!model || model->closing_all() || !tab || tab->IsActivated() ||
+      tab->IsPinned() || tab->GetGroup() || tab->GetSplit() ||
+      FolderForTab(tab->GetContents()) || EssentialForTab(tab->GetContents()) ||
+      (multi_page_ && multi_page_->Describe(id))) {
+    return KR_ERR_INVALID_ARGUMENT;
+  }
+
+  const int from = model->GetIndexOfTab(tab);
+  int destination = model->count() - 1;
+  if (!model->ContainsIndex(from)) {
+    return KR_ERR_INVALID_ARGUMENT;
+  }
+  size_t remaining = index;
+  for (int strip_index = 0; strip_index < model->count(); ++strip_index) {
+    auto* peer = model->GetTabAtIndex(strip_index);
+    if (peer == tab || WorkspaceForTab(peer->GetContents()) != space ||
+        EssentialForTab(peer->GetContents())) {
+      continue;
+    }
+    const int without_tab = strip_index - (strip_index > from);
+    if (!remaining) {
+      destination = without_tab;
+      break;
+    }
+    --remaining;
+    destination = without_tab + 1;
+  }
+  if (remaining) {
+    return KR_ERR_INVALID_ARGUMENT;
+  }
+  destination = std::max(destination, model->IndexOfFirstNonPinnedTab());
+  if (destination > 0 && destination < model->count() - 1) {
+    const auto peer_at = [model, from](int position) {
+      return model->GetTabAtIndex(position + (position >= from));
+    };
+    const auto* left = peer_at(destination - 1);
+    const auto* right = peer_at(destination);
+    const auto folder = FolderForTab(left->GetContents());
+    if ((left->GetGroup() && left->GetGroup() == right->GetGroup()) ||
+        (left->GetSplit() && left->GetSplit() == right->GetSplit()) ||
+        (folder && folder == FolderForTab(right->GetContents()))) {
+      return KR_ERR_INVALID_ARGUMENT;
+    }
+  }
+  AssignWorkspace(*tab, space);
+  PublishTab(*tab);
+  model->MoveWebContentsAt(from, destination, /*select_after_move=*/false,
+                           /*group=*/std::nullopt);
+  return KR_OK;
+}
+
 void BrowserAdapter::AssignWorkspace(tabs::TabInterface& tab, KrSpaceId space) {
   // A Space mapped to another profile never receives this browser's tabs.
   // Default always belongs to the catalog owner.
@@ -298,6 +378,7 @@ void BrowserAdapter::EnsureWorkspace(tabs::TabInterface& tab) {
 
 void BrowserAdapter::AssignEssential(tabs::TabInterface& tab, uint64_t id) {
   SetEssentialForTab(tab.GetContents(), id);
+  OnArchiveTabChanged();
   if (auto* service =
           SessionServiceFactory::GetForProfile(browser_->GetProfile())) {
     const auto session =
@@ -471,7 +552,8 @@ void BrowserAdapter::OnWorkspacesChanged() {
   if (hosted_) {
     // The frame owns the window's Space selection; it resyncs hosts after
     // handling the same change.
-    if (frame_) {
+    if (frame_ && active_space_ != frame_->active_space_) {
+      DiscardSpaceDraft();
       active_space_ = frame_->active_space_;
     }
   } else {
@@ -483,6 +565,7 @@ void BrowserAdapter::OnWorkspacesChanged() {
     if (!shown) {
       // The presented Space was removed or now uses another profile. Its tabs
       // stay in their own profile's Browser; show the owner's Default Space.
+      DiscardSpaceDraft();
       active_space_ = kDefaultWorkspace;
       RememberWorkspace(WindowPrefs(), active_space_);
       if (space_hosts_) {
@@ -502,6 +585,10 @@ void BrowserAdapter::OnWorkspacesChanged() {
   SchedulePublishSpaceProfiles();
 }
 void BrowserAdapter::SwitchWorkspace(KrSpaceId space) {
+  if (space_draft_ && space_draft_->space.id == space &&
+      !space_draft_->committed) {
+    return;
+  }
   if (hosted_) {
     // The frame decides which profile presents the window.
     if (frame_) {
@@ -524,16 +611,34 @@ void BrowserAdapter::SwitchWorkspace(KrSpaceId space) {
   if (multi_page_ && !multi_page_->BeforeWorkspaceChange(space)) {
     return;
   }
+  const bool discarded_draft = DiscardSpaceDraft();
+  if (auto* presenter = space_hosts_ ? space_hosts_->presented() : nullptr) {
+    const bool presenter_had_draft = presenter->DiscardSpaceDraft();
+    if (presenter_had_draft && presenter->GetLiveWindow()) {
+      presenter->PublishWorkspaces();
+      presenter->PublishSpaceProfiles();
+      presenter->PublishTheme();
+    }
+  }
   if (resolved.status == SpaceProfileStatus::kAvailable) {
     // That profile's host shows the Space once it exists; HostShowedSpace
     // then records the selection. Loading is asynchronous and superseded by
     // any later switch.
+    if (discarded_draft) {
+      PublishWorkspaces();
+      PublishSpaceProfiles();
+      PublishTheme();
+    }
     EnsureSpaceHosts().Present(space, resolved.path);
     return;
   }
   active_space_ = space;
   RememberWorkspace(WindowPrefs(), space);
   PublishWorkspaces();
+  if (discarded_draft) {
+    PublishSpaceProfiles();
+    PublishTheme();
+  }
   SyncHostsActiveSpace();
   if (space_hosts_) {
     space_hosts_->PresentFrame();
@@ -541,6 +646,16 @@ void BrowserAdapter::SwitchWorkspace(KrSpaceId space) {
   SelectSpaceTab(space);
 }
 void BrowserAdapter::EditWorkspace(uint32_t kind, Workspace value) {
+  if (space_draft_ && value.id == space_draft_->space.id) {
+    if (kind == KR_WORKSPACE_UPSERT && CanEditSpaceDraft() &&
+        !space_draft_->committed) {
+      space_draft_->edited = NormalizeWorkspace(value);
+      if (space_draft_->edited) {
+        space_draft_->space = std::move(value);
+      }
+    }
+    return;
+  }
   if (hosted_) {
     // The catalog belongs to the frame's profile.
     if (frame_) {
@@ -752,7 +867,8 @@ std::unique_ptr<ui::MenuModel> BrowserAdapter::CreateContextMenu(
                 KrFolderCommand value{};
                 value.struct_size = sizeof(value);
                 value.kind = KR_FOLDER_CREATE;
-                std::ignore = owner->FolderCommand(value);
+                std::ignore =
+                    owner->FolderCommand(value, /*rename_created=*/true);
                 break;
               }
               case SidebarMenuModel::kToggleEssential:
@@ -1061,6 +1177,9 @@ std::unique_ptr<ui::MenuModel> BrowserAdapter::CreateSiteDataMenu(
 }
 
 uint32_t BrowserAdapter::ThemeScheme() const {
+  if (space_draft_ && space_draft_->theme) {
+    return space_draft_->theme->scheme;
+  }
   // The window's color scheme follows the catalog owner's profile.
   return workspace_themes_.preview_scheme().value_or(static_cast<uint32_t>(
       ThemeServiceFactory::GetForProfile(&CatalogProfile())
@@ -1076,7 +1195,16 @@ void BrowserAdapter::PublishWorkspaceThemes() {
   const auto scheme = ThemeScheme();
   const auto& prefs = WindowPrefs();
   for (const auto& space : workspaces_.spaces) {
-    const auto theme = workspace_themes_.Resolve(prefs, space.id, scheme);
+    const auto theme = space_draft_ && space_draft_->theme &&
+                               space_draft_->space.id == space.id
+                           ? *space_draft_->theme
+                           : workspace_themes_.Resolve(prefs, space.id, scheme);
+    std::ignore = api->set_workspace_theme(api->self, &theme);
+  }
+  if (space_draft_ && !workspaces_.Contains(space_draft_->space.id)) {
+    const auto space = space_draft_->space.id;
+    const auto theme =
+        space_draft_->theme.value_or(ReadWorkspaceTheme(prefs, space, scheme));
     std::ignore = api->set_workspace_theme(api->self, &theme);
   }
 }
@@ -1084,6 +1212,25 @@ void BrowserAdapter::PublishWorkspaceThemes() {
 void BrowserAdapter::ApplyWorkspaceTheme(const KrWorkspaceTheme& theme,
                                          bool commit) {
   const auto* api = session_.api();
+  if (space_draft_ && theme.space == space_draft_->space.id) {
+    if (!CanEditSpaceDraft() || space_draft_->committed) {
+      return;
+    }
+    auto& draft = *space_draft_;
+    draft.theme_valid = ValidWorkspaceTheme(theme) &&
+                        KR_HAS_SLOT(api, KrShellUI, set_workspace_theme) &&
+                        api->set_workspace_theme &&
+                        api->set_workspace_theme(api->self, &theme) == KR_OK;
+    if (!draft.theme_valid) {
+      return;
+    }
+    const auto previous_scheme = ThemeScheme();
+    draft.theme = theme;
+    if (previous_scheme != theme.scheme) {
+      PublishTheme();
+    }
+    return;
+  }
   if (closed_ || browser_->GetProfile()->IsOffTheRecord() ||
       !workspaces_.Contains(theme.space) || !ValidWorkspaceTheme(theme) ||
       !KR_HAS_SLOT(api, KrShellUI, set_workspace_theme) ||
@@ -1116,11 +1263,12 @@ void BrowserAdapter::ApplyWorkspaceTheme(const KrWorkspaceTheme& theme,
 
 void BrowserAdapter::ShowThemeEditor(KrSpaceId space) {
   if (!space) {
-    space = active_space_;
+    space = PublishedSpace();
   }
   const auto* api = session_.api();
   if (closed_ || browser_->GetProfile()->IsOffTheRecord() ||
-      !workspaces_.Contains(space) ||
+      (!workspaces_.Contains(space) &&
+       (!space_draft_ || space_draft_->space.id != space)) ||
       !KR_HAS_SLOT(api, KrShellUI, show_theme_editor) ||
       !api->show_theme_editor) {
     return;

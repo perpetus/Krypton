@@ -119,6 +119,31 @@ enum KrIconPack {
   KR_ICON_PACK_RADIX = 4
 };
 
+enum KrCornerStyle {
+  KR_CORNER_STYLE_ROUNDED = 0,
+  KR_CORNER_STYLE_SQUARE = 1,
+  KR_CORNER_STYLE_SUBTLE = 2,
+  KR_CORNER_STYLE_ROUND = 3
+};
+
+enum KrRowHeight {
+  KR_ROW_HEIGHT_REGULAR = 0,
+  KR_ROW_HEIGHT_COMPACT = 1,
+  KR_ROW_HEIGHT_SPACIOUS = 2
+};
+
+enum KrReduceMotion {
+  KR_REDUCE_MOTION_SYSTEM = 0,
+  KR_REDUCE_MOTION_ALWAYS = 1,
+  KR_REDUCE_MOTION_NEVER = 2
+};
+
+enum KrAnimationSpeed {
+  KR_ANIMATION_SPEED_STANDARD = 0,
+  KR_ANIMATION_SPEED_SLOW = 1,
+  KR_ANIMATION_SPEED_QUICK = 2
+};
+
 typedef struct KrAppearancePrefs {
   size_t struct_size;
   uint32_t color_scheme;  /* KrColorScheme */
@@ -131,6 +156,13 @@ typedef struct KrAppearancePrefs {
   uint32_t browser_icon_reserved; /* Legacy x64 tail padding; ignored. */
   uint32_t browser_icon;          /* KrBrowserIcon; absent means Default. */
   KrStr interface_font; /* Optional UTF-8 family name; empty means Default. */
+  /* Optional tail. Read each field with KR_HAS_FIELD. Absence means zero. */
+  uint32_t corner_style;        /* KrCornerStyle; zero keeps default radii. */
+  uint32_t row_height;           /* KrRowHeight; zero keeps regular rows. */
+  uint32_t reduce_motion;        /* KrReduceMotion; zero follows the system. */
+  uint32_t animation_speed;      /* KrAnimationSpeed; zero is standard. */
+  uint32_t interface_font_size;  /* 11-20 DIPs; zero keeps default sizing. */
+  uint32_t chrome_opacity;       /* 30-100%; zero keeps material tint. */
 } KrAppearancePrefs;
 
 enum KrGradientKind {

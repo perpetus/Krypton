@@ -214,7 +214,8 @@ void BrowserAdapter::AppendExtraCommands(
               command.struct_size = sizeof(command);
               command.kind = KR_FOLDER_CREATE;
               command.space = space;
-              std::ignore = owner->FolderCommand(command);
+              std::ignore =
+                  owner->FolderCommand(command, /*rename_created=*/true);
             },
             owner, space));
   }

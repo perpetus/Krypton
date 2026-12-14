@@ -31,6 +31,16 @@ inline constexpr char kIconPackPref[] = "krypton_ui.appearance.icon_pack";
 inline constexpr char kGlassModePref[] = "krypton_ui.appearance.glass_mode";
 inline constexpr char kInterfaceFontPref[] =
     "krypton_ui.appearance.interface_font";
+inline constexpr char kCornerStylePref[] = "krypton_ui.appearance.corner_style";
+inline constexpr char kRowHeightPref[] = "krypton_ui.appearance.row_height";
+inline constexpr char kReduceMotionPref[] =
+    "krypton_ui.appearance.reduce_motion";
+inline constexpr char kAnimationSpeedPref[] =
+    "krypton_ui.appearance.animation_speed";
+inline constexpr char kInterfaceFontSizePref[] =
+    "krypton_ui.appearance.interface_font_size";
+inline constexpr char kChromeOpacityPref[] =
+    "krypton_ui.appearance.chrome_opacity";
 inline constexpr char kLibraryMediaEnabledPref[] =
     "krypton_ui.library.media_enabled";
 

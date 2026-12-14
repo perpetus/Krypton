@@ -29,18 +29,22 @@
 #include "chrome/browser/sessions/session_restore.h"
 #include "chrome/browser/sessions/session_service.h"
 #include "chrome/browser/sessions/session_service_factory.h"
+#include "chrome/browser/themes/theme_service.h"
+#include "chrome/browser/themes/theme_service_factory.h"
 #include "chrome/browser/ui/browser_active_state_manager/browser_active_state_manager.h"
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface_iterator.h"
 #include "chrome/browser/ui/browser_window/public/create_browser_window.h"
 #include "chrome/browser/ui/krypton_ui/browser_adapter.h"
+#include "chrome/browser/ui/krypton_ui/browser_containers.h"
 #include "chrome/browser/ui/krypton_ui/hosted_browser_widget.h"
 #include "chrome/browser/ui/krypton_ui/native_menus.h"
 #include "chrome/browser/ui/krypton_ui/native_toolbar.h"
 #include "chrome/browser/ui/krypton_ui/quick_window.h"
 #include "chrome/browser/ui/krypton_ui/space_hosts.h"
 #include "chrome/browser/ui/krypton_ui/space_profiles.h"
+#include "chrome/browser/ui/krypton_ui/workspace_container_prefs.h"
 #include "chrome/browser/ui/krypton_ui/workspace_session.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "chrome/browser/ui/tabs/tab_model.h"
@@ -171,7 +175,9 @@ void BrowserAdapter::DetachFromFrame() {
     return;
   }
   // The frame's profile preferences may go away with it.
+  DiscardSpaceDraft();
   layout_prefs_.RemoveAll();
+  containers_.reset();
   frame_ = nullptr;
   if (closed_) {
     return;
@@ -316,10 +322,15 @@ void BrowserAdapter::HostShowedSpace(KrSpaceId space) {
     return;
   }
   if (active_space_ != space) {
+    const bool discarded_draft = DiscardSpaceDraft();
     menus_->CloseAll();
     active_space_ = space;
     RememberWorkspace(WindowPrefs(), space);
     PublishWorkspaces();
+    if (discarded_draft) {
+      PublishSpaceProfiles();
+      PublishTheme();
+    }
   }
   SyncHostsActiveSpace();
 }
@@ -331,8 +342,13 @@ void BrowserAdapter::SyncHostsActiveSpace() {
   // Every shell of the window shows the same Space selection.
   space_hosts_->ForEachHost([this](BrowserAdapter& host) {
     if (host.active_space_ != active_space_) {
+      const bool discarded_draft = host.DiscardSpaceDraft();
       host.active_space_ = active_space_;
       host.PublishWorkspaces();
+      if (discarded_draft) {
+        host.PublishSpaceProfiles();
+        host.PublishTheme();
+      }
     }
   });
 }
@@ -344,18 +360,21 @@ bool BrowserAdapter::FollowSpace(KrSpaceId space) {
   if (hosted_) {
     if (frame_) {
       frame_->HostShowedSpace(space);
-    } else if (active_space_ != space) {
-      menus_->CloseAll();
-      active_space_ = space;
-      PublishWorkspaces();
+      return true;
     }
-    return true;
   }
   if (active_space_ != space) {
+    const bool discarded_draft = DiscardSpaceDraft();
     menus_->CloseAll();
     active_space_ = space;
-    RememberWorkspace(WindowPrefs(), space);
+    if (!hosted_) {
+      RememberWorkspace(WindowPrefs(), space);
+    }
     PublishWorkspaces();
+    if (discarded_draft) {
+      PublishSpaceProfiles();
+      PublishTheme();
+    }
   }
   SyncHostsActiveSpace();
   return true;
@@ -428,6 +447,11 @@ void BrowserAdapter::SetPresented(bool presented) {
   }
   presented_ = presented;
   if (!presented) {
+    if (DiscardSpaceDraft()) {
+      PublishWorkspaces();
+      PublishSpaceProfiles();
+      PublishTheme();
+    }
     SetBrowserActive(*browser_, false);
     if (auto* keys = ExtensionKeybindingRegistryViews::From(&*browser_)) {
       keys->OnHostActivationChanged(false);
@@ -487,7 +511,8 @@ void BrowserAdapter::SetPresented(bool presented) {
         },
         weak_factory_.GetWeakPtr(), active_space_));
   }
-  if (const auto* widget = FrameWidget(); widget && widget->IsActive()) {
+  if (const auto* frame_widget = FrameWidget();
+      frame_widget && frame_widget->IsActive()) {
     view_->RestoreFocus();
   }
 }
@@ -752,14 +777,25 @@ void BrowserAdapter::PublishSpaceProfiles() {
     }
     spaces.push_back(value);
   }
+  if (space_draft_ && !workspaces_.Contains(space_draft_->space.id)) {
+    spaces.push_back({sizeof(KrSpaceProfile), space_draft_->space.id,
+                      SpaceProfileIdFor(owner.GetPath()),
+                      KR_SPACE_PROFILE_READY, 0});
+  }
   api->set_space_profiles(api->self, values.data(), values.size(),
                           sizeof(KrProfileChoice), spaces.data(), spaces.size(),
                           sizeof(KrSpaceProfile));
+  if (containers_) {
+    containers_->SpaceProfilesPublished();
+  }
 }
 
 KrResult BrowserAdapter::SetSpaceProfileCommand(KrSpaceId space,
                                                 KrProfileId profile,
                                                 std::u16string new_profile) {
+  if (space_draft_ && space_draft_->space.id == space) {
+    return KR_ERR_INVALID_ARGUMENT;
+  }
   std::optional<base::FilePath> path;
   if (new_profile.empty()) {
     path = SpaceProfilePath(profile);
@@ -789,6 +825,185 @@ KrResult BrowserAdapter::CreateSpaceCommand(Workspace value,
              std::move(value), std::move(path), std::move(new_profile)))
              ? KR_OK
              : KR_ERR_UNSUPPORTED;
+}
+
+void BrowserAdapter::BindSpaceDraft(KrBrowser& host) {
+  host.begin_space_draft = [](void* self, uint64_t request,
+                              const KrSpace* seed) noexcept {
+    if (!seed || !KR_HAS_FIELD(seed, KrSpace, color) || seed->id ||
+        (seed->name.size && !seed->name.data) ||
+        (seed->glyph.size && !seed->glyph.data)) {
+      return KR_ERR_INVALID_ARGUMENT;
+    }
+    Workspace value{
+        0,
+        seed->name.data ? std::string(seed->name.data, seed->name.size)
+                        : std::string(),
+        seed->glyph.data ? std::string(seed->glyph.data, seed->glyph.size)
+                         : std::string(),
+        seed->color};
+    return static_cast<BrowserAdapter*>(self)->BeginSpaceDraft(
+        request, std::move(value));
+  };
+  host.finish_space_draft = [](void* self, KrSpaceId space,
+                               bool commit) noexcept {
+    return static_cast<BrowserAdapter*>(self)->FinishSpaceDraft(space, commit);
+  };
+}
+
+bool BrowserAdapter::CanEditSpaceDraft() const {
+  if (!GetLiveWindow() || !presented_ || IsQuickWindow(*browser_) ||
+      browser_shutdown::HasShutdownStarted() ||
+      (hosted_ && (!frame_ || !frame_->GetLiveWindow()))) {
+    return false;
+  }
+  return !browser_->GetProfile()->IsOffTheRecord() &&
+         !browser_->GetProfile()->ShutdownStarted() &&
+         !CatalogProfile().IsOffTheRecord() &&
+         !CatalogProfile().ShutdownStarted();
+}
+
+KrResult BrowserAdapter::BeginSpaceDraft(uint64_t request, Workspace seed) {
+  const auto* api = session_.api();
+  if (!CanEditSpaceDraft() || !KR_HAS_SLOT(api, KrShellUI, space_draft_ready) ||
+      !api->space_draft_ready) {
+    return KR_ERR_UNSUPPORTED;
+  }
+  if (!request || space_draft_ || !NormalizeWorkspace(seed)) {
+    return KR_ERR_INVALID_ARGUMENT;
+  }
+  (frame_ ? frame_.get() : this)->customize_new_space_ = false;
+  return session_.Defer(base::BindOnce(
+             [](base::WeakPtr<BrowserAdapter> self, uint64_t request_id,
+                uint64_t generation, Workspace workspace) {
+               if (!self || !self->GetLiveWindow()) {
+                 return;
+               }
+               KrSpaceId space = 0;
+               if (self->CanEditSpaceDraft() && !self->space_draft_ &&
+                   self->space_selection_generation_ == generation) {
+                 space = ReserveWorkspaceDraftId(
+                     ReadWorkspaces(self->WindowPrefs()));
+                 if (space) {
+                   workspace.id = space;
+                   self->space_draft_.emplace();
+                   self->space_draft_->space = std::move(workspace);
+                   self->space_draft_profiles_.AddObservation(
+                       &self->CatalogProfile());
+                   Profile* profile = self->browser_->GetProfile();
+                   if (profile != &self->CatalogProfile()) {
+                     self->space_draft_profiles_.AddObservation(profile);
+                   }
+                   self->menus_->CloseAll();
+                   self->PublishWorkspaces();
+                   self->PublishSpaceProfiles();
+                   self->PublishWorkspaceThemes();
+                 }
+               }
+               if (!self || !self->GetLiveWindow() ||
+                   (self->hosted_ &&
+                    (!self->frame_ || !self->frame_->GetLiveWindow())) ||
+                   browser_shutdown::HasShutdownStarted() ||
+                   self->browser_->GetProfile()->ShutdownStarted() ||
+                   self->CatalogProfile().ShutdownStarted()) {
+                 return;
+               }
+               const auto* current_api = self->session_.api();
+               if (KR_HAS_SLOT(current_api, KrShellUI, space_draft_ready) &&
+                   current_api->space_draft_ready) {
+                 const auto result = current_api->space_draft_ready(
+                     current_api->self, request_id, space,
+                     space ? KR_OK : KR_ERR_INVALID_ARGUMENT);
+                 if (result != KR_OK && self && self->space_draft_ &&
+                     self->space_draft_->space.id == space) {
+                   std::ignore =
+                       self->FinishSpaceDraft(space, /*commit=*/false);
+                 }
+               }
+             },
+             weak_factory_.GetWeakPtr(), request, space_selection_generation_,
+             std::move(seed)))
+             ? KR_OK
+             : KR_ERR_UNSUPPORTED;
+}
+
+KrResult BrowserAdapter::FinishSpaceDraft(KrSpaceId space, bool commit) {
+  if (!space_draft_ || space_draft_->space.id != space ||
+      space_draft_->committed) {
+    return KR_ERR_INVALID_ARGUMENT;
+  }
+  if (!commit) {
+    DiscardSpaceDraft();
+    if (CanEditSpaceDraft()) {
+      PublishWorkspaces();
+      PublishSpaceProfiles();
+      PublishTheme();
+    }
+    return KR_OK;
+  }
+  if (!CanEditSpaceDraft()) {
+    return KR_ERR_UNSUPPORTED;
+  }
+  const auto& draft = *space_draft_;
+  if (!draft.edited || !draft.theme_valid || !draft.container_valid ||
+      (draft.theme && !ValidWorkspaceTheme(*draft.theme)) ||
+      (!draft.container.empty() &&
+       (!containers_ || !containers_->CanUseDraftContainer(draft.container)))) {
+    return KR_ERR_INVALID_ARGUMENT;
+  }
+  const auto theme = draft.theme;
+  const auto container = draft.container;
+  // Selecting a persistent Space can open a tab or present a profile host.
+  // Defer that work until the form has returned from its host call.
+  if (!session_.Defer(base::BindOnce(
+          [](base::WeakPtr<BrowserAdapter> self, KrSpaceId id,
+             uint64_t selection_generation) {
+            if (self && self->CanEditSpaceDraft() && self->space_draft_ &&
+                self->space_draft_->committed &&
+                self->space_draft_->space.id == id) {
+              if (self->space_selection_generation_ == selection_generation) {
+                self->SwitchWorkspace(id);
+              } else {
+                self->DiscardSpaceDraft();
+                self->PublishWorkspaces();
+                self->PublishSpaceProfiles();
+                self->PublishTheme();
+              }
+            }
+          },
+          weak_factory_.GetWeakPtr(), space, space_selection_generation_))) {
+    return KR_ERR_UNSUPPORTED;
+  }
+  auto& prefs = WindowPrefs();
+  if (!SaveWorkspaceDraft(prefs, draft.space)) {
+    return KR_ERR_INVALID_ARGUMENT;
+  }
+  if (theme) {
+    // The catalog now contains the ID and the theme was validated above.
+    std::ignore = SaveWorkspaceTheme(prefs, *theme);
+    auto* service = ThemeServiceFactory::GetForProfile(&CatalogProfile());
+    const auto scheme =
+        static_cast<ThemeService::BrowserColorScheme>(theme->scheme);
+    if (service->GetBrowserColorScheme() != scheme) {
+      service->SetBrowserColorScheme(scheme);
+    }
+  }
+  WriteWorkspaceContainer(
+      prefs, space, CatalogProfile().GetBaseName().AsUTF8Unsafe(), container);
+  space_draft_->committed = true;
+  return KR_OK;
+}
+
+bool BrowserAdapter::DiscardSpaceDraft() {
+  const bool discarded = space_draft_.has_value();
+  space_draft_profiles_.RemoveAllObservations();
+  space_draft_.reset();
+  ++space_selection_generation_;
+  return discarded;
+}
+
+void BrowserAdapter::OnProfileWillBeDestroyed(Profile*) {
+  DiscardSpaceDraft();
 }
 
 void BrowserAdapter::SetSpaceProfile(KrSpaceId space,

@@ -10,11 +10,14 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
 
 #include "base/command_line.h"
+#include "base/containers/span.h"
+#include "base/files/file.h"
 #include "base/files/file_path.h"
 #include "base/files/file_path_watcher.h"
 #include "base/files/file_util.h"
@@ -25,6 +28,7 @@
 #include "base/no_destructor.h"
 #include "base/path_service.h"
 #include "base/process/launch.h"
+#include "base/strings/string_view_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/bind_post_task.h"
 #include "base/task/thread_pool.h"
@@ -159,9 +163,24 @@ class UpdateStatusWatcher {
       ReadStatus();
   }
   void ReadStatus() {
-    std::string text;
-    if (!base::ReadFileToStringWithMaxSize(path_, &text, 65536))
+    base::File file(path_, base::File::FLAG_OPEN | base::File::FLAG_READ |
+                               base::File::FLAG_WIN_SHARE_DELETE);
+    if (!file.IsValid()) {
       return;
+    }
+    constexpr size_t kMaxStatusBytes = 64 * 1024;
+    std::string text;
+    std::array<uint8_t, 4096> bytes;
+    for (;;) {
+      const auto size = file.ReadAtCurrentPos(bytes);
+      if (!size || *size > kMaxStatusBytes - text.size()) {
+        return;
+      }
+      if (!*size) {
+        break;
+      }
+      text.append(base::as_string_view(base::span(bytes).first(*size)));
+    }
     auto value = base::JSONReader::ReadDict(text, base::JSON_PARSE_RFC);
     if (!value)
       return;

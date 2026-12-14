@@ -46,11 +46,18 @@ struct WorkspaceCatalog {
 
 void RegisterWorkspacePrefs(user_prefs::PrefRegistrySyncable* registry);
 [[nodiscard]] WorkspaceCatalog ReadWorkspaces(const PrefService& prefs);
+[[nodiscard]] bool NormalizeWorkspace(Workspace& value);
+[[nodiscard]] KrSpaceId ReserveWorkspaceDraftId(
+    const WorkspaceCatalog& catalog);
+[[nodiscard]] bool SaveWorkspaceDraft(PrefService& prefs, Workspace value);
 // Returns the assigned id. Zero and unknown ids are rejected except on create.
 [[nodiscard]] std::optional<KrSpaceId> SaveWorkspace(PrefService& prefs,
                                                      Workspace value);
 // The default workspace cannot be deleted. Tabs are retained by the host.
 [[nodiscard]] bool RemoveWorkspace(PrefService& prefs, KrSpaceId id);
+[[nodiscard]] bool ReorderWorkspace(PrefService& prefs,
+                                    KrSpaceId id,
+                                    size_t to_index);
 [[nodiscard]] KrSpaceId LastWorkspace(const PrefService& prefs,
                                       const WorkspaceCatalog& catalog);
 void RememberWorkspace(PrefService& prefs, KrSpaceId id);

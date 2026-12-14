@@ -83,6 +83,9 @@ class MultiPageController {
     size_t index;
   };
   [[nodiscard]] std::optional<GroupInfo> Describe(KrTabId tab) const;
+  [[nodiscard]] bool ProtectsFromArchive(KrTabId tab) const {
+    return glance_.parent == tab || glance_.child == tab || Describe(tab);
+  }
   [[nodiscard]] KrResult Command(const KrMultiPageCommand& command);
   // Adds `other` to `pivot`'s group, or pairs them. A full group leaves
   // `other` an ordinary tab.

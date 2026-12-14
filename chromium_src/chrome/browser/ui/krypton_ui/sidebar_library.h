@@ -4,6 +4,10 @@
 #include <cstdint>
 #include <memory>
 
+#include "chrome/browser/ui/krypton_ui/include/krypton_ui/abi/core/types.h"
+
+struct KrLibraryHistoryQuery;
+
 class BrowserWindowInterface;
 namespace ui {
 class MenuModel;
@@ -11,17 +15,21 @@ class MenuModel;
 namespace krypton_ui {
 class WindowSession;
 class SidebarDownloads;
+class LibraryFavicons;
 class SidebarLibrary {
  public:
   SidebarLibrary(BrowserWindowInterface& browser,
                  WindowSession& session,
-                 SidebarDownloads& downloads);
+                 SidebarDownloads& downloads,
+                 LibraryFavicons& favicons);
   ~SidebarLibrary();
   SidebarLibrary(const SidebarLibrary&) = delete;
   SidebarLibrary& operator=(const SidebarLibrary&) = delete;
   void Initialize();
   void Visibility(uint32_t section, bool visible);
   void Command(uint32_t section, uint64_t item, uint32_t command);
+  KrResult SetHistoryQuery(const KrLibraryHistoryQuery* query);
+  KrResult LoadMoreHistory(uint64_t generation);
   std::unique_ptr<ui::MenuModel> CreateMenu(uint64_t item);
 
  private:

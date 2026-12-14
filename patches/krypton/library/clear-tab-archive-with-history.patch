@@ -1,0 +1,74 @@
+Clear archived tabs in the requested browsing-history deletion range.
+
+--- a/chrome/browser/browsing_data/BUILD.gn
++++ b/chrome/browser/browsing_data/BUILD.gn
+@@ -100,6 +100,7 @@
+     ":browsing_data",
+     ":constants",
+     "//chrome/browser:browser_process",
++    "//chrome/browser/ui/krypton_ui:tab_archive_history_header",
+     "//chrome/browser:browser_process_platform_part",
+     "//chrome/browser/autocomplete",
+     "//chrome/browser/autofill",
+--- a/chrome/browser/browsing_data/chrome_browsing_data_remover_delegate.cc
++++ b/chrome/browser/browsing_data/chrome_browsing_data_remover_delegate.cc
+@@ -21,6 +21,7 @@
+ #include "base/functional/callback.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/location.h"
++#include "base/memory/ref_counted.h"
+ #include "base/metrics/histogram_functions.h"
+ #include "base/metrics/histogram_macros.h"
+ #include "base/metrics/user_metrics.h"
+@@ -76,6 +77,10 @@
+ #include "chrome/browser/profiles/keep_alive/profile_keep_alive_types.h"
+ #include "chrome/browser/profiles/keep_alive/scoped_profile_keep_alive.h"
+ #include "chrome/browser/profiles/profile.h"
++#include "chrome/browser/ui/krypton_ui/buildflags.h"
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++#include "chrome/browser/ui/krypton_ui/tab_archive_history.h"
++#endif
+ #include "chrome/browser/reading_list/reading_list_model_factory.h"
+ #include "chrome/browser/safe_browsing/verdict_cache_manager_factory.h"
+ #include "chrome/browser/search_engine_choice/search_engine_choice_service_factory.h"
+@@ -423,13 +428,40 @@
+     history::HistoryService* history_service =
+         HistoryServiceFactory::GetForProfile(
+             profile_, ServiceAccessType::EXPLICIT_ACCESS);
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++    auto archive_cleared =
++        base::MakeRefCounted<base::RefCountedData<bool>>(false);
++    auto history_done = base::BarrierClosure(
++        history_service ? 2 : 1,
++        base::BindOnce(
++            [](scoped_refptr<base::RefCountedData<bool>> cleared,
++               base::OnceCallback<void(bool)> done) {
++              std::move(done).Run(cleared->data);
++            },
++            archive_cleared,
++            CreateTaskCompletionCallback(TracingDataType::kHistory,
++                                         constants::DATA_TYPE_HISTORY)));
++    krypton_ui::ClearTabArchiveHistory(
++        *profile_, delete_begin_, delete_end_,
++        base::BindOnce(
++            [](scoped_refptr<base::RefCountedData<bool>> cleared,
++               base::OnceClosure done, bool success) {
++              cleared->data = success;
++              std::move(done).Run();
++            },
++            std::move(archive_cleared), history_done));
++#endif
+     if (history_service) {
+       // TODO(dmurph): Support all backends with filter (crbug.com/40152186).
+       base::RecordAction(UserMetricsAction("ClearBrowsingData_History"));
+       history_service->DeleteLocalAndRemoteHistoryBetween(
+           WebHistoryServiceFactory::GetForProfile(profile_), delete_begin_,
+           delete_end_, history::kNoAppIdFilter,
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++          history_done,
++#else
+           CreateTaskCompletionClosure(TracingDataType::kHistory),
++#endif
+           &history_task_tracker_);
+     }
+     if (ClipboardRecentContent::GetInstance())

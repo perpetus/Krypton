@@ -591,6 +591,31 @@ enum KrIconPack {
   KR_ICON_PACK_RADIX = 4
 };
 
+enum KrCornerStyle {
+  KR_CORNER_STYLE_ROUNDED = 0,
+  KR_CORNER_STYLE_SQUARE = 1,
+  KR_CORNER_STYLE_SUBTLE = 2,
+  KR_CORNER_STYLE_ROUND = 3
+};
+
+enum KrRowHeight {
+  KR_ROW_HEIGHT_REGULAR = 0,
+  KR_ROW_HEIGHT_COMPACT = 1,
+  KR_ROW_HEIGHT_SPACIOUS = 2
+};
+
+enum KrReduceMotion {
+  KR_REDUCE_MOTION_SYSTEM = 0,
+  KR_REDUCE_MOTION_ALWAYS = 1,
+  KR_REDUCE_MOTION_NEVER = 2
+};
+
+enum KrAnimationSpeed {
+  KR_ANIMATION_SPEED_STANDARD = 0,
+  KR_ANIMATION_SPEED_SLOW = 1,
+  KR_ANIMATION_SPEED_QUICK = 2
+};
+
 typedef struct KrAppearancePrefs {
   size_t struct_size;
   uint32_t color_scheme;  /* KrColorScheme */
@@ -603,6 +628,13 @@ typedef struct KrAppearancePrefs {
   uint32_t browser_icon_reserved; /* Legacy x64 tail padding; ignored. */
   uint32_t browser_icon;          /* KrBrowserIcon; absent means Default. */
   KrStr interface_font; /* Optional UTF-8 family name; empty means Default. */
+  /* Optional tail. Read each field with KR_HAS_FIELD. Absence means zero. */
+  uint32_t corner_style;        /* KrCornerStyle; zero keeps default radii. */
+  uint32_t row_height;           /* KrRowHeight; zero keeps regular rows. */
+  uint32_t reduce_motion;        /* KrReduceMotion; zero follows the system. */
+  uint32_t animation_speed;      /* KrAnimationSpeed; zero is standard. */
+  uint32_t interface_font_size;  /* 11-20 DIPs; zero keeps default sizing. */
+  uint32_t chrome_opacity;       /* 30-100%; zero keeps material tint. */
 } KrAppearancePrefs;
 
 enum KrGradientKind {
@@ -785,6 +817,77 @@ typedef struct KrRoutingRule {
 #endif
 
 #endif /* KRYPTON_UI_ABI_WORKSPACES_H_ */
+
+/* abi/containers.h */
+#ifndef KRYPTON_UI_ABI_CONTAINERS_H_
+#define KRYPTON_UI_ABI_CONTAINERS_H_
+
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Persisted engine icon values. Append new icons, preserving these values. */
+enum KrContainerIcon {
+  KR_CONTAINER_ICON_PERSONAL = 0,
+  KR_CONTAINER_ICON_WORK = 1,
+  KR_CONTAINER_ICON_SHOPPING = 2,
+  KR_CONTAINER_ICON_SOCIAL = 3,
+  KR_CONTAINER_ICON_EVENTS = 4,
+  KR_CONTAINER_ICON_BANKING = 5,
+  KR_CONTAINER_ICON_STAR = 6,
+  KR_CONTAINER_ICON_TRAVEL = 7,
+  KR_CONTAINER_ICON_SCHOOL = 8,
+  KR_CONTAINER_ICON_PRIVATE = 9,
+  KR_CONTAINER_ICON_MESSAGING = 10
+};
+
+typedef struct KrContainer {
+  size_t struct_size;
+  KrStr id;         /* nonempty engine string id, scoped to its profile */
+  KrStr name;
+  uint32_t icon;    /* KrContainerIcon */
+  KrColor color;    /* opaque 0xAARRGGBB */
+} KrContainer;
+
+enum KrContainerCatalogFlags {
+  KR_CONTAINER_CATALOG_AVAILABLE = 1u << 0
+};
+
+/* Editable containers for one profile, in display order. An available
+ * catalog may be empty. Unavailable catalogs have no entries. */
+typedef struct KrContainerCatalog {
+  size_t struct_size;
+  KrProfileId profile;
+  uint32_t flags; /* KrContainerCatalogFlags */
+  const KrContainer* items;
+  size_t count;
+  size_t item_size;
+} KrContainerCatalog;
+
+enum KrContainerEditKind {
+  KR_CONTAINER_CREATE = 0,
+  KR_CONTAINER_UPDATE = 1,
+  KR_CONTAINER_REMOVE = 2,
+  KR_CONTAINER_MOVE = 3
+};
+
+typedef struct KrContainerEdit {
+  size_t struct_size;
+  KrProfileId profile;
+  uint32_t kind; /* KrContainerEditKind */
+  KrStr id;      /* empty for create; otherwise an editable container id */
+  KrStr name;    /* create/update */
+  uint32_t icon; /* create/update, KrContainerIcon */
+  KrColor color; /* create/update, opaque 0xAARRGGBB */
+  size_t index;  /* move: zero-based final index in the editable catalog */
+} KrContainerEdit;
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
+
+#endif /* KRYPTON_UI_ABI_CONTAINERS_H_ */
 
 /* abi/menus.h */
 #ifndef KRYPTON_UI_ABI_MENUS_H_
@@ -1129,7 +1232,8 @@ enum KrSettingsSection {
   KR_SETTINGS_CURRENT = 9, /* show_settings only: restore retained section */
   KR_SETTINGS_KEYBOARD_SHORTCUTS = 10,
   KR_SETTINGS_LINKS = 11,
-  KR_SETTINGS_BROWSER_ICON = 12
+  KR_SETTINGS_BROWSER_ICON = 12,
+  KR_SETTINGS_CONTAINERS = 13
 };
 
 /* Native settings: fixed semantic capabilities, never arbitrary pref names.
@@ -1144,12 +1248,14 @@ enum KrSettingsControl {
   KR_SETTINGS_ASK_DOWNLOAD,
   KR_SETTINGS_VERSION,
   KR_SETTINGS_SEARCH_ENGINE,
-  KR_SETTINGS_RELEASE_NOTES
+  KR_SETTINGS_RELEASE_NOTES,
+  KR_SETTINGS_ARCHIVE_INACTIVE_TABS = 8
 };
 enum KrBrowserSetting {
   KR_SETTING_STARTUP,
   KR_SETTING_ASK_DOWNLOAD,
-  KR_SETTING_RELEASE_NOTES = 2 /* 0 off, 1 on */
+  KR_SETTING_RELEASE_NOTES = 2, /* 0 off, 1 on */
+  KR_SETTING_ARCHIVE_INACTIVE_TABS = 3
 };
 enum KrSettingsAction {
   KR_SETTINGS_ACTION_MAKE_DEFAULT,
@@ -1190,6 +1296,8 @@ typedef struct KrSettingsSnapshot {
   KrStr platform;                       /* OS and architecture display text */
   /* Optional. Whether Krypton opens its release notes once after an update. */
   bool show_release_notes;
+  /* 0 Never, 1 after 12 hours, 2 after 24 hours, 3 after 7 days, 4 after 30 days. */
+  uint32_t archive_inactive_tabs;
 } KrSettingsSnapshot;
 typedef struct KrSettingsEdit {
   uint32_t struct_size;
@@ -1363,6 +1471,15 @@ enum KrDownloadFlags {
   KR_DOWNLOAD_BLOCKED = 1u << 3, /* blocked by reputation or policy */
   KR_DOWNLOAD_STARTED = 1u << 4  /* one-shot; not restored inventory */
 };
+typedef enum KrDownloadFileGroup {
+  KR_DOWNLOAD_FILE_OTHER = 0,
+  KR_DOWNLOAD_FILE_IMAGE = 1,
+  KR_DOWNLOAD_FILE_VIDEO = 2,
+  KR_DOWNLOAD_FILE_AUDIO = 3,
+  KR_DOWNLOAD_FILE_DOCUMENT = 4,
+  KR_DOWNLOAD_FILE_ARCHIVE = 5,
+  KR_DOWNLOAD_FILE_APP = 6
+} KrDownloadFileGroup;
 typedef struct KrDownload {
   size_t struct_size;
   KrDownloadId id;
@@ -1374,6 +1491,9 @@ typedef struct KrDownload {
   KrImageId icon;  /* file icon, or a finished picture's preview; 0: none */
   KrStr file_path; /* Full path of a finished file that is still present and
                       is neither dangerous nor insecure. Empty otherwise. */
+  uint32_t file_group; /* KrDownloadFileGroup */
+  int64_t time_ms; /* Unix milliseconds, zero if unknown */
+  KrStr source_host;
 } KrDownload;
 typedef enum KrDownloadCommand {
   /* Finished: open. In progress: toggle open-when-done. Failed: retry when
@@ -1462,14 +1582,60 @@ typedef struct KrLibraryItem {
   KrStr subtitle;
   KrStr group;
   KrImageId image; /* picture, file icon or favicon; 0: none */
+  int64_t time_ms; /* Unix milliseconds, zero if unknown */
+  KrStr site; /* Canonical URL host for History and Archive */
+  KrStr folder_key; /* Opaque stable folder identity for Media */
+  KrStr folder_name;
 } KrLibraryItem;
 typedef enum KrLibraryCommand {
   KR_LIBRARY_OPEN = 0,   /* open or reopen the item */
   KR_LIBRARY_ENABLE = 1, /* media opt-in; item is 0 */
   KR_LIBRARY_TOGGLE = 2, /* boosts: switch on or off */
   KR_LIBRARY_REMOVE = 3, /* history: forget the page */
-  KR_LIBRARY_CREATE = 4  /* routing/boosts: create a record; item is 0 */
+  KR_LIBRARY_CREATE = 4, /* routing/boosts: create a record; item is 0 */
+  KR_LIBRARY_MORE_FROM_SITE = 5,
+  KR_LIBRARY_FORGET_SITE = 6,
+  KR_LIBRARY_CLEAR_DOWNLOADS = 7,
+  KR_LIBRARY_EDIT_BOOST = 8,
+  KR_LIBRARY_COPY_BOOST = 9,
+  KR_LIBRARY_OPEN_BACKGROUND = 10
 } KrLibraryCommand;
+
+typedef enum KrLibraryHistorySource {
+  KR_LIBRARY_HISTORY_SOURCE_HISTORY = 0,
+  KR_LIBRARY_HISTORY_SOURCE_ARCHIVE = 1
+} KrLibraryHistorySource;
+
+typedef enum KrLibraryHistorySort {
+  KR_LIBRARY_HISTORY_SORT_DATE = 0,
+  KR_LIBRARY_HISTORY_SORT_SITE = 1,
+  KR_LIBRARY_HISTORY_SORT_MOST_VISITED = 2,
+  KR_LIBRARY_HISTORY_SORT_LAST_VISITED = 3
+} KrLibraryHistorySort;
+
+typedef struct KrLibraryHistoryQuery {
+  size_t struct_size;
+  uint64_t generation;
+  uint32_t source; /* KrLibraryHistorySource */
+  uint32_t sort; /* KrLibraryHistorySort */
+  int64_t start_time_ms; /* Inclusive, 0 for unbounded */
+  int64_t end_time_ms; /* Exclusive, 0 for unbounded */
+  KrStr text;
+  KrStr site; /* Exact canonical URL host, empty for any site. */
+} KrLibraryHistoryQuery;
+
+enum KrLibraryHistoryStateFlags {
+  KR_LIBRARY_HISTORY_LOADING = 1u << 0,
+  KR_LIBRARY_HISTORY_HAS_MORE = 1u << 1,
+  KR_LIBRARY_HISTORY_QUERY_FAILED = 1u << 2
+};
+
+typedef struct KrLibraryHistoryState {
+  size_t struct_size;
+  uint64_t generation;
+  uint32_t flags;
+  KrStr site; /* Accepted canonical filter, or empty. */
+} KrLibraryHistoryState;
 
 #ifdef __cplusplus
 } /* extern "C" */
@@ -2315,6 +2481,8 @@ struct KrSpace;
 struct KrWindowBackdrop;
 struct KrWorkspaceTheme;
 
+struct KrContainerEdit;
+
 typedef struct KrBrowser {
   size_t struct_size;
   void* self;
@@ -2604,6 +2772,47 @@ typedef struct KrBrowser {
                                      uint32_t request_id,
                                      uint64_t generation,
                                      size_t index);
+  /* Request the current editable catalog. Reply via set_containers. */
+  KrResult (*request_containers)(void* self, KrProfileId profile);
+  /* Apply an editable-catalog change. The host allocates ids and publishes
+   * authoritative deltas on success. */
+  KrResult (*edit_container)(void* self, const struct KrContainerEdit* edit);
+  /* Open a blank foreground tab in the specified Space and container. The
+   * captured profile must still own the Space and contain the editable id. */
+  KrResult (*new_tab_in_container)(void* self,
+                                   KrSpaceId space,
+                                   KrProfileId profile,
+                                   KrStr id);
+  /* Get the Space default via the UI table's set_space_default_container.
+   * The reply carries the current resolved profile. */
+  KrResult (*request_space_default_container)(void* self, KrSpaceId space);
+  /* Persist the Space default. Empty id clears it. Reject a mismatched
+   * profile or an id outside that profile's editable catalog. Publish the
+   * confirmed value via the UI table's set_space_default_container. */
+  KrResult (*set_space_default_container)(void* self,
+                                          KrSpaceId space,
+                                          KrProfileId profile,
+                                          KrStr id);
+  KrResult (*set_library_history_query)(
+      void* self, const struct KrLibraryHistoryQuery* query);
+  KrResult (*load_more_library_history)(void* self, uint64_t generation);
+  KrResult (*set_library_item_enabled)(void* self, uint32_t section,
+                                       KrLibraryItemId item, bool enabled);
+  KrResult (*move_space)(void* self, KrSpaceId space, size_t to_index);
+  KrResult (*move_space_tab)(void* self, KrTabId tab, KrSpaceId space,
+                              size_t to_index);
+  /* Optional. Begin a window-owned, transient Space (seed.id must be zero).
+   * Publish its catalog entry, profile and selection before replying via
+   * space_draft_ready with the same nonzero request. Copy the borrowed seed
+   * before returning. Discard any unfinished draft when its window closes. */
+  KrResult (*begin_space_draft)(void* self, uint64_t request,
+                               const struct KrSpace* seed);
+  /* Optional. Apply workspace, theme and container edits to the draft until
+   * commit makes it durable. Commit validates the final staged edits and
+   * returns an error without dropping the draft if they cannot be applied.
+   * Discard removes just this draft and restores the previous selection only
+   * if the draft is still selected. */
+  KrResult (*finish_space_draft)(void* self, KrSpaceId space, bool commit);
 } KrBrowser;
 
 #ifdef __cplusplus
@@ -2644,6 +2853,7 @@ struct KrImportSource;
 struct KrLayoutPrefs;
 struct KrLibraryItem;
 struct KrLibrarySectionState;
+struct KrLibraryHistoryState;
 struct KrLocalModelsSnapshot;
 struct KrLocalModelsSnapshotV2;
 struct KrMediaSession;
@@ -2667,6 +2877,9 @@ struct KrWindowState;
 struct KrWorkspaceTheme;
 
 /* Module side. Filled by kr_ui_create, read by the host. */
+struct KrContainer;
+struct KrContainerCatalog;
+
 typedef struct KrShellUI {
   size_t struct_size;
   void* self;
@@ -2988,6 +3201,49 @@ typedef struct KrShellUI {
    * preferences or toolbar visibility. Returns KR_ERR_UNSUPPORTED when the
    * current window or layout has no sidebar. */
   KrResult (*toggle_sidebar)(void* self);
+  /* Initial, requested or recovery snapshot. Follow with keyed deltas. */
+  KrResult (*set_containers)(void* self,
+                             const struct KrContainerCatalog* catalog);
+  KrResult (*container_inserted)(void* self,
+                                  KrProfileId profile,
+                                  size_t index,
+                                  const struct KrContainer* container);
+  KrResult (*container_updated)(void* self,
+                                 KrProfileId profile,
+                                 const struct KrContainer* container);
+  /* Zero-based final index in the editable catalog. */
+  KrResult (*container_moved)(void* self,
+                              KrProfileId profile,
+                              KrStr id,
+                              size_t to_index);
+  KrResult (*container_removed)(void* self, KrProfileId profile, KrStr id);
+  /* Display metadata for a temporary or previously removed container used
+   * by a live tab. Publish before binding a tab to that id. */
+  KrResult (*upsert_runtime_container)(void* self,
+                                        KrProfileId profile,
+                                        const struct KrContainer* container);
+  /* For an existing tab. Empty id clears its container binding. */
+  KrResult (*set_tab_container)(void* self,
+                                 KrTabId tab,
+                                 KrProfileId profile,
+                                 KrStr id);
+  /* After Space/profile publication. Empty id means no default. */
+  KrResult (*set_space_default_container)(void* self,
+                                          KrSpaceId space,
+                                          KrProfileId profile,
+                                          KrStr id);
+  KrResult (*set_library_history_state)(
+      void* self, const struct KrLibraryHistoryState* state);
+  KrResult (*confirm_library_command)(void* self, uint32_t section,
+                                       KrLibraryItemId item, uint32_t command);
+  /* Completes begin_space_draft on the initiating shell. On failure space
+   * is zero. A closed shell must not receive a completion. */
+  KrResult (*space_draft_ready)(void* self, uint64_t request, KrSpaceId space,
+                               KrResult result);
+  /* Requests inline naming after an interactive folder creation. Publish the
+   * exact folder and any tab assignment first, on the initiating shell. */
+  KrResult (*request_folder_rename)(void* self, KrSpaceId space,
+                                    KrFolderId folder);
 } KrShellUI;
 
 typedef struct KrCreateParams {

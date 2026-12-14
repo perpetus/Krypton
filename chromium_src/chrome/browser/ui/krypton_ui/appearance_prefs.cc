@@ -1,8 +1,8 @@
-#include "chrome/browser/ui/krypton_ui/layout_prefs.h"
-
+#include <algorithm>
 #include <string_view>
 
 #include "chrome/browser/ui/krypton_ui/include/krypton_ui/abi.h"
+#include "chrome/browser/ui/krypton_ui/layout_prefs.h"
 #include "components/pref_registry/pref_registry_syncable.h"
 #include "components/prefs/pref_service.h"
 
@@ -15,6 +15,15 @@ constexpr uint32_t kHostAppearanceFlags =
     kAgentChatFlags | KR_APPEARANCE_BROWSER_ICON_AVAILABLE;
 constexpr uint32_t kNewTabPage = KR_APPEARANCE_NEW_TAB_PAGE;
 
+constexpr uint32_t kMinInterfaceFontSize = 11;
+constexpr uint32_t kMaxInterfaceFontSize = 20;
+constexpr uint32_t kMinChromeOpacity = 30;
+constexpr uint32_t kMaxChromeOpacity = 100;
+
+uint32_t ClampAppearanceValue(uint32_t value, uint32_t min, uint32_t max) {
+  return value == 0 ? 0 : std::clamp(value, min, max);
+}
+
 }  // namespace
 void RegisterAppearanceProfilePrefs(
     user_prefs::PrefRegistrySyncable* registry) {
@@ -25,6 +34,12 @@ void RegisterAppearanceProfilePrefs(
   registry->RegisterBooleanPref(kAgentChatNewTabOverridePref, false);
   registry->RegisterIntegerPref(kIconPackPref, KR_ICON_PACK_FLUENT);
   registry->RegisterStringPref(kInterfaceFontPref, {});
+  registry->RegisterIntegerPref(kCornerStylePref, 0);
+  registry->RegisterIntegerPref(kRowHeightPref, 0);
+  registry->RegisterIntegerPref(kReduceMotionPref, 0);
+  registry->RegisterIntegerPref(kAnimationSpeedPref, 0);
+  registry->RegisterIntegerPref(kInterfaceFontSizePref, 0);
+  registry->RegisterIntegerPref(kChromeOpacityPref, 0);
   // Retain the stored key for compatibility. Liquid Glass is disabled
   // for this release; reads and writes intentionally use KR_GLASS_OFF.
   registry->RegisterIntegerPref(kGlassModePref, KR_GLASS_OFF);
@@ -44,16 +59,27 @@ KrAppearancePrefs ReadAppearancePrefs(const PrefService& prefs,
       flags |= KR_APPEARANCE_NEW_TAB_AGENT_CHAT;
     }
   }
-  return {sizeof(KrAppearancePrefs),
-          bounded(kColorSchemePref, KR_COLOR_DARK),
-          bounded(kMenuMaterialPref, KR_MENU_MATERIAL_ACRYLIC_THIN),
-          flags,
-          bounded(kIconPackPref, KR_ICON_PACK_RADIX),
-          KR_GLASS_OFF,
-          bounded(kWindowMaterialPref, KR_WINDOW_MATERIAL_ACRYLIC),
-          0,
-          KR_BROWSER_ICON_DEFAULT,
-          {}};
+  return {
+      sizeof(KrAppearancePrefs),
+      bounded(kColorSchemePref, KR_COLOR_DARK),
+      bounded(kMenuMaterialPref, KR_MENU_MATERIAL_ACRYLIC_THIN),
+      flags,
+      bounded(kIconPackPref, KR_ICON_PACK_RADIX),
+      KR_GLASS_OFF,
+      bounded(kWindowMaterialPref, KR_WINDOW_MATERIAL_ACRYLIC),
+      0,
+      KR_BROWSER_ICON_DEFAULT,
+      {},
+      bounded(kCornerStylePref, KR_CORNER_STYLE_ROUND),
+      bounded(kRowHeightPref, KR_ROW_HEIGHT_SPACIOUS),
+      bounded(kReduceMotionPref, KR_REDUCE_MOTION_NEVER),
+      bounded(kAnimationSpeedPref, KR_ANIMATION_SPEED_QUICK),
+      ClampAppearanceValue(static_cast<uint32_t>(std::max(
+                               0, prefs.GetInteger(kInterfaceFontSizePref))),
+                           kMinInterfaceFontSize, kMaxInterfaceFontSize),
+      ClampAppearanceValue(static_cast<uint32_t>(std::max(
+                               0, prefs.GetInteger(kChromeOpacityPref))),
+                           kMinChromeOpacity, kMaxChromeOpacity)};
 }
 bool WriteAppearancePrefs(PrefService& prefs,
                           const KrAppearancePrefs* appearance,
@@ -108,6 +134,47 @@ bool WriteAppearancePrefs(PrefService& prefs,
                     font.data ? std::string_view(font.data, font.size)
                               : std::string_view());
   }
+
+  const auto write_enum = [&](const char* pref, uint32_t value,
+                              uint32_t maximum) {
+    if (value <= maximum) {
+      prefs.SetInteger(pref, static_cast<int>(value));
+    }
+  };
+  write_enum(kCornerStylePref,
+             KR_HAS_FIELD(appearance, KrAppearancePrefs, corner_style)
+                 ? appearance->corner_style
+                 : 0,
+             KR_CORNER_STYLE_ROUND);
+  write_enum(kRowHeightPref,
+             KR_HAS_FIELD(appearance, KrAppearancePrefs, row_height)
+                 ? appearance->row_height
+                 : 0,
+             KR_ROW_HEIGHT_SPACIOUS);
+  write_enum(kReduceMotionPref,
+             KR_HAS_FIELD(appearance, KrAppearancePrefs, reduce_motion)
+                 ? appearance->reduce_motion
+                 : 0,
+             KR_REDUCE_MOTION_NEVER);
+  write_enum(kAnimationSpeedPref,
+             KR_HAS_FIELD(appearance, KrAppearancePrefs, animation_speed)
+                 ? appearance->animation_speed
+                 : 0,
+             KR_ANIMATION_SPEED_QUICK);
+  prefs.SetInteger(
+      kInterfaceFontSizePref,
+      static_cast<int>(ClampAppearanceValue(
+          KR_HAS_FIELD(appearance, KrAppearancePrefs, interface_font_size)
+              ? appearance->interface_font_size
+              : 0,
+          kMinInterfaceFontSize, kMaxInterfaceFontSize)));
+  prefs.SetInteger(
+      kChromeOpacityPref,
+      static_cast<int>(ClampAppearanceValue(
+          KR_HAS_FIELD(appearance, KrAppearancePrefs, chrome_opacity)
+              ? appearance->chrome_opacity
+              : 0,
+          kMinChromeOpacity, kMaxChromeOpacity)));
   return true;
 }
 }  // namespace krypton_ui

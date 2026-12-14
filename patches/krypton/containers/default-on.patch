@@ -1,0 +1,27 @@
+Krypton: Enable container tabs and their profile controls by default.
+The existing flag and explicit profile preferences keep their overrides.
+
+--- a/brave/components/containers/core/common/features.cc
++++ b/brave/components/containers/core/common/features.cc
+@@ -9,6 +9,6 @@
+ 
+ // Enable Container Tabs. Allows users to open websites in contained tabs,
+ // keeping different identities separate within the same browser profile.
+-BASE_FEATURE(kContainers, base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE(kContainers, base::FEATURE_ENABLED_BY_DEFAULT);
+ 
+ }  // namespace containers::features
+--- a/brave/components/containers/core/browser/prefs_registration.cc
++++ b/brave/components/containers/core/browser/prefs_registration.cc
+@@ -18,10 +18,8 @@
+ namespace {
+ 
+ bool GetContainersEnabledPrefDefault(version_info::Channel channel) {
+-  // Containers are opt-in from their settings page.
+-  const bool enabled_by_default = false;
+   return base::GetFieldTrialParamByFeatureAsBool(
+-      features::kContainers, "enabled_by_default", enabled_by_default);
++      features::kContainers, "enabled_by_default", true);
+ }
+ 
+ }  // namespace

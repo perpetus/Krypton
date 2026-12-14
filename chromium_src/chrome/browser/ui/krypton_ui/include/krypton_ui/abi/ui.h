@@ -32,6 +32,7 @@ struct KrImportSource;
 struct KrLayoutPrefs;
 struct KrLibraryItem;
 struct KrLibrarySectionState;
+struct KrLibraryHistoryState;
 struct KrLocalModelsSnapshot;
 struct KrLocalModelsSnapshotV2;
 struct KrMediaSession;
@@ -55,6 +56,9 @@ struct KrWindowState;
 struct KrWorkspaceTheme;
 
 /* Module side. Filled by kr_ui_create, read by the host. */
+struct KrContainer;
+struct KrContainerCatalog;
+
 typedef struct KrShellUI {
   size_t struct_size;
   void* self;
@@ -376,6 +380,49 @@ typedef struct KrShellUI {
    * preferences or toolbar visibility. Returns KR_ERR_UNSUPPORTED when the
    * current window or layout has no sidebar. */
   KrResult (*toggle_sidebar)(void* self);
+  /* Initial, requested or recovery snapshot. Follow with keyed deltas. */
+  KrResult (*set_containers)(void* self,
+                             const struct KrContainerCatalog* catalog);
+  KrResult (*container_inserted)(void* self,
+                                  KrProfileId profile,
+                                  size_t index,
+                                  const struct KrContainer* container);
+  KrResult (*container_updated)(void* self,
+                                 KrProfileId profile,
+                                 const struct KrContainer* container);
+  /* Zero-based final index in the editable catalog. */
+  KrResult (*container_moved)(void* self,
+                              KrProfileId profile,
+                              KrStr id,
+                              size_t to_index);
+  KrResult (*container_removed)(void* self, KrProfileId profile, KrStr id);
+  /* Display metadata for a temporary or previously removed container used
+   * by a live tab. Publish before binding a tab to that id. */
+  KrResult (*upsert_runtime_container)(void* self,
+                                        KrProfileId profile,
+                                        const struct KrContainer* container);
+  /* For an existing tab. Empty id clears its container binding. */
+  KrResult (*set_tab_container)(void* self,
+                                 KrTabId tab,
+                                 KrProfileId profile,
+                                 KrStr id);
+  /* After Space/profile publication. Empty id means no default. */
+  KrResult (*set_space_default_container)(void* self,
+                                          KrSpaceId space,
+                                          KrProfileId profile,
+                                          KrStr id);
+  KrResult (*set_library_history_state)(
+      void* self, const struct KrLibraryHistoryState* state);
+  KrResult (*confirm_library_command)(void* self, uint32_t section,
+                                       KrLibraryItemId item, uint32_t command);
+  /* Completes begin_space_draft on the initiating shell. On failure space
+   * is zero. A closed shell must not receive a completion. */
+  KrResult (*space_draft_ready)(void* self, uint64_t request, KrSpaceId space,
+                               KrResult result);
+  /* Requests inline naming after an interactive folder creation. Publish the
+   * exact folder and any tab assignment first, on the initiating shell. */
+  KrResult (*request_folder_rename)(void* self, KrSpaceId space,
+                                    KrFolderId folder);
 } KrShellUI;
 
 typedef struct KrCreateParams {

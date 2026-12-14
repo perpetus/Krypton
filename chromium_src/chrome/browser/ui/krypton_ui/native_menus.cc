@@ -26,6 +26,8 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/krypton_ui/action_menu_model.h"
 #include "chrome/browser/ui/krypton_ui/browser_adapter.h"
+#include "chrome/browser/ui/krypton_ui/container_commands.h"
+#include "chrome/browser/ui/krypton_ui/container_open_menu.h"
 #include "chrome/browser/ui/krypton_ui/dictation_controller.h"
 #include "chrome/browser/ui/krypton_ui/document_store.h"
 #include "chrome/browser/ui/krypton_ui/layout_prefs.h"
@@ -53,6 +55,7 @@
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/context_menu_params.h"
 #include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/weak_document_ptr.h"
 #include "content/public/browser/web_contents.h"
 #include "ui/base/accelerators/accelerator.h"
@@ -262,6 +265,9 @@ struct NativeMenus::Source final : public ui::SimpleMenuModel::Delegate {
     if (command == kChangeTabIcon) {
       return tab && adapter && adapter->site_customization();
     }
+    if (command == kOpenInContainer) {
+      return tab_menu && tab && container_menu;
+    }
     if (command == kOrganizeTabMenu) {
       return tab_menu && tab;
     }
@@ -374,6 +380,9 @@ struct NativeMenus::Source final : public ui::SimpleMenuModel::Delegate {
            provider->GetAcceleratorForCommandId(browser_command, accelerator);
   }
   void ExecuteCommand(int command, int event_flags) override {
+    if (command == kOpenInContainer) {
+      return;
+    }
     if (command == kRenameTab) {
       if (IsCommandIdEnabled(command)) {
         auto* view = BrowserView::GetBrowserViewForBrowser(browser.get());
@@ -422,7 +431,7 @@ struct NativeMenus::Source final : public ui::SimpleMenuModel::Delegate {
       if (tab && command != kNewFolder) {
         value.tab = base::checked_cast<KrTabId>(tab->GetHandle().raw_value());
       }
-      std::ignore = adapter->FolderCommand(value);
+      std::ignore = adapter->FolderCommand(value, /*rename_created=*/true);
       return;
     }
     if (command == kNewWorkspace) {
@@ -522,6 +531,7 @@ struct NativeMenus::Source final : public ui::SimpleMenuModel::Delegate {
   std::unique_ptr<ui::SimpleMenuModel> tab_organize;
   std::map<int, KrFolderId> folder_targets;
   std::unique_ptr<MultiPageMenuModel> multi_page_menu;
+  std::unique_ptr<ContainerOpenMenu> container_menu;
   std::unique_ptr<ui::MenuModel> model;
   std::optional<base::WeakPtr<ui::MenuModel>> submenu;
   raw_ptr<TabMenuModel> tab_model = nullptr;
@@ -808,6 +818,22 @@ base::expected<void, std::string> NativeMenus::Present(
     }
     model->AddSubMenu(kOrganizeTabMenu, u"Organize tab",
                       source->tab_organize.get());
+    std::vector<content::WebContents*> selected_contents;
+    for (auto handle :
+         browser_->GetTabStripModel()->GetTabsForCommand(tab->GetHandle())) {
+      if (auto* selected = handle.Get()) {
+        selected_contents.push_back(selected->GetContents());
+      }
+    }
+    const auto* view = tab->GetContents()->GetRenderWidgetHostView();
+    source->container_menu =
+        ContainerOpenMenu::ForTabs(*browser_, selected_contents,
+                                   view ? view->GetDeviceScaleFactor() : 1.f);
+    if (source->container_menu) {
+      model->AddSubMenuWithStringId(kOpenInContainer,
+                                    IDS_CXMENU_OPEN_IN_CONTAINER,
+                                    source->container_menu->model());
+    }
     model->AddItemWithStringId(IDC_RESTORE_TAB, IDS_RESTORE_TAB);
     int pin_or_essential = TabStripModel::CommandTogglePinned;
     if (model->GetIndexOfCommandId(WorkspaceTabMenuModel::kEssential) &&

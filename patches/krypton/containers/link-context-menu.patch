@@ -1,0 +1,104 @@
+Krypton: Add the container submenu to normal link context menus.
+Keep it under the existing navigation and data protection checks.
+
+--- a/chrome/browser/renderer_context_menu/BUILD.gn
++++ b/chrome/browser/renderer_context_menu/BUILD.gn
+@@ -2,6 +2,7 @@
+ # Use of this source code is governed by a BSD-style license that can be
+ # found in the LICENSE file.
+ 
++import("//chrome/browser/ui/krypton_ui/features.gni")
+ import("//components/spellcheck/spellcheck_build_features.gni")
+ import("//extensions/buildflags/buildflags.gni")
+ import("//pdf/features.gni")
+@@ -266,7 +267,14 @@
+     "//chrome/browser/ui/krypton_ui:buildflags",
+     "//chrome/browser/ui/krypton_ui:native_headers",
+     "//chrome/browser/ui/krypton_ui:workspace_session",
++    "//chrome/browser/ui/krypton_ui:container_open_menu_headers",
+   ]
++  if (krypton_ui_enabled) {
++    deps += [
++      "//chrome/browser/ui/krypton_ui:container_commands",
++      "//chrome/browser/ui/krypton_ui:container_open_menu",
++    ]
++  }
+ }
+ 
+ static_library("test_support") {
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.h
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.h
+@@ -63,6 +63,10 @@
+ class SpellingOptionsSubMenuObserver;
+ class TemplateURL;
+ class ToastController;
++
++namespace krypton_ui {
++class ContainerOpenMenu;
++}  // namespace krypton_ui
+ 
+ namespace content {
+ class NavigationHandle;
+@@ -667,6 +671,7 @@
+   const bool is_paste_and_match_style_enabled_;
+ 
+   std::unique_ptr<ui::SimpleMenuModel> send_tab_to_self_submenu_;
++  std::unique_ptr<krypton_ui::ContainerOpenMenu> containers_menu_;
+ 
+   //  Used for CTR metrics of menu item for opening Glic.
+   bool glic_item_shown_ = false;
+--- a/chrome/browser/renderer_context_menu/render_view_context_menu.cc
++++ b/chrome/browser/renderer_context_menu/render_view_context_menu.cc
+@@ -4,8 +4,10 @@
+ 
+ #include "chrome/browser/renderer_context_menu/render_view_context_menu.h"
+ #include "chrome/browser/ui/krypton_ui/buildflags.h"
++#include "chrome/browser/ui/krypton_ui/container_open_menu.h"
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
+ #include "chrome/browser/ui/krypton_ui/browser_adapter.h"
++#include "chrome/browser/ui/krypton_ui/container_commands.h"
+ #include "chrome/browser/ui/krypton_ui/quick_window.h"
+ #include "chrome/browser/ui/krypton_ui/multi_page_commands.h"
+ #include "chrome/browser/ui/krypton_ui/multi_page_menu.h"
+@@ -2124,6 +2126,31 @@
+                 .value();
+         menu_model_.SetElementIdentifierAt(command_index,
+                                            kOpenLinkInSplitMenuItem);
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++        if (params_.link_url.SchemeIsHTTPOrHTTPS()) {
++          auto open = content::OpenURLParams::CreateBrowserInitiated(
++              params_.link_url, WindowOpenDisposition::kNewForegroundTab,
++              ui::PAGE_TRANSITION_LINK, CreateReferrer(params_.link_url, params_),
++              /*started_from_context_menu=*/true);
++          open.initiator_origin = params_.frame_origin;
++          auto* frame = GetRenderFrameHost();
++          auto* view = frame ? frame->GetView() : nullptr;
++          containers_menu_ = krypton_ui::ContainerOpenMenu::ForLink(
++              *GetBrowser(), std::move(open), source_web_contents_.get(),
++              view ? view->GetDeviceScaleFactor() : 1.f,
++              base::BindRepeating(
++                  [](base::WeakPtr<RenderViewContextMenu> menu) {
++                    return menu && menu->IsCommandIdEnabled(
++                                       krypton_ui::kOpenInContainer);
++                  },
++                  weak_pointer_factory_.GetWeakPtr()));
++          if (containers_menu_) {
++            menu_model_.AddSubMenuWithStringId(
++                krypton_ui::kOpenInContainer, IDS_CXMENU_OPEN_LINK_IN_CONTAINER,
++                containers_menu_->model());
++          }
++        }
++#endif
+       }
+     }
+ #endif
+@@ -3677,6 +3704,9 @@
+              IsOpenLinkAllowedByDlp(params_.link_url);
+ 
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
++    case krypton_ui::kOpenInContainer:
++      return navigation_allowed && params_.link_url.SchemeIsHTTPOrHTTPS() &&
++             IsOpenLinkAllowedByDlp(params_.link_url);
+     case krypton_ui::kOpenLinkInGlance: {
+       auto* krypton_view =
+           GetBrowser() ? BrowserView::GetBrowserViewForBrowser(GetBrowser())

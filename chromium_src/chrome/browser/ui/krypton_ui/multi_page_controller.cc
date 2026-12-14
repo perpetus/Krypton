@@ -1810,6 +1810,7 @@ KrResult MultiPageController::EditGroup(KrSplitGroupId id,
   return KR_OK;
 }
 void MultiPageController::Publish(Group& group) {
+  owner_->OnArchiveTabChanged();
   if (pane_drag_ && pane_drag_->group == group.id &&
       pane_drag_->revision != group.revision) {
     ClearPaneDrag();
@@ -1842,6 +1843,7 @@ void MultiPageController::Persist(Group& group) {
   }
 }
 void MultiPageController::Dissolve(KrSplitGroupId id) {
+  owner_->OnArchiveTabChanged();
   const auto found = groups_.find(id);
   if (found == groups_.end()) {
     return;
@@ -2762,6 +2764,7 @@ void MultiPageController::ClearGlancePrompt() {
 }
 
 void MultiPageController::PublishGlance() {
+  owner_->OnArchiveTabChanged();
   const auto* api = owner_->session_.api();
   CHECK_EQ(api->set_glance(api->self, &glance_), KR_OK);
   ScheduleLayout();

@@ -19,7 +19,9 @@
 #include "base/memory/raw_ptr.h"
 #include "base/memory/raw_ref.h"
 #include "base/memory/weak_ptr.h"
+#include "base/scoped_multi_source_observation.h"
 #include "base/types/expected.h"
+#include "chrome/browser/profiles/profile_observer.h"
 #include "chrome/browser/ui/krypton_ui/control_anchors.h"
 #include "chrome/browser/ui/krypton_ui/folder_prefs.h"
 #include "chrome/browser/ui/krypton_ui/native_images.h"
@@ -75,7 +77,10 @@ class NativeToolbar;
 class NativeMenus;
 class PrivacyFeaturesBridge;
 class BrowserServices;
+class BrowserContainers;
 class SidebarServices;
+class LibraryFavicons;
+class TabArchive;
 class NativeExtensions;
 class SiteCustomization;
 class TranslationActions;
@@ -93,7 +98,8 @@ class SpaceProfileDirectory;
 
 // BrowserView owns this adapter before constructing browser chrome. It keeps
 // Chromium objects host-owned and publishes their state through the public ABI.
-class BrowserAdapter final : public TabStripModelObserver {
+class BrowserAdapter final : public TabStripModelObserver,
+                             private ProfileObserver {
  public:
   [[nodiscard]] MultiPageController* multi_page() const {
     return multi_page_.get();
@@ -163,7 +169,8 @@ class BrowserAdapter final : public TabStripModelObserver {
   void UpdatePageCornerOverlays();
   // Maps the module's Agent surface into the frame and refreshes its hole.
   void UpdateAgentSurface();
-  [[nodiscard]] KrResult FolderCommand(const KrFolderCommand& command);
+  [[nodiscard]] KrResult FolderCommand(const KrFolderCommand& command,
+                                       bool rename_created = false);
   [[nodiscard]] bool CanFolders() const;
   void PublishWindowState(std::optional<bool> active = std::nullopt);
   void PublishNavigation();
@@ -237,7 +244,9 @@ class BrowserAdapter final : public TabStripModelObserver {
  private:
   void ApplyFrameMaterial(uint64_t generation);
   friend class MultiPageController;
+  friend class BrowserContainers;
   friend class SiteCustomization;
+  friend class TabArchive;
   friend class krypton_agent::Organization;
   friend class LiveFolders;
   friend class LiveFolderService;
@@ -249,6 +258,8 @@ class BrowserAdapter final : public TabStripModelObserver {
   static KrTabId Identity(const tabs::TabInterface& tab);
   KrBrowser MakeBrowser();
   void BindBrowserServices(KrBrowser& host);
+  void BindLibrary(KrBrowser& host);
+  void OnArchiveTabChanged();
   void Insert(tabs::TabInterface& tab, size_t index);
   void PublishTab(tabs::TabInterface& tab);
   void PublishSelection();
@@ -261,6 +272,7 @@ class BrowserAdapter final : public TabStripModelObserver {
   void PublishActions();
   void PublishLayout();
   void PublishWorkspaces();
+  [[nodiscard]] KrSpaceId PublishedSpace() const;
   void PublishFolders();
   void OnFoldersChanged();
   void AssignFolder(tabs::TabInterface& tab, KrFolderId folder);
@@ -278,6 +290,12 @@ class BrowserAdapter final : public TabStripModelObserver {
   void UpdateEssential(tabs::TabInterface& tab);
   void EnsureWorkspace(tabs::TabInterface& tab);
   void EditWorkspace(uint32_t kind, Workspace value);
+  void BindSpaceDraft(KrBrowser& host);
+  [[nodiscard]] bool CanEditSpaceDraft() const;
+  [[nodiscard]] KrResult BeginSpaceDraft(uint64_t request, Workspace seed);
+  [[nodiscard]] KrResult FinishSpaceDraft(KrSpaceId space, bool commit);
+  bool DiscardSpaceDraft();
+  void OnProfileWillBeDestroyed(Profile* profile) override;
   [[nodiscard]] std::unique_ptr<ui::MenuModel> CreateWorkspaceMenu(
       KrSpaceId target);
   [[nodiscard]] std::unique_ptr<ui::MenuModel> CreateContextMenu(
@@ -332,6 +350,8 @@ class BrowserAdapter final : public TabStripModelObserver {
   void SavePinnedTabMetadata(tabs::TabInterface& tab);
   void ClearTemporaryTabs(KrSpaceId space);
   void MoveTab(KrTabId id, KrSpaceId space, size_t index);
+  KrResult MoveLibrarySpace(KrSpaceId space, size_t index);
+  KrResult MoveLibrarySpaceTab(KrTabId id, KrSpaceId space, size_t index);
   void SetTabFlags(KrTabId id, uint32_t mask, uint32_t values);
   bool HandleUnhandledKey(const MSG& message);
   void TakeKeyboardFocus();
@@ -422,9 +442,12 @@ class BrowserAdapter final : public TabStripModelObserver {
   std::unique_ptr<NativeMenus> menus_;
   std::unique_ptr<PrivacyFeaturesBridge> privacy_features_;
   std::unique_ptr<BrowserServices> browser_services_;
+  std::unique_ptr<BrowserContainers> containers_;
   std::unique_ptr<SitePermissions> site_permissions_;
   std::unique_ptr<PageCapture> screenshot_;
+  std::unique_ptr<LibraryFavicons> library_favicons_;
   std::unique_ptr<SidebarServices> sidebar_;
+  raw_ptr<TabArchive> tab_archive_ = nullptr;
   std::unique_ptr<NativeExtensions> extensions_;
   std::unique_ptr<SiteCustomization> site_customization_;
   std::unique_ptr<LiveFolders> live_folders_;
@@ -440,6 +463,19 @@ class BrowserAdapter final : public TabStripModelObserver {
   bool frame_material_update_pending_ = false;
   std::optional<bool> native_frame_dark_;
   WorkspaceCatalog workspaces_;
+  struct SpaceDraft {
+    Workspace space;
+    std::optional<KrWorkspaceTheme> theme;
+    std::string container;
+    bool edited = false;
+    bool theme_valid = true;
+    bool container_valid = true;
+    bool committed = false;
+  };
+  std::optional<SpaceDraft> space_draft_;
+  base::ScopedMultiSourceObservation<Profile, ProfileObserver>
+      space_draft_profiles_{this};
+  uint64_t space_selection_generation_ = 0;
   std::optional<KrColor> published_workspace_fallback_accent_;
   FolderCatalog folders_;
   std::vector<TabFolder> published_folders_;

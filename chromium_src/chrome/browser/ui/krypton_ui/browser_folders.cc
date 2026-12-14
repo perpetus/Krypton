@@ -124,6 +124,7 @@ void BrowserAdapter::AssignFolder(tabs::TabInterface& tab, KrFolderId id) {
       AssignWorkspace(tab, folder->space);
   }
   SetFolderForTab(tab.GetContents(), id);
+  OnArchiveTabChanged();
   if (auto* service =
           SessionServiceFactory::GetForProfile(browser_->GetProfile())) {
     const auto session_id =
@@ -139,7 +140,8 @@ void BrowserAdapter::AssignFolder(tabs::TabInterface& tab, KrFolderId id) {
   SavePinnedTabMetadata(tab);
   PublishTab(tab);
 }
-KrResult BrowserAdapter::FolderCommand(const KrFolderCommand& command) {
+KrResult BrowserAdapter::FolderCommand(const KrFolderCommand& command,
+                                       bool rename_created) {
   const auto* api = session_.api();
   if (!CanFolders() || closed_ || !api ||
       !KR_HAS_SLOT(api, KrShellUI, remove_folder) || !api->upsert_folder ||
@@ -173,9 +175,13 @@ KrResult BrowserAdapter::FolderCommand(const KrFolderCommand& command) {
     return KR_OK;
   }
   KrFolderId created = 0;
+  KrSpaceId created_space = 0;
   std::vector<KrTabId> close;
   switch (command.kind) {
     case KR_FOLDER_CREATE: {
+      if (rename_created && (!GetLiveWindow() || !presented_)) {
+        return KR_ERR_UNSUPPORTED;
+      }
       if (catalog.next_id == std::numeric_limits<KrFolderId>::max())
         return KR_ERR_INVALID_ARGUMENT;
       const auto* parent = catalog.Find(command.parent);
@@ -187,6 +193,7 @@ KrResult BrowserAdapter::FolderCommand(const KrFolderCommand& command) {
       value.space = parent          ? parent->space
                     : command.space ? command.space
                                     : active_space_;
+      created_space = value.space;
       value.name = command.name.size
                        ? std::string(command.name.data, command.name.size)
                        : "Folder";
@@ -195,6 +202,18 @@ KrResult BrowserAdapter::FolderCommand(const KrFolderCommand& command) {
                         : "";
       value.order = catalog.items.size();
       catalog.items.push_back(std::move(value));
+      if (rename_created && created_space == active_space_ &&
+          KR_HAS_SLOT(api, KrShellUI, request_folder_rename) &&
+          api->request_folder_rename) {
+        for (auto ancestor = command.parent; ancestor;) {
+          auto row = std::ranges::find(catalog.items, ancestor, &TabFolder::id);
+          if (row == catalog.items.end()) {
+            break;
+          }
+          row->collapsed = false;
+          ancestor = row->parent;
+        }
+      }
       break;
     }
     case KR_FOLDER_RENAME:
@@ -255,6 +274,17 @@ KrResult BrowserAdapter::FolderCommand(const KrFolderCommand& command) {
   if (created && command.tab)
     if (auto* tab = FindTab(command.tab))
       AssignFolder(*tab, created);
+  if (created && rename_created && GetLiveWindow() && presented_ &&
+      std::ranges::find(published_folders_, created, &TabFolder::id) !=
+          published_folders_.end()) {
+    const auto* current_api = session_.api();
+    if (current_api &&
+        KR_HAS_SLOT(current_api, KrShellUI, request_folder_rename) &&
+        current_api->request_folder_rename) {
+      std::ignore = current_api->request_folder_rename(current_api->self,
+                                                       created_space, created);
+    }
+  }
   for (const auto tab : close)
     CloseTab(tab);
   return KR_OK;

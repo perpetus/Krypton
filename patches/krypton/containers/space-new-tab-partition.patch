@@ -1,0 +1,36 @@
+Krypton: Apply the active Space default to regular blank tab creation.
+Explicit targets and inherited page partitions keep their precedence.
+
+--- a/chrome/browser/ui/navigator/browser_navigator.cc
++++ b/chrome/browser/ui/navigator/browser_navigator.cc
+@@ -7,6 +7,7 @@
+ #include "chrome/browser/ui/krypton_ui/buildflags.h"
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
+ #include "chrome/browser/ui/krypton_ui/browser_adapter.h"
++#include "chrome/browser/ui/krypton_ui/container_navigation.h"
+ #include "chrome/browser/ui/krypton_ui/multi_page_commands.h"
+ #include "chrome/browser/ui/krypton_ui/multi_page_session.h"
+ #endif
+@@ -588,12 +589,19 @@
+   // subsequent navigation is cross-process (i.e. cross-SiteInstance), then it
+   // will stay in the same BrowsingInstance (creating frame proxies as needed)
+   // preserving the requested opener relationship along the way.
++  std::optional<content::StoragePartitionConfig> partition;
++  if (!params.opener) {
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++    partition = krypton_ui::GetSpaceContainerPartition(params);
++#endif
++    if (!partition) {
++      partition = containers::GetStoragePartitionConfigToInherit(params);
++    }
++  }
+   scoped_refptr<content::SiteInstance> initial_site_instance_for_new_contents =
+       params.opener ? params.opener->GetSiteInstance()
+                     : tab_util::GetSiteInstanceForNewTab(
+-                          params.browser->GetProfile(), url,
+-                          containers::GetStoragePartitionConfigToInherit(
+-                              params));
++                          params.browser->GetProfile(), url, partition);
+ 
+   WebContents::CreateParams create_params(
+       params.browser->GetProfile(), initial_site_instance_for_new_contents);

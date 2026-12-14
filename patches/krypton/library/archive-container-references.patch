@@ -1,0 +1,117 @@
+Include archived tabs when checking container partition references.
+
+--- a/brave/browser/containers/BUILD.gn
++++ b/brave/browser/containers/BUILD.gn
+@@ -4,6 +4,7 @@
+ # You can obtain one at https://mozilla.org/MPL/2.0/. */
+ 
+ import("//brave/components/containers/buildflags/buildflags.gni")
++import("//chrome/browser/ui/krypton_ui/features.gni")
+ 
+ assert(enable_containers)
+ 
+@@ -27,6 +28,7 @@
+     "//brave/components/containers/core/common",
+     "//chrome/browser/profiles:profile",
+     "//chrome/browser/ui/tab_contents",
++    "//chrome/browser/ui/krypton_ui:buildflags",
+     "//chrome/browser/ui/tabs",
+     "//chrome/common",
+     "//chrome/common:buildflags",
+@@ -34,6 +36,9 @@
+     "//content/public/browser",
+     "//crypto",
+   ]
++  if (krypton_ui_enabled) {
++    deps += [ "//chrome/browser/ui/krypton_ui:tab_archive_store" ]
++  }
+ }
+ 
+ source_set("navigator") {
+--- a/brave/browser/containers/containers_service_delegate.h
++++ b/brave/browser/containers/containers_service_delegate.h
+@@ -15,6 +15,7 @@
+ #include "base/memory/weak_ptr.h"
+ #include "base/scoped_observation.h"
+ #include "brave/components/containers/core/browser/containers_service.h"
++#include "chrome/browser/ui/krypton_ui/buildflags.h"
+ #include "chrome/common/buildflags.h"
+ #include "components/sessions/core/tab_restore_service_observer.h"
+ 
+@@ -117,6 +118,10 @@
+   // Accumulates ids from last session and tab restore before the final merge
+   // with open tabs.
+   base::flat_set<std::string> pending_referenced_container_ids_;
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  bool archive_references_pending_ = false;
++  bool archive_references_ready_ = false;
++#endif
+ 
+   base::WeakPtrFactory<ContainersServiceDelegate> weak_factory_{this};
+ };
+--- a/brave/browser/containers/containers_service_delegate.cc
++++ b/brave/browser/containers/containers_service_delegate.cc
+@@ -6,6 +6,7 @@
+ #include "brave/browser/containers/containers_service_delegate.h"
+ 
+ #include <memory>
++#include <optional>
+ #include <utility>
+ #include <vector>
+ 
+@@ -19,6 +20,10 @@
+ #include "base/task/thread_pool.h"
+ #include "base/types/to_address.h"
+ #include "brave/components/containers/content/browser/storage_partition_utils.h"
++#include "chrome/browser/ui/krypton_ui/buildflags.h"
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++#include "chrome/browser/ui/krypton_ui/tab_archive_references.h"
++#endif
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/tab_contents/tab_contents_iterator.h"
+ #include "chrome/common/buildflags.h"
+@@ -181,6 +186,10 @@
+ void ContainersServiceDelegate::GetReferencedContainerIds(
+     OnReferencedContainerIdsReadyCallback callback) {
+   on_referenced_container_ids_loaded_ = std::move(callback);
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  archive_references_ready_ = false;
++#endif
++  pending_referenced_container_ids_.clear();
+ 
+   // Last-session and tab-restore work proceeds in parallel; each path calls
+   // MaybeRunOnReferencedContainerIdsLoaded() when its prerequisite is
+@@ -320,6 +329,33 @@
+   if (!tab_restore_ready || !last_session_ready) {
+     return;
+   }
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  if (!archive_references_ready_) {
++    if (!archive_references_pending_) {
++      archive_references_pending_ = true;
++      krypton_ui::ReadArchiveContainerReferences(
++          *profile_,
++          base::BindOnce(
++              [](base::WeakPtr<ContainersServiceDelegate> self,
++                 std::optional<std::vector<std::string>> references) {
++                if (!self) {
++                  return;
++                }
++                self->archive_references_pending_ = false;
++                if (!references) {
++                  self->on_referenced_container_ids_loaded_.Reset();
++                  return;
++                }
++                self->pending_referenced_container_ids_.insert(
++                    references->begin(), references->end());
++                self->archive_references_ready_ = true;
++                self->MaybeRunOnReferencedContainerIdsLoaded();
++              },
++              weak_factory_.GetWeakPtr()));
++    }
++    return;
++  }
++#endif
+ 
+   // Tab-restore entries are only read once loading has finished; open tabs are
+   // merged afterward so the result includes the live session.

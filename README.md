@@ -31,7 +31,7 @@
 
 Krypton keeps every tab in a sidebar, opens pages side by side and blocks ads
 before they load. It's free, open source, and made for Windows. Krypton
-0.23.0.2 uses engine version 159.0.8154.58.
+0.23.0.3 uses engine version 159.0.8154.58.
 
 This repository holds Krypton's browser source, privacy features and build tools. The interface lives in
 [KryptonUI](https://github.com/perpetus/KryptonUI), and downloads in
@@ -74,6 +74,12 @@ Get the installer from [krypton.run](https://krypton.run/download/) or the
 [latest release](https://github.com/perpetus/krypton-windows/releases/latest).
 Krypton runs on 64-bit Windows 10 (version 1903 or later) and Windows 11, on a
 processor with AVX2 (x86-64-v3).
+
+Compare the offline installer's SHA-256 with the checksum published alongside it.
+
+```powershell
+Get-FileHash .\KryptonSetup-0.23.0.3-offline-x64.exe -Algorithm SHA256
+```
 
 ## FAQ
 

@@ -20,6 +20,7 @@
 #include "chrome/browser/ui/krypton_ui/browser_service_model.h"
 #include "chrome/browser/ui/krypton_ui/local_model_settings.h"
 #include "chrome/browser/ui/krypton_ui/release_notes_prefs.h"
+#include "chrome/browser/ui/krypton_ui/tab_archive_prefs.h"
 #include "chrome/browser/ui/krypton_ui/window_session.h"
 #include "chrome/browser/ui/profiles/profile_picker.h"
 #include "chrome/browser/ui/select_file_policy/chrome_select_file_policy.h"
@@ -130,8 +131,9 @@ void BrowserServices::UpdateObservation() {
       for (const char* key :
            {prefs::kRestoreOnStartup, prefs::kURLsToRestoreOnStartup,
             prefs::kDownloadDefaultDirectory, prefs::kPromptForDownload,
-            prefs::kProfileName})
+            prefs::kProfileName, kArchiveInactiveTabsPref}) {
         prefs_.Add(key, changed);
+      }
       local_prefs_.Init(g_browser_process->local_state());
       local_prefs_.Add(prefs::kBrowserAddPersonEnabled, changed);
     local_prefs_.Add(kShowReleaseNotesPref, changed);
@@ -178,6 +180,13 @@ void BrowserServices::PublishSettings() {
     const auto& local_state = *g_browser_process->local_state();
     value.controls |= Bit(KR_SETTINGS_RELEASE_NOTES);
     value.show_release_notes = local_state.GetBoolean(kShowReleaseNotesPref);
+    value.controls |= Bit(KR_SETTINGS_ARCHIVE_INACTIVE_TABS);
+    const int archive = prefs.GetInteger(kArchiveInactiveTabsPref);
+    value.archive_inactive_tabs =
+        archive >= 0 && archive <= kLastArchiveInactiveTabsValue ? archive : 0;
+    if (Managed(prefs, kArchiveInactiveTabsPref)) {
+      value.managed |= Bit(KR_SETTINGS_ARCHIVE_INACTIVE_TABS);
+    }
     if (Managed(local_state, kShowReleaseNotesPref))
       value.managed |= Bit(KR_SETTINGS_RELEASE_NOTES);
     value.controls |=
@@ -241,10 +250,15 @@ void BrowserServices::Complete(uint64_t request, KrResult result) {
 }
 
 KrResult BrowserServices::EditSetting(const KrSettingsEdit& edit) {
+  const uint32_t max_value = edit.setting == KR_SETTING_ARCHIVE_INACTIVE_TABS
+                                 ? kLastArchiveInactiveTabsValue
+                             : edit.setting == KR_SETTING_STARTUP ? 2u
+                                                                  : 1u;
   if (!settings_visible_ || !observing_ || !edit.request_id ||
-      edit.setting > KR_SETTING_RELEASE_NOTES ||
-      edit.value > (edit.setting == KR_SETTING_STARTUP ? 2u : 1u))
+      edit.setting > KR_SETTING_ARCHIVE_INACTIVE_TABS ||
+      edit.value > max_value) {
     return KR_ERR_INVALID_ARGUMENT;
+  }
   return session_->Defer(base::BindOnce(&BrowserServices::ApplySetting,
                                         weak_factory_.GetWeakPtr(), edit))
              ? KR_OK
@@ -275,6 +289,11 @@ void BrowserServices::ApplySetting(KrSettingsEdit edit) {
              !DownloadPrefs::FromBrowserContext(&*profile_)
                   ->IsDownloadPathManaged()) {
     prefs->SetBoolean(prefs::kPromptForDownload, edit.value != 0);
+    result = KR_OK;
+  } else if (edit.setting == KR_SETTING_ARCHIVE_INACTIVE_TABS &&
+             settings_section_ == KR_SETTINGS_GENERAL &&
+             !Managed(*prefs, kArchiveInactiveTabsPref)) {
+    prefs->SetInteger(kArchiveInactiveTabsPref, edit.value);
     result = KR_OK;
   } else if (edit.setting == KR_SETTING_RELEASE_NOTES &&
              settings_section_ == KR_SETTINGS_ABOUT) {

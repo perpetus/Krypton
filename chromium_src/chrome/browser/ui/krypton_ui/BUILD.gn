@@ -62,6 +62,33 @@ source_set("abi") {
   ]
   public_configs = [ ":abi_config" ]
 }
+source_set("container_commands") {
+  public = [ "container_commands.h" ]
+}
+source_set("container_open_menu_headers") {
+  public = [ "container_open_menu.h" ]
+  public_deps = [ "//base" ]
+}
+if (krypton_ui_enabled) {
+  source_set("container_open_menu") {
+    sources = [ "container_open_menu.cc" ]
+    public_deps = [ ":container_open_menu_headers" ]
+    deps = [
+      ":container_commands",
+      "//base",
+      "//brave/browser/containers",
+      "//brave/browser/ui/containers",
+      "//brave/components/containers/content/browser",
+      "//brave/components/containers/core/browser",
+      "//brave/components/containers/core/mojom",
+      "//chrome/browser/profiles:profile",
+      "//chrome/browser/ui/browser_window",
+      "//chrome/browser/ui/navigator",
+      "//content/public/browser",
+      "//ui/menus",
+    ]
+  }
+}
 
 source_set("privacy_features_bridge") {
   sources = [
@@ -257,8 +284,11 @@ source_set("workspace_models") {
     "site_customization_prefs.cc",
     "workspace_menu.cc",
     "workspace_menu.h",
+    "workspace_container_prefs.cc",
+    "workspace_container_prefs.h",
     "workspace_prefs.cc",
     "workspace_prefs.h",
+    "tab_archive_prefs.h",
     "workspace_theme_prefs.cc",
     "workspace_theme_prefs.h",
   ]
@@ -423,12 +453,36 @@ source_set("multi_page_features") {
   public_deps = [ "//base" ]
 }
 
+if (krypton_ui_enabled) {
+  source_set("tab_archive_store") {
+    sources = [
+      "tab_archive_references.cc",
+      "tab_archive_references.h",
+      "tab_archive_store.cc",
+      "tab_archive_store.h",
+    ]
+    public_deps = [
+      ":buildflags",
+      "//base",
+      "//components/sessions",
+      "//url",
+    ]
+    deps = [ "//chrome/browser/profiles:profile" ]
+  }
+}
+
+source_set("tab_archive_history_header") {
+  public = [ "tab_archive_history.h" ]
+  public_deps = [ ":buildflags" ]
+}
+
 source_set("native_headers") {
   public = []
   public_deps = [ ":buildflags" ]
   if (krypton_ui_enabled) {
     public = [
       "browser_adapter.h",
+      "container_navigation.h",
       "quick_window.h",
       "browser_services.h",
       "command_bar_entry.h",
@@ -527,6 +581,8 @@ source_set("native_windows") {
       "agent_panel.cc",
       "agent_panel.h",
       "browser_adapter.cc",
+      "browser_containers.cc",
+      "browser_containers.h",
       "browser_icon.cc",
       "browser_icon.h",
       "browser_folders.cc",
@@ -535,6 +591,7 @@ source_set("native_windows") {
       "browser_space_hosts.cc",
       "quick_window.cc",
       "browser_workspaces.cc",
+      "browser_library.cc",
       "command_bar_commands.cc",
       "command_bar_entry.h",
       "command_bar_extras.cc",
@@ -571,9 +628,15 @@ source_set("native_windows") {
       "shortcut_settings.cc",
       "sidebar_downloads.cc",
       "sidebar_library.cc",
+      "library_favicons.cc",
+      "library_favicons.h",
+      "library_history_query.cc",
+      "library_history_query.h",
       "sidebar_media.cc",
       "sidebar_services.cc",
       "site_customization.cc",
+      "tab_archive.cc",
+      "tab_archive.h",
       "site_info_menu.cc",
       "site_permissions.cc",
       "top_edge_color.cc",
@@ -589,16 +652,25 @@ source_set("native_windows") {
       "url_cleaning.h",
     ]
     deps = [
+      ":container_commands",
+      ":container_open_menu",
       ":document_store",
       ":document_webui",
       ":embed_url_rules",
       ":native_headers",
+      ":tab_archive_history_header",
+      ":tab_archive_store",
       "//components/security_interstitials/content:security_interstitial_page",
       "//mojo/public/cpp/bindings",
       "//third_party/blink/public/mojom/krypton_top_edge",
       "//base",
       "//base:i18n",
       "//base/i18n:language_tag",
+      "//brave/browser/containers",
+      "//brave/components/containers/content/browser",
+      "//brave/components/containers/core/browser",
+      "//brave/components/containers/core/common",
+      "//brave/components/containers/core/mojom",
       "//chrome/app:branded_strings",
       "//chrome/app:command_ids",
       "//chrome/app:generated_resources",
@@ -660,6 +732,7 @@ source_set("native_windows") {
       "//chrome/browser/ui:browser_commands",
       "//chrome/browser/ui:browser_element_identifiers",
       "//chrome/browser/ui:browser_init_state",
+      "//chrome/browser/ui:browser_live_tab_context",
       "//chrome/browser/ui:browser_tabrestore",
       "//chrome/browser/ui:browser_tabstrip",
       "//chrome/browser/ui:browser_window_state",
@@ -824,7 +897,11 @@ source_set("native_windows") {
       "//components/content_settings/browser/ui",
       "//components/content_settings/core/common:features",
       "//components/enterprise/buildflags",
+      "//chrome/browser/favicon",
       "//components/favicon/content",
+      "//components/favicon/core",
+      "//components/history/core/browser",
+      "//components/history/core/common",
       "//components/feature_engagement/public",
       "//components/feature_engagement/public:feature_constants",
       "//components/helium_services",

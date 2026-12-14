@@ -15,6 +15,7 @@ class MenuModel;
 }
 namespace krypton_ui {
 class NativeImages;
+class LibraryFavicons;
 class WindowSession;
 class SidebarServices {
  public:
@@ -22,6 +23,7 @@ class SidebarServices {
   SidebarServices(BrowserWindowInterface&,
                   WindowSession&,
                   NativeImages&,
+                  LibraryFavicons&,
                   TabIdentity);
   ~SidebarServices();
   SidebarServices(const SidebarServices&) = delete;
@@ -34,6 +36,8 @@ class SidebarServices {
   void MediaSeek(KrMediaId id, double seconds);
   void LibraryVisibility(uint32_t section, bool visible);
   void LibraryCommand(uint32_t section, KrLibraryItemId id, uint32_t command);
+  KrResult SetHistoryQuery(const KrLibraryHistoryQuery* query);
+  KrResult LoadMoreHistory(uint64_t generation);
   std::unique_ptr<ui::MenuModel> CreateMenu(uint32_t kind, uint64_t target);
 
  private:

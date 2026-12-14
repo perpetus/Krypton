@@ -13,10 +13,11 @@ class SidebarServices::Impl {
   Impl(BrowserWindowInterface& browser,
        WindowSession& session,
        NativeImages& images,
+       LibraryFavicons& favicons,
        TabIdentity identity)
       : downloads(browser, session, images),
         media(browser, session, std::move(identity)),
-        library(browser, session, downloads) {}
+        library(browser, session, downloads, favicons) {}
   SidebarDownloads downloads;
   SidebarMedia media;
   SidebarLibrary library;
@@ -25,10 +26,12 @@ class SidebarServices::Impl {
 SidebarServices::SidebarServices(BrowserWindowInterface& browser,
                                  WindowSession& session,
                                  NativeImages& images,
+                                 LibraryFavicons& favicons,
                                  TabIdentity identity)
     : impl_(std::make_unique<Impl>(browser,
                                    session,
                                    images,
+                                   favicons,
                                    std::move(identity))) {}
 SidebarServices::~SidebarServices() = default;
 void SidebarServices::Initialize() {
@@ -61,6 +64,12 @@ void SidebarServices::LibraryCommand(uint32_t section,
                                      KrLibraryItemId id,
                                      uint32_t command) {
   impl_->library.Command(section, id, command);
+}
+KrResult SidebarServices::SetHistoryQuery(const KrLibraryHistoryQuery* query) {
+  return impl_->library.SetHistoryQuery(query);
+}
+KrResult SidebarServices::LoadMoreHistory(uint64_t generation) {
+  return impl_->library.LoadMoreHistory(generation);
 }
 std::unique_ptr<ui::MenuModel> SidebarServices::CreateMenu(uint32_t kind,
                                                            uint64_t target) {

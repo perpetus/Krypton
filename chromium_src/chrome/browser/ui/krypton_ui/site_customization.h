@@ -56,6 +56,10 @@ class SiteCustomization {
   void ApplyStyles(content::RenderFrameHost& frame);
   void PublishBoosts();
   void LibraryCommand(uint32_t section, KrLibraryItemId item, uint32_t command);
+  void LibraryVisibility(uint32_t section, bool visible);
+  KrResult SetLibraryItemEnabled(uint32_t section,
+                                 KrLibraryItemId item,
+                                 bool enabled);
   void EditTabIcon(tabs::TabInterface& tab);
   KrResult EditBoost(uint32_t kind, const KrBoost* value);
   KrResult SaveRoutingRule(const KrRoutingRule* value);

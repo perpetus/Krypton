@@ -26,7 +26,8 @@ typedef enum KrMenuItemType {
 enum KrMenuItemFlags {
   KR_MENU_ITEM_ENABLED = 1u << 0,
   KR_MENU_ITEM_CHECKED = 1u << 1,
-  KR_MENU_ITEM_KEEP_OPEN = 1u << 2 /* panel command updates without dismissal */
+  KR_MENU_ITEM_KEEP_OPEN = 1u << 2, /* panel command updates without dismissal */
+  KR_MENU_ITEM_MORE = 1u << 3      /* listed only in the full menu */
 };
 
 /* Source component metadata is independent of the current menu renderer.

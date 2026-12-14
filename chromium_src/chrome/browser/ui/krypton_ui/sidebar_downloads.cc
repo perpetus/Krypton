@@ -16,6 +16,7 @@
 #include <utility>
 #include <vector>
 
+#include "base/containers/fixed_flat_set.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
 #include "base/strings/string_util.h"
@@ -52,6 +53,38 @@
 
 namespace krypton_ui {
 namespace {
+uint32_t FileGroup(const download::DownloadItem& item) {
+  constexpr auto kDocuments = base::MakeFixedFlatSet<std::string_view>(
+      {".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".md",
+       ".rtf", ".odt", ".ods", ".odp", ".csv", ".epub", ".pages", ".numbers",
+       ".key"});
+  constexpr auto kArchives = base::MakeFixedFlatSet<std::string_view>(
+      {".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".tgz", ".zst"});
+  constexpr auto kApps = base::MakeFixedFlatSet<std::string_view>(
+      {".dmg", ".pkg", ".exe", ".msi", ".app", ".deb", ".rpm", ".appimage",
+       ".apk", ".jar"});
+  const std::string mime = item.GetMimeType();
+  const std::string extension = base::ToLowerASCII(
+      base::WideToUTF8(item.GetTargetFilePath().FinalExtension()));
+  if (mime.starts_with("image/")) {
+    return KR_DOWNLOAD_FILE_IMAGE;
+  }
+  if (mime.starts_with("video/") || extension == ".mkv") {
+    return KR_DOWNLOAD_FILE_VIDEO;
+  }
+  if (mime.starts_with("audio/") || extension == ".ogg") {
+    return KR_DOWNLOAD_FILE_AUDIO;
+  }
+  if (kDocuments.contains(extension)) {
+    return KR_DOWNLOAD_FILE_DOCUMENT;
+  }
+  if (kArchives.contains(extension)) {
+    return KR_DOWNLOAD_FILE_ARCHIVE;
+  }
+  return kApps.contains(extension) ? KR_DOWNLOAD_FILE_APP
+                                   : KR_DOWNLOAD_FILE_OTHER;
+}
+
 constexpr int kRecycleDownload = 0x4b530001;
 // The finished download badge is drawn at badgeSize * badgeScale (20 * 2).
 constexpr int kDownloadIconDip = 40;
@@ -185,7 +218,7 @@ void RecycleDownloadFile(const base::FilePath& path) {
   std::ignore = operation->PerformOperations();
 }
 
-KrStr Borrow(const std::string& text) {
+KrStr Borrow(std::string_view text) {
   return {text.data(), text.size()};
 }
 
@@ -359,6 +392,25 @@ void SidebarDownloads::CheckForHistoryFilesRemoval() {
     manager_.GetSource()->CheckForHistoryFilesRemoval();
   }
 }
+void SidebarDownloads::ClearFinished() {
+  std::vector<uint32_t> ids;
+  for (const auto& [id, item] : items_) {
+    const auto state = item->GetState();
+    if (!item->IsDangerous() && !item->IsInsecure() &&
+        (state == download::DownloadItem::COMPLETE ||
+         state == download::DownloadItem::CANCELLED ||
+         (state == download::DownloadItem::INTERRUPTED &&
+          !item->CanResume()))) {
+      ids.push_back(id);
+    }
+  }
+  for (uint32_t id : ids) {
+    if (auto* item = Find(id)) {
+      item->Remove();
+    }
+  }
+}
+
 void SidebarDownloads::ManagerGoingDown(content::DownloadManager*) {
   observations_.RemoveAllObservations();
   if (const auto* api = session_->api();
@@ -527,7 +579,12 @@ void SidebarDownloads::Publish(download::DownloadItem& item) {
       Borrow(name),
       Borrow(status),
       icon,
-      Borrow(file_path)};
+      Borrow(file_path),
+      FileGroup(item),
+      item.GetStartTime().is_null()
+          ? 0
+          : item.GetStartTime().InMillisecondsSinceUnixEpoch(),
+      Borrow(item.GetOriginalUrl().host())};
   api->upsert_download(api->self, &value);
   if (previous_icon) {
     ReleaseIcon(item.GetId(), *previous_icon);
