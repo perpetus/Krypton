@@ -357,6 +357,16 @@ typedef struct KrBrowser {
    * Discard removes just this draft and restores the previous selection only
    * if the draft is still selected. */
   KrResult (*finish_space_draft)(void* self, KrSpaceId space, bool commit);
+  /* Optional inbox previews. Reply via set_inbox_preview with the same nonzero
+   * request: at once with what is known, then again whenever it changes until
+   * the request is cancelled or replaced. */
+  KrResult (*request_inbox_preview)(void* self, uint32_t request_id,
+                                    KrTabId tab);
+  void (*cancel_inbox_preview)(void* self, uint32_t request_id);
+  /* OPEN and COMPOSE select the tab, in its Space, and load the page there. */
+  KrResult (*run_inbox_command)(void* self, KrTabId tab,
+                                uint32_t command /* KrInboxCommand */,
+                                KrStr argument);
 } KrBrowser;
 
 #ifdef __cplusplus

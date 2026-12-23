@@ -148,3 +148,14 @@ krypton/containers/link-context-menu.patch
 krypton/containers/space-new-tab-partition.patch
 krypton/library/archive-container-references.patch
 krypton/library/clear-tab-archive-with-history.patch
+krypton/startup/graphics-warmup.patch
+krypton/startup/early-ui-start.patch
+krypton/startup/start-window.patch
+krypton/startup/start-window-uninstall.patch
+krypton/startup/network-warmup.patch
+krypton/startup/no-hard-fault-query.patch
+krypton/startup/startup-shaders.patch
+krypton/krypton-ui/0059-search-tabs-in-kryptonui.patch
+krypton/krypton-ui/0060-readable-recently-closed-list.patch
+krypton/program-names/browser-name.patch
+krypton/program-names/helper-name.patch

@@ -42,6 +42,8 @@ struct NativeCommand {
   int label;
   ui::KeyboardCode key;
   int modifiers = ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN;
+  // Shown instead of `label`, which is then zero.
+  const char16_t* text = nullptr;
 };
 
 constexpr NativeCommand kNativeCommands[] = {
@@ -61,6 +63,10 @@ constexpr NativeCommand kNativeCommands[] = {
      ui::VKEY_F8, ui::EF_CONTROL_DOWN | ui::EF_SHIFT_DOWN},
     {kShortcutToggleSidebar, IDS_KRYPTON_SHORTCUT_TOGGLE_SIDEBAR,
      ui::VKEY_UNKNOWN},
+    {kShortcutCleanUpTabs, 0, ui::VKEY_K,
+     ui::EF_CONTROL_DOWN | ui::EF_ALT_DOWN, u"Clean up tabs"},
+    {kShortcutCloseAllTabs, 0, ui::VKEY_K,
+     ui::EF_CONTROL_DOWN | ui::EF_SHIFT_DOWN, u"Close all tabs"},
 };
 
 constexpr KrShortcutEditResult kAccepted{KR_SHORTCUT_EDIT_OK, 0};
@@ -72,7 +78,8 @@ const NativeCommand *FindNativeCommand(int id) {
 }
 
 int Group(int command) {
-  if (command == kShortcutToggleSidebar) {
+  if (command == kShortcutToggleSidebar || command == kShortcutCleanUpTabs ||
+      command == kShortcutCloseAllTabs) {
     return IDS_KRYPTON_SHORTCUT_GROUP_TABS;
   }
   if (FindNativeCommand(command)) {
@@ -126,7 +133,8 @@ Bindings BuildBindings(const std::vector<AcceleratorMapping> &mappings,
 
   // Release all overridden defaults before assigning new chords. This also
   // makes changes to two commands visible as a single preference update.
-  std::vector<std::pair<int, std::optional<ui::Accelerator>>> edits;
+  using Edit = std::pair<int, std::optional<ui::Accelerator>>;
+  std::vector<Edit> edits;
   for (auto [key, value] : overrides) {
     int command;
     if (!base::StringToInt(key, &command) ||
@@ -146,10 +154,17 @@ Bindings BuildBindings(const std::vector<AcceleratorMapping> &mappings,
   }
   for (const auto &[command, accelerator] : edits) {
     if (accelerator) {
-      bindings.try_emplace(*accelerator,
-                           AcceleratorMapping{accelerator->key_code(),
-                                              accelerator->modifiers(), command,
-                                              std::nullopt});
+      const AcceleratorMapping mapping{accelerator->key_code(),
+                                       accelerator->modifiers(), command,
+                                       std::nullopt};
+      const auto [current, added] =
+          bindings.try_emplace(*accelerator, mapping);
+      // A default that an update added never takes a chord the user assigned.
+      const int owner = current->second.command_id;
+      if (!added && FindNativeCommand(owner) &&
+          !std::ranges::contains(edits, owner, &Edit::first)) {
+        current->second = mapping;
+      }
     }
   }
   return bindings;
@@ -259,7 +274,8 @@ void PublishShortcutCatalog(const KrShellUI &ui, const PrefService &local_state,
     }
     std::u16string label;
     if (const auto *command = FindNativeCommand(id)) {
-      label = l10n_util::GetStringUTF16(command->label);
+      label = command->text ? std::u16string(command->text)
+                            : l10n_util::GetStringUTF16(command->label);
     } else if (const auto browser_command =
                    GetBrowserShortcutCommandLabel(id, &profile_prefs)) {
       label = browser_command->replacement

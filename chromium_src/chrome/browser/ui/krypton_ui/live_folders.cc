@@ -597,10 +597,40 @@ class LiveFolderService final : public base::SupportsUserData::Data,
     }
     base::ThreadPool::PostTaskAndReplyWithResult(
         FROM_HERE, {base::TaskPriority::BEST_EFFORT},
-        base::BindOnce(&ParseLiveFeed, std::move(*tree), std::move(base_url),
-                       request_config_),
-        base::BindOnce(&LiveFolderService::Parsed, weak_factory_.GetWeakPtr(),
-                       id, generation));
+        base::BindOnce(
+            [](base::Value tree, GURL base_url, LiveFolderConfig config) {
+              auto title = LiveFeedTitle(tree);
+              return Feed(std::move(title),
+                          ParseLiveFeed(std::move(tree), std::move(base_url),
+                                        std::move(config)));
+            },
+            std::move(*tree), std::move(base_url), request_config_),
+        base::BindOnce(&LiveFolderService::FeedParsed,
+                       weak_factory_.GetWeakPtr(), id, generation));
+  }
+  // A feed's title and its items.
+  using Feed = std::pair<std::string, LiveFolderResult>;
+  void FeedParsed(KrFolderId id, uint64_t generation, Feed feed) {
+    const bool first = generation == generation_ && fetching_ == id &&
+                       folders_.contains(id) &&
+                       folders_.at(id).last_success.is_null() &&
+                       feed.second.has_value();
+    Complete(id, generation, std::move(feed.second));
+    if (first)
+      NameFeed(id, feed.first);
+  }
+  // Only a folder nobody has named yet takes its feed's title.
+  void NameFeed(KrFolderId id, const std::string& title) {
+    if (title.empty())
+      return;
+    auto& prefs = *profile_->GetPrefs();
+    auto catalog = ReadFolders(prefs);
+    const auto folder = std::ranges::find(catalog.items, id, &TabFolder::id);
+    if (folder == catalog.items.end() ||
+        folder->name != LiveFolderName(KR_LIVE_FOLDER_RSS))
+      return;
+    folder->name = title;
+    std::ignore = WriteFolders(prefs, catalog);
   }
   void Parsed(KrFolderId id, uint64_t generation, LiveFolderResult result) {
     Complete(id, generation, std::move(result));
@@ -772,27 +802,15 @@ KrResult LiveFolders::Command(const KrFolderCommand& command) {
                       command.kind == KR_FOLDER_RESTORE_LIVE_ITEMS);
     return KR_OK;
   }
-  if (!KR_HAS_FIELD(&command, KrFolderCommand, live_max_items) ||
-      (!command.live_source.data && command.live_source.size) ||
-      command.live_source.size > 2048)
-    return KR_ERR_INVALID_ARGUMENT;
-  LiveFolderConfig config{
-      command.live_kind,
-      command.live_source.size
-          ? std::string(command.live_source.data, command.live_source.size)
-          : "",
-      command.live_interval_minutes, command.live_max_items};
-  base::TrimWhitespaceASCII(config.source, base::TRIM_ALL, &config.source);
-  if (!config.enabled())
-    config = {};
-  if (!ValidLiveFolderConfig(config))
+  auto config = ReadLiveFolderCommand(command);
+  if (!config)
     return KR_ERR_INVALID_ARGUMENT;
   auto catalog = ReadFolders(*owner_->browser_->GetProfile()->GetPrefs());
   const auto found =
       std::ranges::find(catalog.items, command.folder, &TabFolder::id);
   if (found == catalog.items.end())
     return KR_ERR_INVALID_ARGUMENT;
-  found->live = std::move(config);
+  found->live = *std::move(config);
   return WriteFolders(*owner_->browser_->GetProfile()->GetPrefs(), catalog)
              ? KR_OK
              : KR_ERR_INVALID_ARGUMENT;

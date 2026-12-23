@@ -24,6 +24,7 @@
 #include "base/win/scoped_handle.h"
 #include "base/win/startup_information.h"
 #include "base/win/trust_util.h"
+#include "chrome/common/chrome_constants.h"
 #include "sandbox/win/src/app_container_base.h"
 #include "sandbox/win/src/security_capabilities.h"
 
@@ -80,10 +81,13 @@ bool TrustedBroker(HANDLE pipe, const base::FilePath& self) {
                                                 kDevelopmentDirectory) &&
          base::FilePath::CompareEqualIgnoreCase(
              broker_image.value(),
-             directory.DirName().Append(L"chrome.exe").value());
+             directory.DirName()
+                 .Append(chrome::kBrowserProcessExecutableName)
+                 .value());
 #else
-  return base::FilePath::CompareEqualIgnoreCase(broker_image.BaseName().value(),
-                                                L"chrome.exe") &&
+  return base::FilePath::CompareEqualIgnoreCase(
+             broker_image.BaseName().value(),
+             chrome::kBrowserProcessExecutableName) &&
          base::win::IsBinaryTrusted(supervisor_image, /*verify_publisher=*/true,
                                     /*force_verify_in_dev_builds=*/true) &&
          base::win::IsBinaryTrusted(broker_image, /*verify_publisher=*/true,

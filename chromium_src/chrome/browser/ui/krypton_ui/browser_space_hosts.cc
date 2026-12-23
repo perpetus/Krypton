@@ -44,6 +44,8 @@
 #include "chrome/browser/ui/krypton_ui/quick_window.h"
 #include "chrome/browser/ui/krypton_ui/space_hosts.h"
 #include "chrome/browser/ui/krypton_ui/space_profiles.h"
+#include "chrome/browser/ui/krypton_ui/start_window_handoff.h"
+#include "chrome/browser/ui/krypton_ui/start_window_recorder.h"
 #include "chrome/browser/ui/krypton_ui/workspace_container_prefs.h"
 #include "chrome/browser/ui/krypton_ui/workspace_session.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
@@ -314,6 +316,9 @@ void BrowserAdapter::OnBrowserWindowInitialized() {
     // explicitly presents it after CreateBrowserWindow has returned.
     SetHostActive(false);
     FitToFrame();
+  } else if (ready() && view_->GetIsNormalType() && !IsQuickWindow(*browser_)) {
+    HandOffStartWindow(*view_);
+    RecordStartWindow(*view_);
   }
 }
 

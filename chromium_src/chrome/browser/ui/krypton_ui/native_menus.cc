@@ -31,6 +31,7 @@
 #include "chrome/browser/ui/krypton_ui/dictation_controller.h"
 #include "chrome/browser/ui/krypton_ui/document_store.h"
 #include "chrome/browser/ui/krypton_ui/layout_prefs.h"
+#include "chrome/browser/ui/krypton_ui/live_folder_menu.h"
 #include "chrome/browser/ui/krypton_ui/menu_glyphs.h"
 #include "chrome/browser/ui/krypton_ui/multi_page_menu.h"
 #include "chrome/browser/ui/krypton_ui/native_extensions.h"
@@ -107,6 +108,9 @@ std::string_view ContextGlyph(int command) {
   }
   if (command == WorkspaceTabMenuModel::kSubmenu) {
     return "\uE8AB";
+  }
+  if (IsLiveFolderCommand(command)) {
+    return LiveFolderCommandGlyph(command);
   }
   if (auto glyph = SidebarMenuModel::Glyph(command); !glyph.empty()) {
     return glyph;
@@ -277,6 +281,10 @@ struct NativeMenus::Source final : public ui::SimpleMenuModel::Delegate {
       return adapter && adapter->CanFolders() &&
              (command != kNewFolderForTab || tab);
     }
+    if (IsLiveFolderCommand(command)) {
+      return adapter && adapter->CanCreateLiveFolder(
+                            LiveFolderCommandKind(command));
+    }
     if (command == kNewWorkspace) {
       return adapter && !browser->GetProfile()->IsOffTheRecord();
     }
@@ -434,6 +442,13 @@ struct NativeMenus::Source final : public ui::SimpleMenuModel::Delegate {
       std::ignore = adapter->FolderCommand(value, /*rename_created=*/true);
       return;
     }
+    if (IsLiveFolderCommand(command)) {
+      auto* view = BrowserView::GetBrowserViewForBrowser(browser.get());
+      if (auto* adapter = view ? view->krypton_ui() : nullptr) {
+        adapter->CreateLiveFolder(LiveFolderCommandKind(command));
+      }
+      return;
+    }
     if (command == kNewWorkspace) {
       if (!IsCommandIdEnabled(command)) {
         return;
@@ -532,6 +547,7 @@ struct NativeMenus::Source final : public ui::SimpleMenuModel::Delegate {
   std::map<int, KrFolderId> folder_targets;
   std::unique_ptr<MultiPageMenuModel> multi_page_menu;
   std::unique_ptr<ContainerOpenMenu> container_menu;
+  std::unique_ptr<LiveFolderMenu> live_folder_menu;
   std::unique_ptr<ui::MenuModel> model;
   std::optional<base::WeakPtr<ui::MenuModel>> submenu;
   raw_ptr<TabMenuModel> tab_model = nullptr;
@@ -870,6 +886,8 @@ base::expected<void, std::string> NativeMenus::Present(
     auto model = std::make_unique<ui::SimpleMenuModel>(source.get());
     model->AddItemWithStringId(IDC_NEW_TAB, IDS_NEW_TAB);
     model->AddItem(kNewFolder, u"New folder");
+    source->live_folder_menu = std::make_unique<LiveFolderMenu>(source.get());
+    source->live_folder_menu->AddTo(*model);
     model->AddItem(kNewWorkspace, u"New workspace\u2026");
     if (!browser_->GetProfile()->IsOffTheRecord()) {
       model->AddItem(kNewNote, u"New Note");

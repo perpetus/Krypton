@@ -29,6 +29,8 @@ enum ShortcutCommand {
   kShortcutCopyCleanLink = 0x4b520009,
   kShortcutToggleTopBarPin = 0x4b52000a,
   kShortcutToggleSidebar = 0x4b52000b,
+  kShortcutCleanUpTabs = 0x4b52000c,
+  kShortcutCloseAllTabs = 0x4b52000d,
 };
 
 bool IsReservedShortcut(int command_id, const ui::Accelerator& accelerator);

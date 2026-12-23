@@ -29,6 +29,8 @@ struct KrGlassBackdropFrame;
 struct KrGlassBackdropResource;
 struct KrImportProgress;
 struct KrImportSource;
+struct KrInboxPreview;
+struct KrInboxTab;
 struct KrLayoutPrefs;
 struct KrLibraryItem;
 struct KrLibrarySectionState;
@@ -423,6 +425,20 @@ typedef struct KrShellUI {
    * exact folder and any tab assignment first, on the initiating shell. */
   KrResult (*request_folder_rename)(void* self, KrSpaceId space,
                                     KrFolderId folder);
+  /* Optional. Marks an existing tab as an inbox, or clears it. Publish again
+   * when a tab is added to another attachment. */
+  KrResult (*set_tab_inbox)(void* self, KrTabId tab,
+                            const struct KrInboxTab* inbox);
+  /* Reply to request_inbox_preview. A stale request is ignored. */
+  KrResult (*set_inbox_preview)(void* self, uint32_t request_id,
+                                const struct KrInboxPreview* preview);
+  /* Optional. Run a KrTabCommand in this attachment. Returns
+   * KR_ERR_UNSUPPORTED when the current window cannot run it. */
+  KrResult (*run_tab_command)(void* self, uint32_t command);
+  /* Optional. Ask for a feed address for a new live folder in `space`. The
+   * answer is KR_FOLDER_CREATE with KR_LIVE_FOLDER_RSS; closing the editor
+   * sends nothing. */
+  KrResult (*request_feed_folder)(void* self, KrSpaceId space);
 } KrShellUI;
 
 typedef struct KrCreateParams {

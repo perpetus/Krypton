@@ -19,6 +19,7 @@ namespace krypton_ui {
 namespace {
 constexpr size_t kMaxSourceLength = 2048;
 constexpr size_t kMaxTitleLength = 1024;
+constexpr size_t kMaxFolderNameLength = 128;
 
 bool SafeUrl(const GURL& url) {
   return url.is_valid() && url.SchemeIsHTTPOrHTTPS() && !url.has_username() &&
@@ -331,6 +332,39 @@ bool ValidLiveFolderConfig(const LiveFolderConfig& config) {
   return config.kind != KR_LIVE_FOLDER_RSS || SafeUrl(GURL(config.source));
 }
 
+std::optional<LiveFolderConfig> ReadLiveFolderCommand(
+    const KrFolderCommand& command) {
+  if (!KR_HAS_FIELD(&command, KrFolderCommand, live_max_items) ||
+      (!command.live_source.data && command.live_source.size) ||
+      command.live_source.size > kMaxSourceLength)
+    return std::nullopt;
+  if (command.live_kind == KR_LIVE_FOLDER_NONE)
+    return LiveFolderConfig();
+  LiveFolderConfig config{
+      command.live_kind,
+      command.live_source.size
+          ? std::string(command.live_source.data, command.live_source.size)
+          : "",
+      command.live_interval_minutes, command.live_max_items};
+  base::TrimWhitespaceASCII(config.source, base::TRIM_ALL, &config.source);
+  if (!ValidLiveFolderConfig(config))
+    return std::nullopt;
+  return config;
+}
+
+std::string_view LiveFolderName(uint32_t kind) {
+  switch (kind) {
+    case KR_LIVE_FOLDER_RSS:
+      return "RSS Feed";
+    case KR_LIVE_FOLDER_GITHUB_PULLS:
+      return "Pull Requests";
+    case KR_LIVE_FOLDER_GITHUB_ISSUES:
+      return "Issues";
+    default:
+      return "Folder";
+  }
+}
+
 GURL LiveFolderRequestUrl(const LiveFolderConfig& config) {
   if (config.kind == KR_LIVE_FOLDER_RSS)
     return GURL(config.source);
@@ -366,6 +400,14 @@ void WriteLiveFolderConfig(base::DictValue& row,
   live.Set("interval_minutes", static_cast<int>(config.interval_minutes));
   live.Set("max_items", static_cast<int>(config.max_items));
   row.Set("live", std::move(live));
+}
+
+std::string LiveFeedTitle(const base::Value& tree) {
+  const auto* root = LocalName(tree) == "feed" ? &tree : Child(tree, "channel");
+  if (!root)
+    return {};
+  return std::string(base::TruncateUTF8ToByteSize(
+      Text(NodeText(Child(*root, "title"))), kMaxFolderNameLength));
 }
 
 LiveFolderResult ParseLiveFeed(base::Value tree,

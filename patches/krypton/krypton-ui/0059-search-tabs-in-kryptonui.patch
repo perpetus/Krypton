@@ -1,0 +1,33 @@
+Search tabs in KryptonUI.
+
+Chromium's tab search opens in a bubble on its own tab strip, which Krypton
+windows don't have, so the command and its shortcut did nothing. Both now ask
+KryptonUI to search. When its module or the current window can't, the shortcut
+is left to the page instead of being swallowed.
+
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -4746,6 +4746,12 @@
+ }
+ 
+ void BrowserView::CreateTabSearchBubble() {
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  if (krypton_ui_) {
++    krypton_ui_->RunTabCommand(KR_TAB_COMMAND_SEARCH);
++    return;
++  }
++#endif
+   if (auto* tab_search_host = GetTabSearchBubbleHost()) {
+     tab_search_host->ShowTabSearchBubble(true);
+   }
+@@ -5799,6 +5805,10 @@
+                                              int command_id) {
+   if (krypton_ui_ && krypton_ui_->ExecuteNativeShortcut(command_id)) {
+     return true;
++  }
++  if (krypton_ui_ && command_id == IDC_TAB_SEARCH) {
++    // KryptonUI can't search tabs in this window: leave the key to the page.
++    return false;
+   }
+   if (!chrome::IsCommandEnabled(browser(), command_id)) {
+     return false;

@@ -18,6 +18,7 @@
 #include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/krypton_ui/browser_service_model.h"
+#include "chrome/browser/ui/krypton_ui/inbox_prefs.h"
 #include "chrome/browser/ui/krypton_ui/local_model_settings.h"
 #include "chrome/browser/ui/krypton_ui/release_notes_prefs.h"
 #include "chrome/browser/ui/krypton_ui/tab_archive_prefs.h"
@@ -131,7 +132,8 @@ void BrowserServices::UpdateObservation() {
       for (const char* key :
            {prefs::kRestoreOnStartup, prefs::kURLsToRestoreOnStartup,
             prefs::kDownloadDefaultDirectory, prefs::kPromptForDownload,
-            prefs::kProfileName, kArchiveInactiveTabsPref}) {
+            prefs::kProfileName, kArchiveInactiveTabsPref,
+            kInboxPreviewsEnabledPref, kInboxPreviewsPromptedPref}) {
         prefs_.Add(key, changed);
       }
       local_prefs_.Init(g_browser_process->local_state());
@@ -187,6 +189,8 @@ void BrowserServices::PublishSettings() {
     if (Managed(prefs, kArchiveInactiveTabsPref)) {
       value.managed |= Bit(KR_SETTINGS_ARCHIVE_INACTIVE_TABS);
     }
+    value.controls |= Bit(KR_SETTINGS_INBOX_PREVIEWS);
+    value.inbox_previews = InboxPreviewsActive(prefs);
     if (Managed(local_state, kShowReleaseNotesPref))
       value.managed |= Bit(KR_SETTINGS_RELEASE_NOTES);
     value.controls |=
@@ -255,7 +259,7 @@ KrResult BrowserServices::EditSetting(const KrSettingsEdit& edit) {
                              : edit.setting == KR_SETTING_STARTUP ? 2u
                                                                   : 1u;
   if (!settings_visible_ || !observing_ || !edit.request_id ||
-      edit.setting > KR_SETTING_ARCHIVE_INACTIVE_TABS ||
+      edit.setting > KR_SETTING_INBOX_PREVIEWS ||
       edit.value > max_value) {
     return KR_ERR_INVALID_ARGUMENT;
   }
@@ -294,6 +298,10 @@ void BrowserServices::ApplySetting(KrSettingsEdit edit) {
              settings_section_ == KR_SETTINGS_GENERAL &&
              !Managed(*prefs, kArchiveInactiveTabsPref)) {
     prefs->SetInteger(kArchiveInactiveTabsPref, edit.value);
+    result = KR_OK;
+  } else if (edit.setting == KR_SETTING_INBOX_PREVIEWS &&
+             settings_section_ == KR_SETTINGS_APPEARANCE) {
+    SetInboxPreviewsActive(*prefs, edit.value != 0);
     result = KR_OK;
   } else if (edit.setting == KR_SETTING_RELEASE_NOTES &&
              settings_section_ == KR_SETTINGS_ABOUT) {

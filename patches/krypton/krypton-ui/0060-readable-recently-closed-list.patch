@@ -1,0 +1,104 @@
+Make the recently closed list readable.
+
+Closed windows were listed only by their number of tabs, a window that was
+reopened and closed again filled the list with copies, and nothing said when an
+entry was closed. Entries are now grouped by day with the time beside each,
+windows are named by the tab they showed, and repeated windows appear once. The
+list holds 12 entries instead of 8.
+
+--- a/chrome/browser/ui/tabs/BUILD.gn
++++ b/chrome/browser/ui/tabs/BUILD.gn
+@@ -688,6 +688,7 @@
+       "//chrome/browser/ui/find_bar",
+       "//chrome/browser/ui/interaction",
+       "//chrome/browser/ui/javascript_dialogs",
++      "//chrome/browser/ui/krypton_ui:closed_entries",
+       "//chrome/browser/ui/lens",
+       "//chrome/browser/ui/passwords",
+       "//chrome/browser/ui/performance_controls",
+--- a/chrome/browser/ui/tabs/recent_tabs_sub_menu_model.cc
++++ b/chrome/browser/ui/tabs/recent_tabs_sub_menu_model.cc
+@@ -13,6 +13,7 @@
+ #include "base/containers/fixed_flat_set.h"
+ #include "base/feature_list.h"
+ #include "base/functional/bind.h"
++#include "base/i18n/time_formatting.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/metrics/user_metrics.h"
+ #include "base/notreached.h"
+@@ -33,6 +34,7 @@
+ #include "chrome/browser/ui/browser_window.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_features.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/krypton_ui/closed_entries.h"
+ #include "chrome/browser/ui/side_panel/side_panel_action_callback.h"
+ #include "chrome/browser/ui/side_panel/side_panel_enums.h"
+ #include "chrome/browser/ui/side_panel/side_panel_ui.h"
+@@ -88,7 +90,7 @@
+ 
+ // The maximum number of local recently closed entries (tab or window) to be
+ // shown in the menu.
+-const int kMaxLocalEntries = 8;
++const int kMaxLocalEntries = 12;
+ 
+ // Comparator function for use with std::sort that will sort sessions by
+ // descending modified_time (i.e., most recent first).
+@@ -479,10 +481,20 @@
+     InsertTitleWithStringIdAt(recent_tabs_title_index_.value(),
+                               IDS_RECENT_TABS);
+ 
+-    int added_count = 0;
+-    for (const auto& entry : service->entries()) {
+-      if (added_count == kMaxLocalEntries) {
+-        break;
++    const base::Time midnight_today = base::Time::Now().LocalMidnight();
++    std::u16string day;
++    for (auto* entry :
++         krypton_ui::ListClosedEntries(*service, kMaxLocalEntries)) {
++      const std::u16string closed_day =
++          krypton_ui::ClosedDay(entry->timestamp, midnight_today);
++      if (!closed_day.empty() && closed_day != day) {
++        InsertTitleWithStringIdAt(++last_local_model_index_, IDS_RECENT_TABS);
++        SetLabel(last_local_model_index_, closed_day);
++        if (day.empty()) {
++          // The shortcut goes to the item below the title at this index.
++          recent_tabs_title_index_ = last_local_model_index_;
++        }
++        day = closed_day;
+       }
+       switch (entry->type) {
+         case sessions::tab_restore::Type::TAB: {
+@@ -508,7 +520,10 @@
+           break;
+         }
+       }
+-      ++added_count;
++      if (!entry->timestamp.is_null()) {
++        SetMinorText(last_local_model_index_,
++                     base::TimeFormatTimeOfDay(entry->timestamp));
++      }
+     }
+   }
+ 
+@@ -632,16 +647,14 @@
+   const int command_id = GetAndIncrementNextMenuID();
+   std::unique_ptr<ui::SimpleMenuModel> window_model =
+       CreateWindowSubMenuModel(window);
+-  InsertSubMenuAt(
+-      curr_model_index, command_id,
+-      l10n_util::GetPluralStringFUTF16(IDS_RECENTLY_CLOSED_WINDOW,
+-                                       static_cast<int>(window.tabs.size())),
+-      window_model.get());
++  InsertSubMenuAt(curr_model_index, command_id,
++                  krypton_ui::ClosedWindowLabel(window), window_model.get());
+   local_sub_menu_items_.emplace(
+       command_id, SubMenuItem(command_id, std::move(window_model)));
+   SetIcon(curr_model_index,
+-          CreateFavicon(features::IsRoundedIconsEnabled() ? kTabIcon
+-                                                          : kTabOldIcon));
++          CreateFavicon(features::IsRoundedIconsEnabled()
++                            ? vector_icons::kSelectWindowIcon
++                            : vector_icons::kSelectWindowChromeRefreshOldIcon));
+ }
+ 
+ void RecentTabsSubMenuModel::BuildLocalGroupItem(

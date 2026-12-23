@@ -38,13 +38,15 @@ enum KrSettingsControl {
   KR_SETTINGS_VERSION,
   KR_SETTINGS_SEARCH_ENGINE,
   KR_SETTINGS_RELEASE_NOTES,
-  KR_SETTINGS_ARCHIVE_INACTIVE_TABS = 8
+  KR_SETTINGS_ARCHIVE_INACTIVE_TABS = 8,
+  KR_SETTINGS_INBOX_PREVIEWS = 9
 };
 enum KrBrowserSetting {
   KR_SETTING_STARTUP,
   KR_SETTING_ASK_DOWNLOAD,
   KR_SETTING_RELEASE_NOTES = 2, /* 0 off, 1 on */
-  KR_SETTING_ARCHIVE_INACTIVE_TABS = 3
+  KR_SETTING_ARCHIVE_INACTIVE_TABS = 3,
+  KR_SETTING_INBOX_PREVIEWS = 4 /* 0 off, 1 on */
 };
 enum KrSettingsAction {
   KR_SETTINGS_ACTION_MAKE_DEFAULT,
@@ -87,6 +89,8 @@ typedef struct KrSettingsSnapshot {
   bool show_release_notes;
   /* 0 Never, 1 after 12 hours, 2 after 24 hours, 3 after 7 days, 4 after 30 days. */
   uint32_t archive_inactive_tabs;
+  /* Optional. False until the user turns inbox previews on. */
+  bool inbox_previews;
 } KrSettingsSnapshot;
 typedef struct KrSettingsEdit {
   uint32_t struct_size;

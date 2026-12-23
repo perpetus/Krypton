@@ -1,0 +1,31 @@
+Remove the start window's saved layout when uninstalling.
+
+The record holds only a window position and colours, but uninstalling should
+leave nothing of it. It goes even when the user keeps their browsing data,
+because only a launch of this installation can use it.
+
+--- a/chrome/installer/setup/uninstall.cc
++++ b/chrome/installer/setup/uninstall.cc
+@@ -533,6 +533,14 @@
+                     0);  // wow64_access
+ }
+ 
++// Removes the layout and colours that the launcher's start window draws (see
++// chrome/app/krypton_launch/start_window_record.cc) for the current user.
++void RemoveStartWindowState() {
++  DeleteRegistryKey(HKEY_CURRENT_USER,
++                    install_static::GetRegistryPath().append(L"\\StartWindow"),
++                    WorkItem::kWow64Default);
++}
++
+ // Removes the browser's persistent state in the Windows registry for the
+ // current user. Note: this will not remove the state for users other than the
+ // one uninstalling Chrome on a system-level install; see RemoveBlocklistState
+@@ -1046,6 +1054,7 @@
+   UninstallFirewallRules(chrome_exe);
+ 
+   RemoveBlocklistState();
++  RemoveStartWindowState();
+ 
+   // Notify the shell that associations have changed since Chrome was likely
+   // unregistered.

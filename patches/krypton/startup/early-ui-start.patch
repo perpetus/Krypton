@@ -1,0 +1,28 @@
+Load KryptonUI as soon as the browser's threads run.
+
+The module starts its own graphics work on other threads when it loads. Loading
+it before the profile instead of with the first window lets that work overlap
+profile loading. This is the earliest point with every browser thread running,
+and PostMainMessageLoopRun() shuts the module down from here on even if no
+window ever opens. The first window still reports a module that can't load.
+
+--- a/chrome/browser/chrome_browser_main.cc
++++ b/chrome/browser/chrome_browser_main.cc
+@@ -12,6 +12,7 @@
+ #include "chrome/browser/ui/krypton_ui/buildflags.h"
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
+ #include "chrome/app/krypton_launch/graphics_warmup.h"
++#include "chrome/browser/ui/krypton_ui/early_start.h"
+ #include "chrome/browser/ui/krypton_ui/module.h"
+ #endif
+ 
+@@ -1852,6 +1853,9 @@
+ 
+ int ChromeBrowserMainParts::PreMainMessageLoopRunImpl() {
+   TRACE_EVENT0("startup", "ChromeBrowserMainParts::PreMainMessageLoopRunImpl");
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  krypton_ui::StartEarly(headless::IsHeadlessMode());
++#endif
+ 
+ #if BUILDFLAG(IS_WIN)
+   // Windows parental controls calls can be slow, so we do an early init here

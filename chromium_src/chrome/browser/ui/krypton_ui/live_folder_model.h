@@ -6,8 +6,12 @@
 #include "base/types/expected.h"
 #include "base/values.h"
 #include "url/gurl.h"
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
+
+struct KrFolderCommand;
 
 namespace krypton_ui {
 inline constexpr char kLiveFolderCachePref[] = "krypton_ui.live_folder_cache";
@@ -33,6 +37,12 @@ struct LiveFolderItem {
 using LiveFolderItems = std::vector<LiveFolderItem>;
 using LiveFolderResult = base::expected<LiveFolderItems, std::string>;
 bool ValidLiveFolderConfig(const LiveFolderConfig &config);
+// The checked source of a folder command, or nothing when it is malformed. A
+// kind of NONE reads as an ordinary folder.
+std::optional<LiveFolderConfig>
+ReadLiveFolderCommand(const KrFolderCommand &command);
+// Names a folder created without one, by KrLiveFolderKind.
+std::string_view LiveFolderName(uint32_t kind);
 GURL LiveFolderRequestUrl(const LiveFolderConfig &config);
 LiveFolderConfig ReadLiveFolderConfig(const base::DictValue &row);
 void WriteLiveFolderConfig(base::DictValue &row,
@@ -41,6 +51,8 @@ void WriteLiveFolderConfig(base::DictValue &row,
 // response parsing run on a ThreadPool worker, never on the browser UI thread.
 LiveFolderResult ParseLiveFeed(base::Value tree, GURL base_url,
                                LiveFolderConfig config);
+// The feed's own title as plain text, or empty.
+std::string LiveFeedTitle(const base::Value &tree);
 LiveFolderResult ParseLiveGithub(std::string body, LiveFolderConfig config);
 // Classifies a bounded non-200 GitHub body. It never yields list items.
 LiveFolderResult ParseLiveGithubError(int status, std::string body);

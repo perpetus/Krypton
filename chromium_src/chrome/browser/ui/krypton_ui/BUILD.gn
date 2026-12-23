@@ -159,12 +159,20 @@ source_set("runtime") {
   public_deps = [ ":buildflags" ]
   if (krypton_ui_enabled) {
     sources += [
+      "early_start.cc",
+      "early_start.h",
       "module.cc",
       "module.h",
     ]
     public_deps += [
       ":runtime_contract",
       "//base",
+      "//chrome/app/krypton_launch:graphics_warmup",
+      "//chrome/app/krypton_launch:start_window_client",
+    ]
+    deps = [
+      "//chrome/app/krypton_launch:markers",
+      "//chrome/common:constants",
     ]
     data_deps = [ ":runtime_data" ]
   }
@@ -275,6 +283,10 @@ source_set("workspace_models") {
     "essential_prefs.h",
     "folder_prefs.cc",
     "folder_prefs.h",
+    "inbox_feed.cc",
+    "inbox_feed.h",
+    "inbox_prefs.cc",
+    "inbox_prefs.h",
     "layout_prefs.cc",
     "layout_prefs.h",
     "live_folder_model.cc",
@@ -335,6 +347,24 @@ source_set("workspace_session") {
   }
 }
 
+# Closed tabs and windows as menus list them. The browser's own menu model uses
+# this, so it can't depend on the rest of KryptonUI.
+source_set("closed_entries") {
+  sources = [
+    "closed_entries.cc",
+    "closed_entries.h",
+  ]
+  public_deps = [ "//base" ]
+  deps = [
+    "//base:i18n",
+    "//chrome/app:generated_resources",
+    "//components/sessions",
+    "//ui/base",
+    "//ui/gfx",
+    "//url",
+  ]
+}
+
 test("krypton_ui_workspace_tests") {
   sources = [
     "appearance_prefs_unittest.cc",
@@ -364,6 +394,8 @@ source_set("action_menu_model") {
     "extension_actions.h",
     "layout_menus.cc",
     "layout_menus.h",
+    "live_folder_menu.cc",
+    "live_folder_menu.h",
     "sidebar_menu_model.cc",
     "sidebar_menu_model.h",
     "site_data_menu_model.cc",
@@ -586,6 +618,8 @@ source_set("native_windows") {
       "browser_icon.cc",
       "browser_icon.h",
       "browser_folders.cc",
+      "browser_inbox.cc",
+      "browser_inbox.h",
       "browser_service_callbacks.cc",
       "browser_services.cc",
       "browser_space_hosts.cc",
@@ -601,6 +635,8 @@ source_set("native_windows") {
       "dictation_controller.h",
       "frame_view.cc",
       "hosted_browser_widget.cc",
+      "inbox_previews.cc",
+      "inbox_previews.h",
       "live_folders.cc",
       "live_folders.h",
       "local_model_settings.cc",
@@ -637,6 +673,7 @@ source_set("native_windows") {
       "site_customization.cc",
       "tab_archive.cc",
       "tab_archive.h",
+      "tab_commands.cc",
       "site_info_menu.cc",
       "site_permissions.cc",
       "top_edge_color.cc",
@@ -645,6 +682,10 @@ source_set("native_windows") {
       "space_hosts.h",
       "space_profiles.cc",
       "space_profiles.h",
+      "start_window_handoff.cc",
+      "start_window_handoff.h",
+      "start_window_recorder.cc",
+      "start_window_recorder.h",
       "translation_menu_model.cc",
       "translation_menu_model.h",
       "url_drop.cc",
@@ -674,6 +715,9 @@ source_set("native_windows") {
       "//chrome/app:branded_strings",
       "//chrome/app:command_ids",
       "//chrome/app:generated_resources",
+      "//chrome/app/krypton_launch:markers",
+      "//chrome/app/krypton_launch:start_window_client",
+      "//chrome/app/krypton_launch:start_window_record",
       "//chrome/app/theme:chrome_unscaled_resources",
       "//chrome/app/theme:theme_resources",
       "//chrome/browser:after_startup_task_utils",

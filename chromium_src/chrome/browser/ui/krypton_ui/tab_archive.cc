@@ -29,6 +29,7 @@
 #include "chrome/browser/ui/krypton_ui/browser_adapter.h"
 #include "chrome/browser/ui/krypton_ui/multi_page_controller.h"
 #include "chrome/browser/ui/krypton_ui/quick_window.h"
+#include "chrome/browser/ui/krypton_ui/start_window_recorder.h"
 #include "chrome/browser/ui/krypton_ui/tab_archive_history.h"
 #include "chrome/browser/ui/krypton_ui/tab_archive_prefs.h"
 #include "chrome/browser/ui/krypton_ui/tab_archive_references.h"
@@ -714,6 +715,7 @@ void ClearTabArchiveHistory(Profile& profile,
                             base::Time begin,
                             base::Time end,
                             base::OnceCallback<void(bool)> done) {
+  ForgetStartWindowPage();
   if (auto* archive = TabArchive::ForProfile(profile)) {
     archive->Clear(begin, end, std::move(done));
   } else {

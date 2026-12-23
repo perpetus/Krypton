@@ -171,6 +171,7 @@ executable("krypton_agent_launcher") {
   sources = [ "agent_launcher.cc" ]
   deps = [
     "//base",
+    "//chrome/common:non_code_constants",
     "//sandbox/win:sandbox",
   ]
 }
@@ -182,6 +183,7 @@ executable("krypton_agent_dev_launcher") {
   sources = [ "agent_launcher.cc" ]
   deps = [
     "//base",
+    "//chrome/common:non_code_constants",
     "//sandbox/win:sandbox",
   ]
 }

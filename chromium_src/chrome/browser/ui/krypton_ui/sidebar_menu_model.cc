@@ -31,6 +31,7 @@ SidebarMenuModel::SidebarMenuModel(base::span<const Action> actions,
       can_execute_(std::move(can_execute)),
       dispatch_(std::move(dispatch)),
       layout_menus_(this),
+      live_folder_menu_(this),
       appearance_(this),
       page_(this) {
   for (const auto& action : actions_) {
@@ -44,8 +45,10 @@ SidebarMenuModel::SidebarMenuModel(base::span<const Action> actions,
                                        : Label(*action.source));
     }
   }
-  if (zone == KR_SIDEBAR_TABS)
+  if (zone == KR_SIDEBAR_TABS) {
     AddItem(kNewFolder, u"New folder");
+    live_folder_menu_.AddTo(*this);
+  }
   if (zone == KR_SIDEBAR_ESSENTIALS)
     AddCheckItem(kToggleEssential, u"Use current tab as Essential");
   AddItem(kNewWorkspace, u"New workspace\u2026");
@@ -94,6 +97,12 @@ bool SidebarMenuModel::IsCommandIdEnabled(int command) const {
   switch (command) {
     case kNewFolder:
       return state->can_create_folder;
+    case kLiveFolderMenu:
+    case kLiveFolderPulls:
+    case kLiveFolderIssues:
+      return state->can_create_live_folder;
+    case kLiveFolderFeed:
+      return state->can_create_feed_folder;
     case kToggleEssential:
       return state->can_set_essential;
     case kAppearanceMenu:
@@ -122,7 +131,7 @@ bool SidebarMenuModel::IsCommandIdVisible(int command) const {
   if (const auto* action = FindAction(command)) {
     return action->GetVisible();
   }
-  return IsLayoutCommand(command) ||
+  return IsLayoutCommand(command) || IsLiveFolderCommand(command) ||
          (command >= kCompact && command <= kPageMenu);
 }
 bool SidebarMenuModel::GetAcceleratorForCommandId(
@@ -141,7 +150,7 @@ void SidebarMenuModel::ExecuteCommand(int command, int event_flags) {
   }
   if (auto* action = FindAction(command)) {
     action->InvokeAction();
-  } else if (IsLayoutCommand(command) ||
+  } else if (IsLayoutCommand(command) || IsLiveFolderCommand(command) ||
              (command >= kCompact && command <= kToggleEssential)) {
     dispatch_.Run(static_cast<Command>(command));
   }

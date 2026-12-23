@@ -78,6 +78,7 @@ class NativeMenus;
 class PrivacyFeaturesBridge;
 class BrowserServices;
 class BrowserContainers;
+class BrowserInbox;
 class SidebarServices;
 class LibraryFavicons;
 class TabArchive;
@@ -146,6 +147,8 @@ class BrowserAdapter final : public TabStripModelObserver,
   bool CanShowTabRenameEditor() const;
   void ShowTabRenameEditor(KrTabId id);
   bool ExecuteNativeShortcut(int command);
+  // Runs a KrTabCommand in KryptonUI. False when this window can't run it.
+  bool RunTabCommand(uint32_t command);
   bool HandleQuickWindowPageKey(const ui::Accelerator& accelerator);
   void ShortcutsChanged();
   bool shortcuts_suspended() const { return shortcuts_suspended_; }
@@ -172,6 +175,10 @@ class BrowserAdapter final : public TabStripModelObserver,
   [[nodiscard]] KrResult FolderCommand(const KrFolderCommand& command,
                                        bool rename_created = false);
   [[nodiscard]] bool CanFolders() const;
+  // Live folders created from a menu. A feed first asks the UI for its
+  // address, so it needs a UI that can.
+  [[nodiscard]] bool CanCreateLiveFolder(uint32_t kind) const;
+  void CreateLiveFolder(uint32_t kind);
   void PublishWindowState(std::optional<bool> active = std::nullopt);
   void PublishNavigation();
   void ScheduleActions();
@@ -245,6 +252,7 @@ class BrowserAdapter final : public TabStripModelObserver,
   void ApplyFrameMaterial(uint64_t generation);
   friend class MultiPageController;
   friend class BrowserContainers;
+  friend class BrowserInbox;
   friend class SiteCustomization;
   friend class TabArchive;
   friend class krypton_agent::Organization;
@@ -443,6 +451,7 @@ class BrowserAdapter final : public TabStripModelObserver,
   std::unique_ptr<PrivacyFeaturesBridge> privacy_features_;
   std::unique_ptr<BrowserServices> browser_services_;
   std::unique_ptr<BrowserContainers> containers_;
+  std::unique_ptr<BrowserInbox> inbox_;
   std::unique_ptr<SitePermissions> site_permissions_;
   std::unique_ptr<PageCapture> screenshot_;
   std::unique_ptr<LibraryFavicons> library_favicons_;

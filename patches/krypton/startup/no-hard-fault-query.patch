@@ -1,0 +1,46 @@
+Don't count page faults on Windows' launch path.
+
+On Windows the count comes from a query that lists every process and thread on
+the computer. It ran twice on the UI thread, before the message loop and at the
+first paint, for about 9 ms. The count only feeds usage histograms, which
+Krypton doesn't report, and the startup temperature that names some of them.
+That stays undetermined, as it already does when the query fails.
+
+--- a/components/startup_metric_utils/browser/startup_metric_utils.cc
++++ b/components/startup_metric_utils/browser/startup_metric_utils.cc
+@@ -39,7 +39,7 @@
+ #include <sys/resource.h>
+ #endif
+ 
+-#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+ namespace {
+ 
+ // These values are taken from the
+@@ -600,7 +600,7 @@
+     return;
+   }
+   is_first_call = false;
+-#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+   // Mirror Startup.BrowserMessageLoopStartHardFault{Count,Bytes} at the first
+   // paint checkpoint (using a higher 1M cap for Count to avoid saturation).
+   // We record this unconditionally (even if ShouldLogStartupHistogram() is
+@@ -638,7 +638,7 @@
+ }
+ 
+ void BrowserStartupMetricRecorder::RecordHardFaultHistogram() {
+-#if BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
++#if BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+   DCHECK_EQ(UNDETERMINED_STARTUP_TEMPERATURE, g_startup_temperature);
+ 
+   const std::optional<uint32_t> hard_fault_count =
+@@ -678,7 +678,7 @@
+   // Record the startup 'temperature'.
+   base::UmaHistogramEnumeration("Startup.Temperature", g_startup_temperature,
+                                 STARTUP_TEMPERATURE_COUNT);
+-#endif  // BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
++#endif  // BUILDFLAG(IS_MAC) || BUILDFLAG(IS_LINUX)
+ }
+ 
+ bool BrowserStartupMetricRecorder::ShouldLogStartupHistogram() const {

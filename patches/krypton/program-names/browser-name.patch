@@ -1,0 +1,165 @@
+Let the browser run as krypton.exe.
+
+Some graphics drivers keep one saved shader cache per program name and load all
+of it when a process first draws, so sharing the name chrome.exe with other
+programs makes Krypton start slower.
+
+Off unless the GN argument krypton_program_names is set (see chrome/app/
+krypton_program_names/program_names.gni). It's a trial for a development
+browser: setup, the installers and the updater still expect chrome.exe, so a
+build that has it on must never be packaged.
+
+When it's on, chrome.exe is a second name of the same file and only starts
+krypton.exe. The name in chrome_constants.cc changes with the program's own,
+because the rule that lets renderers load only Microsoft-signed libraries
+applies when the two match.
+
+--- a/chrome/BUILD.gn
++++ b/chrome/BUILD.gn
+@@ -16,6 +16,7 @@
+ import("//build/private_code_test/private_code_test.gni")
+ import("//build/toolchain/concurrent_links.gni")
+ import("//build/toolchain/toolchain.gni")
++import("//chrome/app/krypton_program_names/program_names.gni")
+ import("//chrome/browser/buildflags.gni")
+ import("//chrome/chrome_paks.gni")
+ import("//chrome/common/features.gni")
+@@ -115,9 +116,15 @@
+       ":packed_resources",
+     ]
+     data_deps = [ ":chrome_initial" ]
++
++    if (krypton_program_names) {
++      public_deps += [ "//chrome/app/krypton_program_names:links" ]
++    }
+   }
+ 
+-  if (is_win) {
++  if (krypton_program_names) {
++    _chrome_output_name = "krypton"
++  } else if (is_win) {
+     _chrome_output_name = "chrome"
+   } else {
+     _chrome_output_name = "helium"
+@@ -194,6 +201,7 @@
+         "//chrome/app/krypton_launch:graphics_warmup",
+         "//chrome/app/krypton_launch:network_warmup",
+         "//chrome/app/krypton_launch:start_window",
++        "//chrome/app/krypton_program_names:old_name",
+         "//chrome/app/version_assembly:chrome_exe_manifest",
+         "//chrome/browser:active_use_util",
+         "//chrome/browser/policy:path_parser",
+@@ -1986,7 +1994,11 @@
+ 
+ if (is_win) {
+   process_version_rc_template("chrome_exe_version") {
+-    sources = [ "app/chrome_exe.ver" ]
++    if (krypton_program_names) {
++      sources = [ "app/krypton_program_names/krypton_exe.ver" ]
++    } else {
++      sources = [ "app/chrome_exe.ver" ]
++    }
+     output = "$target_gen_dir/chrome_exe_version.rc"
+   }
+ 
+--- a/chrome/app/chrome_exe_main_win.cc
++++ b/chrome/app/chrome_exe_main_win.cc
+@@ -42,6 +42,7 @@
+ #include "chrome/app/krypton_launch/graphics_warmup.h"
+ #include "chrome/app/krypton_launch/network_warmup.h"
+ #include "chrome/app/krypton_launch/start_window.h"
++#include "chrome/app/krypton_program_names/old_name.h"
+ #include "chrome/app/main_dll_loader_win.h"
+ #include "chrome/browser/policy/policy_path_parser.h"
+ #include "chrome/browser/win/chrome_process_finder.h"
+@@ -267,6 +268,13 @@
+   // If we are already a fiber then continue normal execution.
+ #endif  // defined(ARCH_CPU_32_BITS)
+ 
++  if (::IsBrowserProcess()) {
++    if (const std::optional<int> exit_code =
++            krypton_program_names::StartBrowserFromOldName()) {
++      return *exit_code;
++    }
++  }
++
+   SetCwdForBrowserProcess();
+   install_static::InitializeFromPrimaryModule();
+   SignalInitializeCrashReporting();
+--- a/chrome/common/BUILD.gn
++++ b/chrome/common/BUILD.gn
+@@ -477,6 +477,7 @@
+ 
+   if (is_win) {
+     sources += [ "chrome_icon_resources_win.h" ]
++    deps += [ "//chrome/app/krypton_program_names:buildflags" ]
+   }
+ 
+   if (is_chromeos) {
+--- a/chrome/common/chrome_constants.cc
++++ b/chrome/common/chrome_constants.cc
+@@ -8,6 +8,10 @@
+ #include "build/build_config.h"
+ #include "chrome/common/chrome_version.h"
+ 
++#if BUILDFLAG(IS_WIN)
++#include "chrome/app/krypton_program_names/buildflags.h"
++#endif
++
+ #define FPL FILE_PATH_LITERAL
+ 
+ namespace chrome {
+@@ -32,7 +36,12 @@
+ // in the UITest class we support switching to that version when told to
+ // do so.
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && BUILDFLAG(KRYPTON_PROGRAM_NAMES)
++const base::FilePath::CharType kBrowserProcessExecutableName[] =
++    FPL("krypton.exe");
++const base::FilePath::CharType kHelperProcessExecutableName[] =
++    FPL("krypton-helper.exe");
++#elif BUILDFLAG(IS_WIN)
+ const base::FilePath::CharType kBrowserProcessExecutableName[] =
+     FPL("chrome.exe");
+ const base::FilePath::CharType kHelperProcessExecutableName[] =
+@@ -54,7 +63,12 @@
+ const base::FilePath::CharType kHelperProcessExecutableName[] = FPL("exe");
+ #endif  // OS_*
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && BUILDFLAG(KRYPTON_PROGRAM_NAMES)
++const base::FilePath::CharType kBrowserProcessExecutablePath[] =
++    FPL("krypton.exe");
++const base::FilePath::CharType kHelperProcessExecutablePath[] =
++    FPL("krypton-helper.exe");
++#elif BUILDFLAG(IS_WIN)
+ const base::FilePath::CharType kBrowserProcessExecutablePath[] =
+     FPL("chrome.exe");
+ const base::FilePath::CharType kHelperProcessExecutablePath[] =
+--- a/chrome/chrome_proxy/chrome_proxy_main_win.cc
++++ b/chrome/chrome_proxy/chrome_proxy_main_win.cc
+@@ -10,13 +10,11 @@
+ #include "base/logging/logging_settings.h"
+ #include "base/path_service.h"
+ #include "base/process/launch.h"
++#include "chrome/common/chrome_constants.h"
+ #include "chrome/common/chrome_switches.h"
+ 
+ namespace {
+ 
+-constexpr base::FilePath::CharType kChromeExecutable[] =
+-    FILE_PATH_LITERAL("chrome.exe");
+-
+ constexpr base::FilePath::CharType kChromeProxyExecutable[] =
+     FILE_PATH_LITERAL("chrome_proxy.exe");
+ 
+@@ -50,7 +48,7 @@
+ 
+   base::FilePath chrome_dir;
+   CHECK(base::PathService::Get(base::DIR_EXE, &chrome_dir));
+-  base::CommandLine chrome_command_line(chrome_dir.Append(kChromeExecutable));
++  base::CommandLine chrome_command_line(chrome_dir.Append(chrome::kBrowserProcessExecutableName));
+ 
+   // Forward all command line arguments.
+   const std::vector<std::wstring>& argv =

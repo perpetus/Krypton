@@ -10,6 +10,7 @@
 #include "base/strings/string_util.h"
 #include "base/values.h"
 #include "chrome/browser/ui/krypton_ui/folder_prefs.h"
+#include "chrome/browser/ui/krypton_ui/inbox_prefs.h"
 #include "chrome/browser/ui/krypton_ui/local_model_prefs.h"
 #include "chrome/browser/ui/krypton_ui/site_customization.h"
 #include "chrome/browser/ui/krypton_ui/tab_archive_prefs.h"
@@ -74,6 +75,7 @@ void RegisterWorkspacePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterBooleanPref(kTranslationLocalNoticePref, false);
   registry->RegisterDictionaryPref(kWorkspacesPref);
   registry->RegisterIntegerPref(kArchiveInactiveTabsPref, 0);
+  RegisterInboxPrefs(*registry);
   registry->RegisterDictionaryPref(kWorkspaceProfilesPref);
   RegisterWorkspaceContainerPrefs(*registry);
   RegisterSiteCustomizationPrefs(registry);

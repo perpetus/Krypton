@@ -13,6 +13,7 @@
 #include "base/path_service.h"
 #include "base/strings/stringprintf.h"
 #include "base/trace_event/trace_event.h"
+#include "chrome/app/krypton_launch/launch_markers.h"
 #include "chrome/browser/ui/krypton_ui/runtime_contract.h"
 #include "krypton_ui/abi.h"
 
@@ -33,6 +34,7 @@ base::expected<void, std::string> Module::Initialize() {
   }
   if (!attempted_) {
     attempted_ = true;
+    krypton_launch::MarkLaunch(krypton_launch::kMarkUiLoadBegin);
     base::FilePath directory;
     // DIR_MODULE is the directory of chrome.dll in an installed versioned
     // binary directory, and of the host executable in a static developer build.
@@ -63,6 +65,7 @@ base::expected<void, std::string> Module::Initialize() {
         initialization_error_ = ValidateExports(exports_);
       }
     }
+    krypton_launch::MarkLaunch(krypton_launch::kMarkUiLoadEnd);
   }
   if (!initialization_error_.empty()) {
     return base::unexpected(initialization_error_);
@@ -93,7 +96,9 @@ base::expected<KrShellUI, std::string> Module::Create(
                               hosted ? KR_CREATE_HOSTED_SHELL : 0u};
   KrShellUI shell{};
   shell.struct_size = sizeof(shell);
+  krypton_launch::MarkLaunch(krypton_launch::kMarkUiCreateBegin);
   const auto result = exports_.create(&params, &shell);
+  krypton_launch::MarkLaunch(krypton_launch::kMarkUiCreateEnd);
   if (result != KR_OK) {
     return base::unexpected(
         base::StringPrintf("KryptonUI could not create this window (error %u).",

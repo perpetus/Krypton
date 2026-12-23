@@ -1,0 +1,56 @@
+# Copyright 2026 The Krypton Authors
+# You can use, redistribute, and/or modify this source code under
+# the terms of the GPL-3.0 license that can be found in the LICENSE file.
+
+import("//build/buildflag_header.gni")
+import("//chrome/app/krypton_program_names/program_names.gni")
+
+assert(is_win)
+
+buildflag_header("buildflags") {
+  header = "buildflags.h"
+  flags = [ "KRYPTON_PROGRAM_NAMES=$krypton_program_names" ]
+}
+
+# chrome.exe only.
+source_set("old_name") {
+  sources = [
+    "old_name.cc",
+    "old_name.h",
+  ]
+  deps = [
+    ":buildflags",
+    "//base",
+    "//chrome/app/krypton_launch:markers",
+    "//chrome/chrome_elf",
+    "//chrome/common:non_code_constants",
+  ]
+}
+
+# chrome.dll only.
+source_set("helper_program") {
+  sources = [
+    "helper_program.cc",
+    "helper_program.h",
+  ]
+  public_deps = [ "//base" ]
+  deps = [
+    ":buildflags",
+    "//chrome/common:non_code_constants",
+  ]
+}
+
+if (krypton_program_names) {
+  # The other two names of krypton.exe. They must be hard links: see
+  # helper_program.h. A copy() target would make real copies.
+  action("links") {
+    script = "link_names.py"
+    inputs = [ "$root_out_dir/krypton.exe" ]
+    outputs = [
+      "$root_out_dir/chrome.exe",
+      "$root_out_dir/krypton-helper.exe",
+    ]
+    args = rebase_path(inputs + outputs, root_build_dir)
+    deps = [ "//chrome:chrome_initial" ]
+  }
+}

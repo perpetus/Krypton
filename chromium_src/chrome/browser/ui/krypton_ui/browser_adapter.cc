@@ -8,6 +8,7 @@
 #include <dwmapi.h>
 
 #include "chrome/browser/ui/krypton_ui/browser_containers.h"
+#include "chrome/browser/ui/krypton_ui/browser_inbox.h"
 #include "chrome/browser/ui/krypton_ui/dictation_controller.h"
 #include "chrome/browser/ui/krypton_ui/frame_material.h"
 #include "chrome/browser/ui/krypton_ui/library_favicons.h"
@@ -899,6 +900,7 @@ base::expected<void, std::string> BrowserAdapter::Attach() {
   }
   PublishWorkspaces();
   containers_->Start();
+  inbox_ = BrowserInbox::Create(*this);
   if (CanFolders()) {
     folders_ = ReadFolders(WindowPrefs());
     layout_prefs_.Add(kFoldersPref,
@@ -1001,6 +1003,7 @@ void BrowserAdapter::Close() {
   shortcut_catalog_requested_ = false;
   agent_panel_.reset();
   containers_.reset();
+  inbox_.reset();
   if (auto* archive = tab_archive_.get()) {
     tab_archive_ = nullptr;
     archive->RemoveWindow(*this);
@@ -1049,6 +1052,9 @@ void BrowserAdapter::DropPreviews() {
   switcher_previews_.clear();
   switcher_request_ = 0;
   tab_preview_.reset();
+  if (inbox_) {
+    inbox_->StopPreview();
+  }
 }
 
 KrTabId BrowserAdapter::Identity(const tabs::TabInterface &tab) {
@@ -1188,6 +1194,9 @@ void BrowserAdapter::PublishTab(tabs::TabInterface &tab) {
     previous.folder = FolderForTab(contents);
     previous.published = true;
   }
+  if (inbox_) {
+    inbox_->TabPublished(tab);
+  }
 }
 
 void BrowserAdapter::OnTabStripModelChanged(
@@ -1245,6 +1254,9 @@ void BrowserAdapter::OnTabStripModelChanged(
       api->tab_removed(api->self, id);
       if (containers_) {
         containers_->RemoveTab(id);
+      }
+      if (inbox_) {
+        inbox_->TabRemoved(id);
       }
       anchors_.Untrack({AnchorKind::kTab, id});
       tabs_.erase(id);
@@ -2025,6 +2037,12 @@ bool BrowserAdapter::ExecuteNativeShortcut(int command) {
       return api && KR_HAS_SLOT(api, KrShellUI, toggle_sidebar) &&
              api->toggle_sidebar && api->toggle_sidebar(api->self) == KR_OK;
     }
+    case IDC_TAB_SEARCH:
+      return RunTabCommand(KR_TAB_COMMAND_SEARCH);
+    case kShortcutCleanUpTabs:
+      return RunTabCommand(KR_TAB_COMMAND_CLEAN_UP);
+    case kShortcutCloseAllTabs:
+      return RunTabCommand(KR_TAB_COMMAND_CLOSE_ALL);
     case kShortcutToggleTopBarPin: {
       auto& prefs = WindowPrefs();
       auto layout = ReadLayoutPrefs(prefs);
@@ -2525,6 +2543,9 @@ void BrowserAdapter::PublishWindowState(std::optional<bool> observed_active) {
   if (!ready() || closed_) {
     return;
   }
+  if (inbox_) {
+    inbox_->WindowStateChanged();
+  }
   UpdateFrameCornerPreference(window_flags, LinkLayoutFlags());
   auto result = session_.UpdateWindowState(window_flags);
   if (!result.has_value()) {
@@ -2568,6 +2589,7 @@ KrBrowser BrowserAdapter::MakeBrowser() {
   host.self = this;
   containers_ = std::make_unique<BrowserContainers>(*this);
   BrowserContainers::Bind(host);
+  BrowserInbox::Bind(host);
   if (!agent_panel_) {
     agent_panel_ = std::make_unique<AgentPanel>(*browser_, session_);
   }

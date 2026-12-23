@@ -56,7 +56,9 @@ typedef struct KrFolderCommand {
   KrStr name;
   KrStr glyph;
   bool collapsed;
-  /* Used only by KR_FOLDER_SET_LIVE. NONE converts to an ordinary folder. */
+  /* Used by KR_FOLDER_SET_LIVE, where NONE converts to an ordinary folder, and
+   * by KR_FOLDER_CREATE, where NONE creates one. A live folder created without
+   * a name is named after its source. */
   uint32_t live_kind;
   KrStr live_source;
   uint32_t live_interval_minutes;

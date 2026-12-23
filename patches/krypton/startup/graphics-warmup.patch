@@ -1,0 +1,74 @@
+Start the graphics driver from the launcher.
+
+The first Direct3D device in a process takes some drivers a quarter of a second
+of processor time, and the interface and Windows' title bar both need one before
+the first window can show. chrome.exe now creates a device on a worker thread
+before it reads chrome.dll, so the two run side by side. Child processes and
+launches that open no window or hand over to a running browser skip it.
+
+The device is released when startup ends. A launch that returns earlier than
+that ends without running exit code, because a driver may still be loading.
+
+--- a/chrome/BUILD.gn
++++ b/chrome/BUILD.gn
+@@ -191,6 +191,7 @@
+         "//build/config/compiler:compiler_buildflags",
+         "//chrome/app:chrome_exe_main_exports",
+         "//chrome/app:exit_code_watcher",
++        "//chrome/app/krypton_launch:graphics_warmup",
+         "//chrome/app/version_assembly:chrome_exe_manifest",
+         "//chrome/browser:active_use_util",
+         "//chrome/browser/policy:path_parser",
+--- a/chrome/app/chrome_exe_main_win.cc
++++ b/chrome/app/chrome_exe_main_win.cc
+@@ -39,6 +39,7 @@
+ #include "build/build_config.h"
+ #include "chrome/app/delay_load_failure_hook_win.h"
+ #include "chrome/app/exit_code_watcher_win.h"
++#include "chrome/app/krypton_launch/graphics_warmup.h"
+ #include "chrome/app/main_dll_loader_win.h"
+ #include "chrome/browser/policy/policy_path_parser.h"
+ #include "chrome/browser/win/chrome_process_finder.h"
+@@ -373,6 +374,10 @@
+   if (AttemptFastNotify(*command_line))
+     return 0;
+ 
++  if (process_type.empty()) {
++    krypton_launch::StartGraphicsWarmup(*command_line);
++  }
++
+   // Load and launch the chrome dll. *Everything* happens inside.
+   VLOG(1) << "About to load main DLL.";
+   MainDllLoader* loader = MakeMainDllLoader();
+@@ -381,7 +386,10 @@
+ 
+   // Process shutdown is hard and some process types have been crashing during
+   // shutdown. TerminateCurrentProcessImmediately is safer and faster.
+-  if (process_type == switches::kUtilityProcess) {
++  // A browser that returns before its startup ended may still be loading the
++  // graphics driver, whose modules must not be unloaded underneath it.
++  if (process_type == switches::kUtilityProcess ||
++      krypton_launch::IsGraphicsWarmupActive()) {
+     base::Process::TerminateCurrentProcessImmediately(rc);
+   }
+   return rc;
+--- a/chrome/browser/chrome_browser_main.cc
++++ b/chrome/browser/chrome_browser_main.cc
+@@ -11,6 +11,7 @@
+ 
+ #include "chrome/browser/ui/krypton_ui/buildflags.h"
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
++#include "chrome/app/krypton_launch/graphics_warmup.h"
+ #include "chrome/browser/ui/krypton_ui/module.h"
+ #endif
+ 
+@@ -1798,6 +1799,9 @@
+ 
+ void ChromeBrowserMainParts::PostBrowserStart() {
+   TRACE_EVENT0("startup", "ChromeBrowserMainParts::PostBrowserStart");
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  krypton_launch::ReleaseGraphicsWarmup();
++#endif
+   for (auto& chrome_extra_part : chrome_extra_parts_) {
+     chrome_extra_part->PostBrowserStart();
+   }

@@ -1,0 +1,37 @@
+Ask Windows about the network from the launcher.
+
+The browser asks how the computer is connected on its UI thread before the
+first window can show. The first such question in a process has to load Windows'
+network location provider and connect to its service, which is nearly all of its
+cost. chrome.exe now asks once on a worker thread while it reads chrome.dll and
+ignores the answer. The browser still asks for itself, so nothing it reports
+changes.
+
+--- a/chrome/BUILD.gn
++++ b/chrome/BUILD.gn
+@@ -192,6 +192,7 @@
+         "//chrome/app:chrome_exe_main_exports",
+         "//chrome/app:exit_code_watcher",
+         "//chrome/app/krypton_launch:graphics_warmup",
++        "//chrome/app/krypton_launch:network_warmup",
+         "//chrome/app/krypton_launch:start_window",
+         "//chrome/app/version_assembly:chrome_exe_manifest",
+         "//chrome/browser:active_use_util",
+--- a/chrome/app/chrome_exe_main_win.cc
++++ b/chrome/app/chrome_exe_main_win.cc
+@@ -40,6 +40,7 @@
+ #include "chrome/app/delay_load_failure_hook_win.h"
+ #include "chrome/app/exit_code_watcher_win.h"
+ #include "chrome/app/krypton_launch/graphics_warmup.h"
++#include "chrome/app/krypton_launch/network_warmup.h"
+ #include "chrome/app/krypton_launch/start_window.h"
+ #include "chrome/app/main_dll_loader_win.h"
+ #include "chrome/browser/policy/policy_path_parser.h"
+@@ -377,6 +378,7 @@
+ 
+   if (process_type.empty()) {
+     krypton_launch::StartGraphicsWarmup(*command_line);
++    krypton_launch::StartNetworkWarmup(*command_line);
+     krypton_launch::ShowStartWindow(*command_line);
+   }
+ 

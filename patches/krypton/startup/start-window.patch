@@ -1,0 +1,62 @@
+Show a drawing of the last window while the browser loads.
+
+chrome.exe draws the last browser window's place and colours before it loads
+chrome.dll, and the first real window replaces it (krypton_ui's
+start_window_handoff.cc). Only plain launches that find no running browser show
+it. PostBrowserStart() removes it again when startup opened no browser window,
+as when it asks for a profile.
+
+--- a/chrome/BUILD.gn
++++ b/chrome/BUILD.gn
+@@ -192,6 +192,7 @@
+         "//chrome/app:chrome_exe_main_exports",
+         "//chrome/app:exit_code_watcher",
+         "//chrome/app/krypton_launch:graphics_warmup",
++        "//chrome/app/krypton_launch:start_window",
+         "//chrome/app/version_assembly:chrome_exe_manifest",
+         "//chrome/browser:active_use_util",
+         "//chrome/browser/policy:path_parser",
+--- a/chrome/app/chrome_exe_main_win.cc
++++ b/chrome/app/chrome_exe_main_win.cc
+@@ -40,6 +40,7 @@
+ #include "chrome/app/delay_load_failure_hook_win.h"
+ #include "chrome/app/exit_code_watcher_win.h"
+ #include "chrome/app/krypton_launch/graphics_warmup.h"
++#include "chrome/app/krypton_launch/start_window.h"
+ #include "chrome/app/main_dll_loader_win.h"
+ #include "chrome/browser/policy/policy_path_parser.h"
+ #include "chrome/browser/win/chrome_process_finder.h"
+@@ -376,6 +377,7 @@
+ 
+   if (process_type.empty()) {
+     krypton_launch::StartGraphicsWarmup(*command_line);
++    krypton_launch::ShowStartWindow(*command_line);
+   }
+ 
+   // Load and launch the chrome dll. *Everything* happens inside.
+@@ -383,6 +385,7 @@
+   MainDllLoader* loader = MakeMainDllLoader();
+   int rc = loader->Launch(instance, exe_entry_point_ticks);
+   delete loader;
++  krypton_launch::EndStartWindow();
+ 
+   // Process shutdown is hard and some process types have been crashing during
+   // shutdown. TerminateCurrentProcessImmediately is safer and faster.
+--- a/chrome/browser/chrome_browser_main.cc
++++ b/chrome/browser/chrome_browser_main.cc
+@@ -12,6 +12,7 @@
+ #include "chrome/browser/ui/krypton_ui/buildflags.h"
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
+ #include "chrome/app/krypton_launch/graphics_warmup.h"
++#include "chrome/app/krypton_launch/start_window_client.h"
+ #include "chrome/browser/ui/krypton_ui/early_start.h"
+ #include "chrome/browser/ui/krypton_ui/module.h"
+ #endif
+@@ -1802,6 +1803,7 @@
+   TRACE_EVENT0("startup", "ChromeBrowserMainParts::PostBrowserStart");
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
+   krypton_launch::ReleaseGraphicsWarmup();
++  krypton_launch::FinishStartup();
+ #endif
+   for (auto& chrome_extra_part : chrome_extra_parts_) {
+     chrome_extra_part->PostBrowserStart();

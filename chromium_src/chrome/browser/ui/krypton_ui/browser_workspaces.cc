@@ -834,7 +834,9 @@ std::unique_ptr<ui::MenuModel> BrowserAdapter::CreateContextMenu(
             !owner->browser_->GetProfile()->IsOffTheRecord() &&
                 !(owner->multi_page_ &&
                   owner->multi_page_->Describe(Identity(*tab))),
-            EssentialForTab(tab->GetContents()) != 0};
+            EssentialForTab(tab->GetContents()) != 0,
+            owner->CanCreateLiveFolder(KR_LIVE_FOLDER_GITHUB_PULLS),
+            owner->CanCreateLiveFolder(KR_LIVE_FOLDER_RSS)};
       },
       owner, tab);
   return std::make_unique<SidebarMenuModel>(
@@ -860,6 +862,10 @@ std::unique_ptr<ui::MenuModel> BrowserAdapter::CreateContextMenu(
                 layout.flags = ApplyLayoutCommand(layout.flags, command);
                 WriteLayoutPrefs(*prefs, layout);
               }
+              return;
+            }
+            if (IsLiveFolderCommand(command)) {
+              owner->CreateLiveFolder(LiveFolderCommandKind(command));
               return;
             }
             switch (command) {

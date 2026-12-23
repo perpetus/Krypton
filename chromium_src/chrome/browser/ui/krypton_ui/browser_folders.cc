@@ -13,6 +13,7 @@
 #include "chrome/browser/sessions/session_service_factory.h"
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/krypton_ui/live_folder_model.h"
 #include "chrome/browser/ui/krypton_ui/live_folders.h"
 #include "chrome/browser/ui/krypton_ui/multi_page_session.h"
 #include "chrome/browser/ui/krypton_ui/workspace_session.h"
@@ -27,6 +28,35 @@ bool BrowserAdapter::CanFolders() const {
   return !hosted_ &&
          browser_->GetType() == BrowserWindowInterface::Type::TYPE_NORMAL &&
          !browser_->GetProfile()->IsOffTheRecord();
+}
+bool BrowserAdapter::CanCreateLiveFolder(uint32_t kind) const {
+  if (closed_ || !live_folders_ || !CanFolders() ||
+      std::ranges::count_if(folders_.items, [](const TabFolder& folder) {
+        return folder.live.enabled();
+      }) >= static_cast<int>(kMaxLiveFolders))
+    return false;
+  const auto* api = session_.api();
+  return kind != KR_LIVE_FOLDER_RSS ||
+         (KR_HAS_SLOT(api, KrShellUI, request_feed_folder) &&
+          api->request_feed_folder);
+}
+void BrowserAdapter::CreateLiveFolder(uint32_t kind) {
+  if (!CanCreateLiveFolder(kind))
+    return;
+  if (kind == KR_LIVE_FOLDER_RSS) {
+    const auto* api = session_.api();
+    std::ignore = api->request_feed_folder(api->self, active_space_);
+    return;
+  }
+  const LiveFolderConfig config{.kind = kind, .source = "assignee:@me"};
+  KrFolderCommand command{};
+  command.struct_size = sizeof(command);
+  command.kind = KR_FOLDER_CREATE;
+  command.live_kind = config.kind;
+  command.live_source = {config.source.data(), config.source.size()};
+  command.live_interval_minutes = config.interval_minutes;
+  command.live_max_items = config.max_items;
+  std::ignore = FolderCommand(command);
 }
 void BrowserAdapter::PublishFolders() {
   const auto* api = session_.api();
@@ -188,6 +218,18 @@ KrResult BrowserAdapter::FolderCommand(const KrFolderCommand& command,
       if (command.parent && !parent)
         return KR_ERR_INVALID_ARGUMENT;
       TabFolder value;
+      if (KR_HAS_FIELD(&command, KrFolderCommand, live_kind) &&
+          command.live_kind != KR_LIVE_FOLDER_NONE) {
+        if (!live_folders_)
+          return KR_ERR_UNSUPPORTED;
+        auto live = ReadLiveFolderCommand(command);
+        if (!live)
+          return KR_ERR_INVALID_ARGUMENT;
+        // It already has a name, and fills itself while collapsed.
+        value.live = *std::move(live);
+        value.collapsed = true;
+        rename_created = false;
+      }
       value.id = created = catalog.next_id++;
       value.parent = command.parent;
       value.space = parent          ? parent->space
@@ -196,7 +238,7 @@ KrResult BrowserAdapter::FolderCommand(const KrFolderCommand& command,
       created_space = value.space;
       value.name = command.name.size
                        ? std::string(command.name.data, command.name.size)
-                       : "Folder";
+                       : std::string(LiveFolderName(value.live.kind));
       value.glyph = command.glyph.size
                         ? std::string(command.glyph.data, command.glyph.size)
                         : "";

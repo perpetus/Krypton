@@ -12,6 +12,7 @@
 #include "base/functional/callback.h"
 #include "base/memory/weak_ptr.h"
 #include "chrome/browser/ui/krypton_ui/layout_menus.h"
+#include "chrome/browser/ui/krypton_ui/live_folder_menu.h"
 #include "krypton_ui/abi.h"
 #include "ui/actions/actions.h"
 #include "ui/menus/simple_menu_model.h"
@@ -46,6 +47,8 @@ class SidebarMenuModel final : public ui::SimpleMenuModel,
     bool can_create_folder = false;
     bool can_set_essential = false;
     bool essential = false;
+    bool can_create_live_folder = false;
+    bool can_create_feed_folder = false;
   };
   using ReadState = base::RepeatingCallback<std::optional<State>()>;
   using CanExecute = base::RepeatingCallback<bool(int)>;
@@ -80,6 +83,7 @@ class SidebarMenuModel final : public ui::SimpleMenuModel,
   const CanExecute can_execute_;
   const Dispatch dispatch_;
   LayoutMenus layout_menus_;
+  LiveFolderMenu live_folder_menu_;
   ui::SimpleMenuModel appearance_;
   ui::SimpleMenuModel page_;
 };

@@ -62,6 +62,16 @@ typedef struct KrTabPreview {
   KrStr status;
 } KrTabPreview;
 
+/* Tab commands the module carries out itself. The host sends them for keyboard
+ * shortcuts; they act on the Space shown in this window. */
+typedef enum KrTabCommand {
+  KR_TAB_COMMAND_SEARCH = 1,
+  /* Close unpinned tabs that are not in use. Never closes the active tab. */
+  KR_TAB_COMMAND_CLEAN_UP = 2,
+  /* Close every unpinned tab and leave one new tab when none would remain. */
+  KR_TAB_COMMAND_CLOSE_ALL = 3
+} KrTabCommand;
+
 typedef enum KrSecurityLevel {
   KR_SECURITY_NONE = 0, /* internal pages, nothing to show */
   KR_SECURITY_SECURE = 1,
