@@ -14,8 +14,8 @@ applies when the two match.
 
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
-@@ -17,6 +17,7 @@ import("//build/private_code_test/private_code_test.gni")
- import("//build/toolchain/concurrent_links.gni")
+@@ -16,6 +16,7 @@ import("//build/config/win/manifest.gni")
+ import("//build/private_code_test/private_code_test.gni")
  import("//build/toolchain/toolchain.gni")
  import("//build/util/compatible_versions.gni")
 +import("//chrome/app/krypton_program_names/program_names.gni")

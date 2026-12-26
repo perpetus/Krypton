@@ -24,20 +24,26 @@
    }
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
-@@ -14,6 +14,7 @@
- import("//build/config/win/console_app.gni")
- import("//build/config/win/manifest.gni")
- import("//build/private_code_test/private_code_test.gni")
-+import("//build/toolchain/concurrent_links.gni")
- import("//build/toolchain/toolchain.gni")
- import("//build/util/compatible_versions.gni")
- import("//chrome/browser/buildflags.gni")
-@@ -634,6 +635,12 @@
+@@ -38,6 +38,12 @@
+ 
+ assert(!is_fuchsia, "Fuchsia shouldn't use anything in //chrome")
+ 
++if (is_win && current_toolchain == default_toolchain) {
++  # Building for another processor also reads this file for the build machine's
++  # own tools, and only the default toolchain may import the link limits.
++  import("//build/toolchain/concurrent_links.gni")
++}
++
+ if (is_android) {
+   import("//build/config/android/rules.gni")
+ } else if (is_linux || is_chromeos) {
+@@ -634,6 +640,13 @@
        ":krypton_chrome_dll_link_experiments",
      ]
  
 +    # Krypton: give chrome.dll its own slot only for multi-link builds.
-+    if (use_thin_lto && krypton_concurrent_links > 1) {
++    if (use_thin_lto && current_toolchain == default_toolchain &&
++        krypton_concurrent_links > 1) {
 +      pool =
 +          "//build/toolchain:krypton_chrome_dll_link_pool($default_toolchain)"
 +    }

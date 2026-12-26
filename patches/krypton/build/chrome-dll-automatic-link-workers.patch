@@ -3,7 +3,7 @@
 
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
-@@ -624,6 +624,13 @@
+@@ -640,6 +640,13 @@
        "//build/config/compiler:thinlto_optimize_max",
        ":krypton_chrome_dll_link_experiments",
      ]
@@ -16,7 +16,7 @@
 +    }
  
      # Krypton: give chrome.dll its own slot only for multi-link builds.
-     if (use_thin_lto && krypton_concurrent_links > 1) {
+     if (use_thin_lto && current_toolchain == default_toolchain &&
 --- a/build/config/win/BUILD.gn
 +++ b/build/config/win/BUILD.gn
 @@ -741,3 +741,12 @@
