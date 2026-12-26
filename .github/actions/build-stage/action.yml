@@ -51,9 +51,9 @@ runs:
       shell: pwsh
       working-directory: ${{ inputs.root }}
       env:
-        TARGET: ${{ inputs.target }}
+        BUILD_FOR: ${{ inputs.target }}
         PLATFORM_DIR: ${{ inputs.platform-dir || '.' }}
-      run: python tools/ci/hosted_source.py key --target $env:TARGET --platform-dir $env:PLATFORM_DIR
+      run: python tools/ci/hosted_source.py key --target $env:BUILD_FOR --platform-dir $env:PLATFORM_DIR
     - name: Restore source archives
       id: archive-cache
       uses: actions/cache/restore@v6.1.0
@@ -64,9 +64,9 @@ runs:
       shell: pwsh
       working-directory: ${{ inputs.root }}
       env:
-        TARGET: ${{ inputs.target }}
+        BUILD_FOR: ${{ inputs.target }}
         PLATFORM_DIR: ${{ inputs.platform-dir || '.' }}
-      run: python tools/ci/hosted_source.py fetch --target $env:TARGET --platform-dir $env:PLATFORM_DIR
+      run: python tools/ci/hosted_source.py fetch --target $env:BUILD_FOR --platform-dir $env:PLATFORM_DIR
     - name: Keep source archives for the next stage
       if: steps.archive-cache.outputs.cache-hit != 'true'
       uses: actions/cache/save@v6.1.0
@@ -77,9 +77,9 @@ runs:
       shell: pwsh
       working-directory: ${{ inputs.root }}
       env:
-        TARGET: ${{ inputs.target }}
+        BUILD_FOR: ${{ inputs.target }}
         PLATFORM_DIR: ${{ inputs.platform-dir || '.' }}
-      run: python tools/ci/hosted_source.py prepare --target $env:TARGET --platform-dir $env:PLATFORM_DIR
+      run: python tools/ci/hosted_source.py prepare --target $env:BUILD_FOR --platform-dir $env:PLATFORM_DIR
     - name: Place the released modules
       id: modules
       if: inputs.target == 'windows-x64'
@@ -104,11 +104,11 @@ runs:
       working-directory: ${{ inputs.root }}
       env:
         GH_TOKEN: ${{ github.token }}
-        TARGET: ${{ inputs.target }}
+        BUILD_FOR: ${{ inputs.target }}
         FRESH: ${{ inputs.fresh }}
       run: |
         $options = $env:FRESH -eq 'true' ? @('--fresh') : @()
-        python tools/ci/progress_artifacts.py find --target $env:TARGET @options
+        python tools/ci/progress_artifacts.py find --target $env:BUILD_FOR @options
     - name: Download saved progress
       if: steps.saved.outputs.name != ''
       uses: actions/download-artifact@v8.0.2
@@ -122,10 +122,10 @@ runs:
       shell: pwsh
       working-directory: ${{ inputs.root }}
       env:
-        TARGET: ${{ inputs.target }}
+        BUILD_FOR: ${{ inputs.target }}
       run: |
         $archive = "$env:RUNNER_TEMP/saved/progress.tar.zst"
-        python tools/ci/saved_progress.py restore --target $env:TARGET --archive $archive
+        python tools/ci/saved_progress.py restore --target $env:BUILD_FOR --archive $archive
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         Remove-Item -LiteralPath $archive
 
@@ -133,31 +133,31 @@ runs:
       shell: pwsh
       working-directory: ${{ inputs.root }}
       env:
-        TARGET: ${{ inputs.target }}
+        BUILD_FOR: ${{ inputs.target }}
         PLATFORM_DIR: ${{ inputs.platform-dir || '.' }}
         RUNTIME: ${{ steps.modules.outputs.runtime }}
       run: |
         $options = $env:RUNTIME ? @('--interface-runtime', $env:RUNTIME) : @()
-        python tools/ci/hosted_source.py configure --target $env:TARGET --platform-dir $env:PLATFORM_DIR @options
+        python tools/ci/hosted_source.py configure --target $env:BUILD_FOR --platform-dir $env:PLATFORM_DIR @options
     - name: Compare the source with the saved progress
       id: index
       shell: pwsh
       working-directory: ${{ inputs.root }}
       env:
-        TARGET: ${{ inputs.target }}
-      run: python tools/ci/saved_progress.py index --target $env:TARGET
+        BUILD_FOR: ${{ inputs.target }}
+      run: python tools/ci/saved_progress.py index --target $env:BUILD_FOR
     - name: Compile
       id: compile
       shell: pwsh
       working-directory: ${{ inputs.root }}
       env:
-        TARGET: ${{ inputs.target }}
+        BUILD_FOR: ${{ inputs.target }}
         STARTED: ${{ inputs.started }}
         SCOPE: ${{ inputs.scope }}
         BUILD_TARGETS: ${{ inputs.build-targets }}
       run: |
         $options = $env:BUILD_TARGETS ? @('--build-targets') + $env:BUILD_TARGETS.Split(' ') : @()
-        python tools/ci/compile_browser.py --target $env:TARGET --started $env:STARTED --scope $env:SCOPE @options
+        python tools/ci/compile_browser.py --target $env:BUILD_FOR --started $env:STARTED --scope $env:SCOPE @options
 
     # From here on nothing depends on success: a failed or stopped compile keeps
     # what it finished.
@@ -167,8 +167,8 @@ runs:
       shell: pwsh
       working-directory: ${{ inputs.root }}
       env:
-        TARGET: ${{ inputs.target }}
-      run: python tools/ci/saved_progress.py save --target $env:TARGET --archive "$env:RUNNER_TEMP/progress/progress.tar.zst"
+        BUILD_FOR: ${{ inputs.target }}
+      run: python tools/ci/saved_progress.py save --target $env:BUILD_FOR --archive "$env:RUNNER_TEMP/progress/progress.tar.zst"
     - name: Save the progress
       id: progress
       if: always() && steps.pack.outcome == 'success'
@@ -185,10 +185,10 @@ runs:
       working-directory: ${{ inputs.root }}
       env:
         GH_TOKEN: ${{ github.token }}
-        TARGET: ${{ inputs.target }}
+        BUILD_FOR: ${{ inputs.target }}
       run: |
         Remove-Item -LiteralPath "$env:RUNNER_TEMP/progress/progress.tar.zst"
-        python tools/ci/progress_artifacts.py prune --target $env:TARGET
+        python tools/ci/progress_artifacts.py prune --target $env:BUILD_FOR
 
     - name: Pack the browser
       id: package
@@ -196,8 +196,8 @@ runs:
       shell: pwsh
       working-directory: ${{ inputs.root }}
       env:
-        TARGET: ${{ inputs.target }}
-      run: python tools/ci/package_browser.py --target $env:TARGET
+        BUILD_FOR: ${{ inputs.target }}
+      run: python tools/ci/package_browser.py --target $env:BUILD_FOR
     - name: Upload the browser
       if: steps.package.outcome == 'success'
       uses: actions/upload-artifact@v7.0.2
