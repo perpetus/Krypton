@@ -146,6 +146,10 @@ runs:
       env:
         BUILD_FOR: ${{ inputs.target }}
       run: python tools/ci/saved_progress.py index --target $env:BUILD_FOR
+    - name: Add memory for the final link
+      shell: pwsh
+      working-directory: ${{ inputs.root }}
+      run: python tools/ci/extra_memory.py
     - name: Compile
       id: compile
       shell: pwsh
