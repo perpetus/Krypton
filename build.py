@@ -420,6 +420,8 @@ def main():
                         help='sync only the release version in a prepared source tree')
     parser.add_argument('--automatic-jobs', action='store_true',
                         help='let links use every processor, for a machine that only builds')
+    parser.add_argument('--test-build', action='store_true',
+                        help='leave out what flags.krypton.test-builds.gn names, to finish sooner')
     parser.add_argument('--krypton-ui-runtime', type=Path, metavar='DIR',
                         help='Use a complete, ABI/hash-verified prebuilt UI runtime')
     args = parser.parse_args()
@@ -684,6 +686,8 @@ def main():
             platform_files.append(layout.KRYPTON_LOCAL_LINK_FLAGS)
         if not args.arm:
             platform_files.append(layout.KRYPTON_X64_FLAGS)
+        if args.test_build:
+            platform_files.append(layout.KRYPTON_TEST_BUILD_FLAGS)
         krypton_flags = _krypton_gn_flags(gn_flags, platform_files)
         if args.automatic_jobs:
             krypton_flags += f'\nkrypton_thinlto_jobs = {os.cpu_count()}\n'

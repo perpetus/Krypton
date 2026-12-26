@@ -1,0 +1,9 @@
+# What a build for testing leaves out to finish sooner (--test-build). Only the
+# hosted builds of the platform repositories use this file; a release doesn't.
+#
+# Each of these makes one startup file with a tool that contains all of Blink.
+# Linking each tool optimizes all of Blink once more, and a build for another
+# processor also compiles Blink a second time for them. Without the files the
+# browser works the same, but opens pages and its own pages a little slower.
+use_v8_context_snapshot = false
+enable_webui_generate_code_cache = false

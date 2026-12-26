@@ -28,14 +28,14 @@ def _command(args):
     if args.target.system == 'windows':
         # Every hosted build uses all processors; the limits in
         # flags.krypton.local-links.gn are for a PC that is also in use.
-        command = ['build.py', '--resume', '--automatic-jobs']
+        command = ['build.py', '--resume', '--automatic-jobs', '--test-build']
         if args.target.cpu == 'arm64':
             command.append('--arm')
         if args.interface_runtime:
             command += ['--krypton-ui-runtime', str(args.interface_runtime.resolve())]
         return command
     return ['build_unix.py', '--platform-dir', str(args.platform_dir.resolve()),
-            '--cpu', args.target.cpu]
+            '--cpu', args.target.cpu, '--test-build']
 
 
 def _run(args, stop):

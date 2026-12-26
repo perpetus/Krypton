@@ -110,12 +110,14 @@ def _prepare(system, platform_dir, source_tree):
     official_ublock.stage(source_tree, layout.DOWNLOAD_CACHE)
 
 
-def _gn_args(system, platform_dir, cpu):
+def _gn_args(system, platform_dir, cpu, test_build):
     upstream = '\n'.join((
         f'target_cpu = "{cpu}"',
         (layout.HELIUM / 'flags.gn').read_text(encoding=ENCODING),
         (platform_dir / f'flags.{system}.gn').read_text(encoding=ENCODING)))
-    own = (layout.KRYPTON_X64_FLAGS,) if (system, cpu) == ('linux', 'x64') else ()
+    own = [layout.KRYPTON_X64_FLAGS] if (system, cpu) == ('linux', 'x64') else []
+    if test_build:
+        own.append(layout.KRYPTON_TEST_BUILD_FLAGS)
     return upstream + '\n' + build._krypton_gn_flags(upstream, own)  # pylint: disable=protected-access
 
 
@@ -126,6 +128,8 @@ def main():
     parser.add_argument('--platform-dir', required=True, type=Path)
     parser.add_argument('--cpu', choices=('x64', 'arm64'),
                         default='x64' if platform.machine() in ('x86_64', 'AMD64') else 'arm64')
+    parser.add_argument('--test-build', action='store_true',
+                        help='leave out what flags.krypton.test-builds.gn names, to finish sooner')
     stop = parser.add_mutually_exclusive_group()
     stop.add_argument('--fetch-only', action='store_true',
                       help='download and check the source archives')
@@ -159,7 +163,8 @@ def main():
 
     output = source_tree / 'out/Default'
     output.mkdir(parents=True, exist_ok=True)
-    (output / 'args.gn').write_text(_gn_args(system, platform_dir, args.cpu), encoding=ENCODING)
+    (output / 'args.gn').write_text(
+        _gn_args(system, platform_dir, args.cpu, args.test_build), encoding=ENCODING)
     subprocess.run([str(source_tree / GN[system]), 'gen', 'out/Default', '--fail-on-unused-args'],
                    cwd=source_tree, check=True)
     if not args.configure_only:
