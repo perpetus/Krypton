@@ -22,6 +22,15 @@ inputs:
   fresh:
     description: "true ignores progress that other runs saved"
     default: 'false'
+  split:
+    description: How many machines may compile parts after this stage; see the parts output
+    default: '0'
+  part:
+    description: Compile only one part of what is missing, such as 2/5, and save just that
+    default: ''
+  merge-parts:
+    description: "true first adds the parts that other machines of this run compiled"
+    default: 'false'
   interface-runtime:
     description: Absolute path of a prebuilt interface (windows-x64); empty uses the released one
     default: ''
@@ -35,6 +44,9 @@ outputs:
   finished:
     description: "true when everything asked for is built"
     value: ${{ steps.compile.outputs.finished }}
+  parts:
+    description: The part values to start machines for, as a JSON list; empty if none
+    value: ${{ steps.compile.outputs.parts }}
 runs:
   using: composite
   steps:
@@ -129,6 +141,20 @@ runs:
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         Remove-Item -LiteralPath $archive
 
+    - name: Download the parts that other machines compiled
+      if: inputs.merge-parts == 'true' && steps.saved.outputs.name != ''
+      uses: actions/download-artifact@v8.0.2
+      with:
+        pattern: part-${{ inputs.target }}-*
+        path: ${{ runner.temp }}/parts
+    - name: Merge the parts
+      if: inputs.merge-parts == 'true' && steps.saved.outputs.name != ''
+      shell: pwsh
+      working-directory: ${{ inputs.root }}
+      env:
+        BUILD_FOR: ${{ inputs.target }}
+      run: python tools/ci/build_parts.py merge --target $env:BUILD_FOR --folder "$env:RUNNER_TEMP/parts"
+
     - name: Configure
       shell: pwsh
       working-directory: ${{ inputs.root }}
@@ -146,6 +172,13 @@ runs:
       env:
         BUILD_FOR: ${{ inputs.target }}
       run: python tools/ci/saved_progress.py index --target $env:BUILD_FOR
+    - name: Remember what exists before compiling a part
+      if: inputs.part != ''
+      shell: pwsh
+      working-directory: ${{ inputs.root }}
+      env:
+        BUILD_FOR: ${{ inputs.target }}
+      run: python tools/ci/build_parts.py begin --target $env:BUILD_FOR
     - name: Add memory for the final link
       shell: pwsh
       working-directory: ${{ inputs.root }}
@@ -158,16 +191,38 @@ runs:
         BUILD_FOR: ${{ inputs.target }}
         STARTED: ${{ inputs.started }}
         SCOPE: ${{ inputs.scope }}
+        SPLIT: ${{ inputs.split }}
+        PART: ${{ inputs.part }}
         BUILD_TARGETS: ${{ inputs.build-targets }}
       run: |
-        $options = $env:BUILD_TARGETS ? @('--build-targets') + $env:BUILD_TARGETS.Split(' ') : @()
+        $options = $env:PART ? @('--part', $env:PART) : @('--split', $env:SPLIT)
+        if ($env:BUILD_TARGETS) { $options += @('--build-targets') + $env:BUILD_TARGETS.Split(' ') }
         python tools/ci/compile_browser.py --target $env:BUILD_FOR --started $env:STARTED --scope $env:SCOPE @options
 
     # From here on nothing depends on success: a failed or stopped compile keeps
     # what it finished.
+    - name: Pack this part
+      id: pack-part
+      if: always() && steps.index.outcome == 'success' && inputs.part != ''
+      shell: pwsh
+      working-directory: ${{ inputs.root }}
+      env:
+        BUILD_FOR: ${{ inputs.target }}
+        PART: ${{ inputs.part }}
+      run: python tools/ci/build_parts.py save --target $env:BUILD_FOR --part $env:PART --archive "$env:RUNNER_TEMP/part/part.tar.zst"
+    - name: Save this part
+      if: always() && steps.pack-part.outcome == 'success'
+      uses: actions/upload-artifact@v7.0.2
+      with:
+        name: part-${{ inputs.target }}-${{ steps.pack-part.outputs.number }}
+        path: ${{ runner.temp }}/part/part.tar.zst
+        compression-level: 0
+        if-no-files-found: error
+        overwrite: true
+        retention-days: 3
     - name: Pack the progress
       id: pack
-      if: always() && steps.index.outcome == 'success'
+      if: always() && steps.index.outcome == 'success' && inputs.part == ''
       shell: pwsh
       working-directory: ${{ inputs.root }}
       env:
@@ -216,7 +271,7 @@ runs:
       if: always()
       uses: actions/upload-artifact@v7.0.2
       with:
-        name: logs-${{ inputs.target }}-${{ inputs.started }}
+        name: logs-${{ inputs.target }}-${{ inputs.started }}${{ steps.pack-part.outputs.number && format('-part{0}', steps.pack-part.outputs.number) || '' }}
         path: |
           ${{ inputs.root }}/build/ci/compile.log
           ${{ inputs.root }}/build/src/out/Default/args.gn

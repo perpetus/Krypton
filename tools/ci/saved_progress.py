@@ -31,14 +31,14 @@ import zstd_stream
 SOURCE_TABLE = WORK / 'source-times.tsv'
 RESTORED = WORK / 'restored'
 # Members of the archive before the output folder's own.
-_TABLES = 'krypton-progress'
+TABLES = 'krypton-progress'
 # The linker's cache only makes a relink quicker, so it goes in last and stops
 # when the file would become awkward to upload.
 _CACHE = 'thinlto-cache'
 _LIMIT = 8 * 1024 ** 3
 
 
-def _output_entries():
+def output_entries():
     """(relative name, stat) of everything in the output folder, cache last."""
     entries, cache = [], []
     pending = ['']
@@ -56,14 +56,14 @@ def _output_entries():
     return entries, cache
 
 
-def _add_text(archive, name, text):
+def add_text(archive, name, text):
     data = text.encode('utf-8')
-    member = tarfile.TarInfo(f'{_TABLES}/{name}')
+    member = tarfile.TarInfo(f'{TABLES}/{name}')
     member.size = len(data)
     archive.addfile(member, io.BytesIO(data))
 
 
-def _table_text(table):
+def table_text(table):
     return ''.join(f'{moment}\t{digest}\t{name}\n'
                    for name, (digest, moment) in sorted(table.items()))
 
@@ -72,7 +72,7 @@ def save(target, path):
     if not (OUTPUT / 'build.ninja').is_file():
         raise SystemExit('Nothing to save: the build was never configured.')
     begin = time.monotonic()
-    entries, cache = _output_entries()
+    entries, cache = output_entries()
     log = OUTPUT / '.ninja_deps'
     machine = source_times.measure(ninja_deps.outside_files(log, OUTPUT, SOURCE)) \
         if log.is_file() else {}
@@ -81,13 +81,13 @@ def save(target, path):
     with zstd_stream.writer(path) as packed, \
             tarfile.open(fileobj=packed, mode='w|', format=tarfile.PAX_FORMAT,
                          bufsize=1024 * 1024) as archive:
-        _add_text(archive, 'info.json', json.dumps({
+        add_text(archive, 'info.json', json.dumps({
             'target': str(target), 'chromium': layout.chromium_version(),
             'run': os.environ.get('GITHUB_RUN_ID', ''),
         }))
-        _add_text(archive, 'sources.tsv', SOURCE_TABLE.read_text(encoding='utf-8'))
-        _add_text(archive, 'machine.tsv', _table_text(machine))
-        _add_text(archive, 'outputs.tsv', ''.join(
+        add_text(archive, 'sources.tsv', SOURCE_TABLE.read_text(encoding='utf-8'))
+        add_text(archive, 'machine.tsv', table_text(machine))
+        add_text(archive, 'outputs.tsv', ''.join(
             f'{stat.st_mtime_ns}\t{name}\n' for name, stat in entries + cache))
         for name, _ in entries:
             archive.add(OUTPUT / name, f'out/{name}', recursive=False)
@@ -103,6 +103,25 @@ def save(target, path):
     set_outputs(chromium=layout.chromium_version())
 
 
+def read_times(path):
+    """{name: modification time} of saved outputs."""
+    with path.open(encoding='utf-8') as stream:
+        lines = (line.rstrip('\n').split('\t', 1) for line in stream)
+        return {name: int(moment) for moment, name in lines}
+
+
+def apply_times(moments):
+    """Give the outputs their saved times.
+
+    Ninja compares exact times, and a folder's own changes as it fills up, so
+    this comes after every extracted file and takes the deepest names first.
+    """
+    for name in sorted(moments, reverse=True):
+        file = OUTPUT / name
+        if not file.is_symlink() and file.exists():
+            os.utime(file, ns=(moments[name], moments[name]))
+
+
 def restore(target, path):
     if OUTPUT.exists():
         raise SystemExit(f'{OUTPUT} already exists; it is never replaced.')
@@ -113,7 +132,7 @@ def restore(target, path):
             tarfile.open(fileobj=packed, mode='r|', bufsize=1024 * 1024) as archive:
         for member in archive:
             top, _, name = member.name.partition('/')
-            if top == _TABLES:
+            if top == TABLES:
                 member.name = name
                 archive.extract(member, RESTORED, filter='tar')
                 if name == 'info.json':
@@ -128,14 +147,7 @@ def restore(target, path):
                 count += 1
             else:
                 raise SystemExit(f'Unexpected file in saved progress: {member.name}')
-    # Ninja compares exact times, and a folder's own changes as it fills up, so
-    # apply them last and the deepest names first.
-    with (RESTORED / 'outputs.tsv').open(encoding='utf-8') as stream:
-        moments = [line.rstrip('\n').split('\t', 1) for line in stream]
-    for moment, name in reversed(moments):
-        file = OUTPUT / name
-        if not file.is_symlink() and file.exists():
-            os.utime(file, ns=(int(moment), int(moment)))
+    apply_times(read_times(RESTORED / 'outputs.tsv'))
     # Changed sources count as edited now: after every restored output, but
     # before GN writes the build files, so they don't make Ninja run GN again.
     (RESTORED / 'info.json').touch()
