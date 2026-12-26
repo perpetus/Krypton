@@ -293,7 +293,7 @@ def _krypton_gn_flags(upstream_flags, platform_files=()):
                         set(_KRYPTON_GN_EXCEPTIONS))
     if overridden:
         raise SystemExit('Krypton\'s flags reassign args the upstream flags already set: ' +
-                         ', '.join(overridden) + '. Helium takes precedence; remove them.')
+                         ', '.join(overridden) + '. Those take precedence; remove them.')
     return text
 
 

@@ -790,7 +790,6 @@ source_set("native_windows") {
       "//chrome/browser/signin",
       "//chrome/browser/sync",
       "//chrome/browser/tab_list",
-      "//chrome/browser/taskbar",
       "//chrome/browser/themes",
       "//chrome/browser/translate",
       "//chrome/browser/ui:accelerator_table",
@@ -1050,6 +1049,7 @@ source_set("native_windows") {
         "//chrome/app/krypton_launch:markers",
         "//chrome/app/krypton_launch:start_window_client",
         "//chrome/app/krypton_launch:start_window_record",
+        "//chrome/browser/taskbar",
         "//chrome/browser/win",
         "//chrome/installer/util:with_no_strings",
       ]
