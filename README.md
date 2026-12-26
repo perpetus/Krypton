@@ -99,7 +99,10 @@ Yes. Krypton supports standard Web Store extensions.
 
 ### Is there a Mac, Linux or phone version?
 
-Not yet. Krypton is made for Windows.
+Not yet. Linux and macOS versions are in development, in
+[krypton-linux](https://github.com/perpetus/krypton-linux) and
+[krypton-macos](https://github.com/perpetus/krypton-macos). There's nothing to
+install yet.
 
 ## Repositories
 
@@ -110,6 +113,8 @@ Not yet. Krypton is made for Windows.
 | [KryptonUI](https://github.com/perpetus/KryptonUI) | The legacy interface, written in C++ and WinUI 3. |
 | [KryptonUpdater](https://github.com/perpetus/KryptonUpdater) | The Windows installers and signed automatic updates. |
 | [krypton-windows](https://github.com/perpetus/krypton-windows) | Every release: installers, checksums, source archives and update packages. |
+| [krypton-linux](https://github.com/perpetus/krypton-linux) | Build settings and workflows for Linux, in development. |
+| [krypton-macos](https://github.com/perpetus/krypton-macos) | Build settings and workflows for macOS, in development. |
 
 Krypton is an independent project in active development.
 [Report a problem](https://github.com/perpetus/krypton-windows/issues/new/choose)

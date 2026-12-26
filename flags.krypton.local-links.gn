@@ -1,0 +1,9 @@
+# Link limits for a Windows build on a PC that's in use. Hosted builds leave
+# this file out (build.py --automatic-jobs), and only Windows declares limits:
+# Linux and macOS links are always automatic.
+
+# One link process at a time, with one worker each.
+krypton_concurrent_links = 1
+krypton_thinlto_jobs = 1
+# The browser's own link uses every processor.
+krypton_browser_link_jobs = 0

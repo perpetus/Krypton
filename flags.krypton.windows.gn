@@ -1,0 +1,30 @@
+# Krypton's GN args for Windows, appended after flags.krypton.gn. The same
+# rules apply: add-only, except the overrides build.py names.
+
+# Preserve the resolved signing setting for the shared build configuration.
+include_branded_entitlements = true
+use_sysroot = false
+
+# --- Trained profile -------------------------------------------------------------
+chrome_pgo_phase = 2
+if (target_cpu == "x64") {
+  # Use the verified Windows IR profile named by the pinned engine tag.
+  pgo_data_path = "//chrome/build/pgo_profiles/chrome-win64-8154-1797443776-743fda63e7ec71aecb3075c0639c3ee30620b44c-9198c7ac1c942f15c86cdf7a60f9068ced03e7db.profdata"
+}
+
+# --- Linking -------------------------------------------------------------------
+# IR-only and CS-generate links use LLVM's default splitting threshold.
+krypton_chrome_dll_hot_cold_split_threshold = -1
+
+# --- DRM -------------------------------------------------------------------------
+# Permit the Windows CDM. Krypton's DRM choice gates registration.
+enable_playready = true
+
+# --- Codecs the system decodes ---------------------------------------------------
+# Surround sound and HDR. Dolby Vision requires enable_platform_hevc;
+# encrypted Dolby Vision requires enable_platform_dolby_vision.
+enable_platform_ac3_eac3_audio = true
+enable_platform_dolby_vision = true
+enable_platform_encrypted_dolby_vision = true
+enable_platform_mpeg_h_audio = true
+enable_platform_dts_audio = true

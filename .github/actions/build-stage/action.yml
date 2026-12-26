@@ -1,0 +1,222 @@
+name: Build one stage of the browser
+description: >-
+  Prepare the source, continue from the newest saved progress, compile until the
+  time is up, and save the progress again, also after a failure. The platform
+  repositories use it with this repository checked out inside their workspace.
+inputs:
+  target:
+    description: System and processor, such as linux-x64
+    required: true
+  root:
+    description: Absolute path of the Krypton checkout
+    required: true
+  platform-dir:
+    description: Absolute path of the platform repository (Linux and macOS)
+    default: ''
+  started:
+    description: When the job began, in seconds since 1970
+    required: true
+  scope:
+    description: "browser, or own-code to stop after Krypton's own and patched files"
+    default: browser
+  fresh:
+    description: "true ignores progress that other runs saved"
+    default: 'false'
+  interface-runtime:
+    description: Absolute path of a prebuilt interface (windows-x64); empty uses the released one
+    default: ''
+  build-targets:
+    description: Ninja targets to build instead of the usual browser
+    default: ''
+  package:
+    description: "true packs and uploads a finished browser for testing"
+    default: 'true'
+outputs:
+  finished:
+    description: "true when everything asked for is built"
+    value: ${{ steps.compile.outputs.finished }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v7.1.0
+      with:
+        # Build commands contain Python's path, so another version rebuilds more.
+        python-version: 3.14.11
+    - name: Install preparation dependencies
+      shell: pwsh
+      run: python -m pip install --disable-pip-version-check requests Pillow
+
+    - name: Name the source archives
+      id: archives
+      shell: pwsh
+      working-directory: ${{ inputs.root }}
+      env:
+        TARGET: ${{ inputs.target }}
+        PLATFORM_DIR: ${{ inputs.platform-dir || '.' }}
+      run: python tools/ci/hosted_source.py key --target $env:TARGET --platform-dir $env:PLATFORM_DIR
+    - name: Restore source archives
+      id: archive-cache
+      uses: actions/cache/restore@v6.1.0
+      with:
+        path: ${{ inputs.root }}/build/download_cache
+        key: ${{ steps.archives.outputs.key }}
+    - name: Download and check source archives
+      shell: pwsh
+      working-directory: ${{ inputs.root }}
+      env:
+        TARGET: ${{ inputs.target }}
+        PLATFORM_DIR: ${{ inputs.platform-dir || '.' }}
+      run: python tools/ci/hosted_source.py fetch --target $env:TARGET --platform-dir $env:PLATFORM_DIR
+    - name: Keep source archives for the next stage
+      if: steps.archive-cache.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6.1.0
+      with:
+        path: ${{ inputs.root }}/build/download_cache
+        key: ${{ steps.archives.outputs.key }}
+    - name: Prepare the source
+      shell: pwsh
+      working-directory: ${{ inputs.root }}
+      env:
+        TARGET: ${{ inputs.target }}
+        PLATFORM_DIR: ${{ inputs.platform-dir || '.' }}
+      run: python tools/ci/hosted_source.py prepare --target $env:TARGET --platform-dir $env:PLATFORM_DIR
+    - name: Place the released modules
+      id: modules
+      if: inputs.target == 'windows-x64'
+      shell: pwsh
+      working-directory: ${{ inputs.root }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+        RUNTIME: ${{ inputs.interface-runtime }}
+      run: |
+        if ($env:RUNTIME) {
+          python tools/ci/released_files.py
+        } else {
+          $env:RUNTIME = "$env:RUNNER_TEMP/released-interface"
+          python tools/ci/released_files.py --interface $env:RUNTIME
+        }
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        "runtime=$env:RUNTIME" >> $env:GITHUB_OUTPUT
+
+    - name: Find saved progress
+      id: saved
+      shell: pwsh
+      working-directory: ${{ inputs.root }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TARGET: ${{ inputs.target }}
+        FRESH: ${{ inputs.fresh }}
+      run: |
+        $options = $env:FRESH -eq 'true' ? @('--fresh') : @()
+        python tools/ci/progress_artifacts.py find --target $env:TARGET @options
+    - name: Download saved progress
+      if: steps.saved.outputs.name != ''
+      uses: actions/download-artifact@v8.0.2
+      with:
+        name: ${{ steps.saved.outputs.name }}
+        run-id: ${{ steps.saved.outputs.run }}
+        github-token: ${{ github.token }}
+        path: ${{ runner.temp }}/saved
+    - name: Restore saved progress
+      if: steps.saved.outputs.name != ''
+      shell: pwsh
+      working-directory: ${{ inputs.root }}
+      env:
+        TARGET: ${{ inputs.target }}
+      run: |
+        $archive = "$env:RUNNER_TEMP/saved/progress.tar.zst"
+        python tools/ci/saved_progress.py restore --target $env:TARGET --archive $archive
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        Remove-Item -LiteralPath $archive
+
+    - name: Configure
+      shell: pwsh
+      working-directory: ${{ inputs.root }}
+      env:
+        TARGET: ${{ inputs.target }}
+        PLATFORM_DIR: ${{ inputs.platform-dir || '.' }}
+        RUNTIME: ${{ steps.modules.outputs.runtime }}
+      run: |
+        $options = $env:RUNTIME ? @('--interface-runtime', $env:RUNTIME) : @()
+        python tools/ci/hosted_source.py configure --target $env:TARGET --platform-dir $env:PLATFORM_DIR @options
+    - name: Compare the source with the saved progress
+      id: index
+      shell: pwsh
+      working-directory: ${{ inputs.root }}
+      env:
+        TARGET: ${{ inputs.target }}
+      run: python tools/ci/saved_progress.py index --target $env:TARGET
+    - name: Compile
+      id: compile
+      shell: pwsh
+      working-directory: ${{ inputs.root }}
+      env:
+        TARGET: ${{ inputs.target }}
+        STARTED: ${{ inputs.started }}
+        SCOPE: ${{ inputs.scope }}
+        BUILD_TARGETS: ${{ inputs.build-targets }}
+      run: |
+        $options = $env:BUILD_TARGETS ? @('--build-targets') + $env:BUILD_TARGETS.Split(' ') : @()
+        python tools/ci/compile_browser.py --target $env:TARGET --started $env:STARTED --scope $env:SCOPE @options
+
+    # From here on nothing depends on success: a failed or stopped compile keeps
+    # what it finished.
+    - name: Pack the progress
+      id: pack
+      if: always() && steps.index.outcome == 'success'
+      shell: pwsh
+      working-directory: ${{ inputs.root }}
+      env:
+        TARGET: ${{ inputs.target }}
+      run: python tools/ci/saved_progress.py save --target $env:TARGET --archive "$env:RUNNER_TEMP/progress/progress.tar.zst"
+    - name: Save the progress
+      id: progress
+      if: always() && steps.pack.outcome == 'success'
+      uses: actions/upload-artifact@v7.0.2
+      with:
+        name: progress-${{ inputs.target }}-${{ steps.pack.outputs.chromium }}-${{ github.run_id }}-${{ inputs.started }}
+        path: ${{ runner.temp }}/progress/progress.tar.zst
+        compression-level: 0
+        if-no-files-found: error
+        retention-days: 30
+    - name: Remove superseded progress
+      if: always() && steps.progress.outcome == 'success'
+      shell: pwsh
+      working-directory: ${{ inputs.root }}
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TARGET: ${{ inputs.target }}
+      run: |
+        Remove-Item -LiteralPath "$env:RUNNER_TEMP/progress/progress.tar.zst"
+        python tools/ci/progress_artifacts.py prune --target $env:TARGET
+
+    - name: Pack the browser
+      id: package
+      if: steps.compile.outputs.finished == 'true' && inputs.scope == 'browser' && inputs.package == 'true'
+      shell: pwsh
+      working-directory: ${{ inputs.root }}
+      env:
+        TARGET: ${{ inputs.target }}
+      run: python tools/ci/package_browser.py --target $env:TARGET
+    - name: Upload the browser
+      if: steps.package.outcome == 'success'
+      uses: actions/upload-artifact@v7.0.2
+      with:
+        name: ${{ steps.package.outputs.name }}
+        path: ${{ steps.package.outputs.package }}
+        compression-level: 0
+        if-no-files-found: error
+        overwrite: true
+        retention-days: 30
+    - name: Upload logs
+      if: always()
+      uses: actions/upload-artifact@v7.0.2
+      with:
+        name: logs-${{ inputs.target }}-${{ inputs.started }}
+        path: |
+          ${{ inputs.root }}/build/ci/compile.log
+          ${{ inputs.root }}/build/src/out/Default/args.gn
+          ${{ inputs.root }}/build/src/out/Default/.ninja_log
+        include-hidden-files: true
+        if-no-files-found: ignore
+        retention-days: 14

@@ -9,7 +9,7 @@ moves the Helium core it pins, then reports what Krypton has to react to:
 
   - the Chromium version, if it moved (re-extract the validation subset);
   - helium-windows' build.py and package.py, which Krypton mirrors;
-  - GN flag files, which flags.krypton.gn must not override;
+  - GN flag files, which flags.krypton*.gn must not override;
   - patches upstream added or removed, flagging new Helium UI patches that
     patches/skip-helium may need and skip entries upstream has dropped.
 
@@ -32,11 +32,11 @@ from krypton import layout  # pylint: disable=wrong-import-position
 _WATCHED = (
     ('build.py', 'build.py mirrors this; carry the change over'),
     ('package.py', 'package.py wraps this; check its paths and names still apply'),
-    ('flags.windows.gn', 'flags.krypton.gn may not reassign anything set here'),
+    ('flags.windows.gn', 'flags.krypton*.gn may not reassign anything set here'),
     ('downloads.ini', 'Windows dependencies the build fetches'),
     ('downloads.x64.ini', 'the prepared Chromium archive for x64'),
     ('resources/platform_resources.txt', 'resources/core may need new art'),
-    ('helium-chromium/flags.gn', 'flags.krypton.gn may not reassign anything set here'),
+    ('helium-chromium/flags.gn', 'flags.krypton*.gn may not reassign anything set here'),
     ('helium-chromium/chromium', 'shared source files mounted before applying patches'),
     ('helium-chromium/resources/helium_resources.txt', 'resources/core may need new art'),
     ('helium-chromium/deps.ini', 'pinned dependencies (uBlock, onboarding, ...)'),

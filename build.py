@@ -284,16 +284,28 @@ _KRYPTON_GN_EXCEPTIONS = {
 _GN_ASSIGNMENT = re.compile(r'^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=', re.M)
 
 
-def _krypton_gn_flags(upstream_flags):
+def _krypton_gn_flags(upstream_flags, platform_files=()):
     """Krypton's GN args, with only the named approved upstream exceptions."""
-    text = layout.KRYPTON_FLAGS.read_text(encoding=ENCODING)
+    text = '\n'.join(path.read_text(encoding=ENCODING)
+                     for path in (layout.KRYPTON_FLAGS, *platform_files))
     overridden = sorted((set(_GN_ASSIGNMENT.findall(text)) &
                          set(_GN_ASSIGNMENT.findall(upstream_flags))) -
                         set(_KRYPTON_GN_EXCEPTIONS))
     if overridden:
-        raise SystemExit('flags.krypton.gn reassigns args Helium already sets: ' +
+        raise SystemExit('Krypton\'s flags reassign args the upstream flags already set: ' +
                          ', '.join(overridden) + '. Helium takes precedence; remove them.')
     return text
+
+
+def _ensure_arm64_profile(source_tree):
+    """The prepared archive serves both processors but holds only x64's profile."""
+    name = (source_tree / 'chrome/build/win-arm64.pgo.txt').read_text(encoding=ENCODING).strip()
+    if not (source_tree / 'chrome/build/pgo_profiles' / name).is_file():
+        subprocess.run([
+            sys.executable, str(source_tree / 'tools/update_pgo_profiles.py'),
+            '--target=win-arm64', 'update',
+            '--gs-url-base=chromium-optimization-profiles/pgo_profiles',
+        ], check=True)
 
 
 def _ensure_pinned_x64_profile(source_tree, krypton_flags):
@@ -367,11 +379,11 @@ def main():
     sources = parser.add_mutually_exclusive_group()
     sources.add_argument(
         '--tarball', dest='tarball', action='store_true',
-        help='Download prepared Chromium archives (default for x64)')
+        help='Download prepared Chromium archives (default)')
     sources.add_argument(
         '--clone', dest='tarball', action='store_false',
-        help='Clone Chromium and prepare dependencies with gclient (default for ARM64)')
-    parser.set_defaults(tarball=None)
+        help='Clone Chromium and prepare dependencies with gclient')
+    parser.set_defaults(tarball=True)
     parser.add_argument(
         '--dev',
         action='store_true'
@@ -380,6 +392,9 @@ def main():
     parser.add_argument(
         '--resume', action='store_true',
         help='Skip prepare when the tree was prepared from the current inputs')
+    parser.add_argument(
+        '--fetch-only', action='store_true',
+        help='Download and check the source archives without unpacking them')
     parser.add_argument(
         '--prepare-only', action='store_true',
         help='Prepare the pinned source tree without configuring or compiling')
@@ -403,6 +418,8 @@ def main():
                         help='preparation checkpoint for a separately staged source tree')
     parser.add_argument('--sync-version', action='store_true',
                         help='sync only the release version in a prepared source tree')
+    parser.add_argument('--automatic-jobs', action='store_true',
+                        help='let links use every processor, for a machine that only builds')
     parser.add_argument('--krypton-ui-runtime', type=Path, metavar='DIR',
                         help='Use a complete, ABI/hash-verified prebuilt UI runtime')
     args = parser.parse_args()
@@ -414,10 +431,6 @@ def main():
     # Krypton: keep Ninja's automatic default; -j0 explicitly means unlimited.
     if args.thread_count is not None and args.thread_count < 0:
         parser.error('Build jobs must be nonnegative (-j0 means unlimited).')
-    if args.tarball is None:
-        args.tarball = not args.arm
-    if args.tarball and args.arm:
-        parser.error('the prepared Windows archive targets x64; use --clone for ARM64')
 
     # Set common variables
     source_tree = args.source_tree.resolve() if args.source_tree else layout.SOURCE_TREE
@@ -492,6 +505,8 @@ def main():
         except downloads.HashMismatchError as exc:
             get_logger().error('File checksum does not match: %s', exc)
             parser.exit(1)
+        if args.fetch_only:  # Krypton: a hosted build caches the archives first.
+            return
         get_logger().info('Unpacking downloads...')
         downloads.unpack_downloads(download_info, downloads_cache, None, source_tree, extractors)
 
@@ -664,12 +679,18 @@ def main():
             gn_flags += f'winsparkle_authenticode_org="{authenticode_org}"\n'
 
         # Krypton: retain approved settings for native builds.
-        krypton_flags = _krypton_gn_flags(gn_flags)
-        if not args.arm and not args.dev:
+        platform_files = [layout.KRYPTON_WINDOWS_FLAGS]
+        if not args.automatic_jobs:
+            platform_files.append(layout.KRYPTON_LOCAL_LINK_FLAGS)
+        if not args.arm:
+            platform_files.append(layout.KRYPTON_X64_FLAGS)
+        krypton_flags = _krypton_gn_flags(gn_flags, platform_files)
+        if args.automatic_jobs:
+            krypton_flags += f'\nkrypton_thinlto_jobs = {os.cpu_count()}\n'
+        if args.arm and not args.dev:
+            _ensure_arm64_profile(source_tree)
+        elif not args.dev:
             _ensure_pinned_x64_profile(source_tree, krypton_flags)
-        if args.arm:
-            krypton_flags = re.sub(r'^\s*use_(sse\w*|avx\w*|fma)\s*=.*$', '', krypton_flags,
-                                   flags=re.M)
         gn_flags += '\n' + krypton_flags
         if args.dev:
             gn_flags += '\nchrome_pgo_phase=0\nis_component_build=true\n'

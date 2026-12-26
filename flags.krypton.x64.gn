@@ -1,0 +1,18 @@
+# Krypton's GN args for Windows and Linux on x64: the x86-64-v3 (AVX2)
+# instruction set, appended last. Intel Macs keep Chromium's baseline.
+
+# Declared by patches/krypton/build/simd-and-max-optimization.patch.
+# use_aggressive_ext_opt and use_gvn_hoist, from the same patch, stay off:
+# neither has a demonstrated win on a browser workload, and use_gvn_hoist has
+# known miscompiles.
+use_sse3 = true
+use_sse41 = true
+use_sse42 = true
+use_avx = true
+use_avx2 = true
+use_avx512 = false
+use_fma = true
+
+# These need AVX2 at run time and exist only for x64.
+v8_enable_wasm_simd256_revec = true
+rtc_enable_avx2 = true
