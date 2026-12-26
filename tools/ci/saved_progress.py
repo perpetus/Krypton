@@ -24,6 +24,7 @@ import tarfile
 import time
 
 import ninja_deps
+import run_ninja
 import source_times
 from targets import OUTPUT, SOURCE, WORK, layout, parse, set_outputs
 import zstd_stream
@@ -71,6 +72,7 @@ def table_text(table):
 def save(target, path):
     if not (OUTPUT / 'build.ninja').is_file():
         raise SystemExit('Nothing to save: the build was never configured.')
+    run_ninja.stop_leftover(WORK)
     begin = time.monotonic()
     entries, cache = output_entries()
     log = OUTPUT / '.ninja_deps'

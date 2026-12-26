@@ -14,6 +14,7 @@ import time
 _STATUS = re.compile(r'^\[(\d+)/(\d+)\] ')
 _REPORT_EVERY = 60  # seconds between progress lines in the log
 _GRACE = 10 * 60  # Ninja waits for the commands it started.
+_RECORD = 'ninja.pid'  # beside the log, while Ninja runs
 
 
 @dataclass
@@ -37,16 +38,42 @@ def _interrupt(process):
     process.send_signal(signal.CTRL_BREAK_EVENT if os.name == 'nt' else signal.SIGINT)
 
 
-def _kill(process):
+def _kill(pid):
     if os.name == 'nt':
-        subprocess.run(['taskkill', '/T', '/F', '/PID', str(process.pid)], check=False)
+        subprocess.run(['taskkill', '/T', '/F', '/PID', str(pid)], check=False)
     else:
-        process.kill()
+        os.kill(pid, signal.SIGKILL)
+
+
+def stop_leftover(folder):
+    """End a Ninja that a cancelled step left running, so its files stop changing.
+
+    What it was making counts as unfinished: it has no entry in Ninja's logs.
+    """
+    record = folder / _RECORD
+    if not record.is_file():
+        return
+    pid = int(record.read_text(encoding='utf-8'))
+    record.unlink()
+    print(f'Stopping the Ninja that a cancelled step left running ({pid})', flush=True)
+    if os.name == 'nt':
+        _kill(pid)
+        return
+    try:
+        os.kill(pid, signal.SIGINT)
+        for _ in range(60):
+            time.sleep(1)
+            os.kill(pid, 0)
+        _kill(pid)
+    except ProcessLookupError:
+        pass  # It ended.
 
 
 def run(command, cwd, env, deadline, log):
     """Run command, echoing everything but routine progress."""
     process = _start(command, cwd, env)
+    record = log.with_name(_RECORD)
+    record.write_text(str(process.pid), encoding='utf-8')
     lines = queue.Queue()
 
     def read():
@@ -65,7 +92,7 @@ def run(command, cwd, env, deadline, log):
                 stopping = now
                 _interrupt(process)
             elif stopping and now >= stopping + _GRACE:
-                _kill(process)
+                _kill(process.pid)
                 break
             try:
                 line = lines.get(timeout=5)
@@ -88,6 +115,7 @@ def run(command, cwd, env, deadline, log):
                 failure.append(line.rstrip())
             print(line, end='', flush=True)
     code = process.wait()
+    record.unlink(missing_ok=True)
     if failures:
         return Result('failed', failures)
     if stopping is not None:

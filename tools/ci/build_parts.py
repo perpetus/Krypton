@@ -20,6 +20,7 @@ import tarfile
 import time
 
 import ninja_deps
+import run_ninja
 from saved_progress import (RESTORED, TABLES, add_text, apply_times, output_entries, read_times,
                             table_text)
 import source_times
@@ -45,6 +46,7 @@ def begin():
 
 
 def save(target, number, path):
+    run_ninja.stop_leftover(WORK)
     start = time.monotonic()
     before = read_times(_BEFORE)
     added = {name: moment for name, moment in _times().items() if before.get(name) != moment}
