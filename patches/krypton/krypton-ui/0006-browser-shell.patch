@@ -653,7 +653,7 @@
 +  dialog->SetButtons(static_cast<int>(ui::mojom::DialogButton::kOk));
 +  dialog->SetContentsView(
 +      std::make_unique<views::MessageBoxView>(base::UTF8ToUTF16(error)));
-+  views::DialogDelegate::CreateDialogWidget(std::move(dialog), nullptr, nullptr)
++  views::DialogDelegate::CreateDialogWidget(std::move(dialog), {}, {})
 +      ->Show();
 +  GetWidget()->Close();
 +}

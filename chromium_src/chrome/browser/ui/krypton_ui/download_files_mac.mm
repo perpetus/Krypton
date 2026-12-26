@@ -13,6 +13,7 @@
 #include "chrome/browser/icon_manager.h"
 #include "chrome/browser/ui/krypton_ui/download_files.h"
 #include "ui/gfx/image/image_skia.h"
+#include "ui/gfx/image/image_skia_rep.h"
 #include "ui/gfx/image/image_skia_util_mac.h"
 
 namespace krypton_ui {

@@ -61,6 +61,7 @@
 #include "ui/gfx/geometry/size.h"
 #include "ui/gfx/geometry/vector2d.h"
 #include "ui/gfx/image/image_skia_rep.h"
+#include "ui/gfx/native_ui_types.h"
 #include "ui/menus/simple_menu_model.h"
 #include "ui/views/widget/widget.h"
 #include "url/gurl.h"
@@ -269,7 +270,8 @@ gfx::Rect QuickWindowBounds(Profile& profile, bool address_only) {
       screen ? screen->GetCursorScreenPoint() : gfx::Point();
   auto* active = address_only ? FindMainWindow(profile) : nullptr;
   auto* window = active ? active->GetWindow() : nullptr;
-  const auto native_window = window ? window->GetNativeWindow() : nullptr;
+  const auto native_window =
+      window ? window->GetNativeWindow() : gfx::NativeWindow();
   auto monitor = screen ? screen->GetDisplayNearestPoint(cursor)
                         : display::Display();
   if (screen && native_window) {
@@ -303,7 +305,7 @@ gfx::Rect QuickWindowBounds(Profile& profile, bool address_only) {
 
 gfx::Size QuickWindowMinimumSize(const BrowserWindowInterface& browser) {
   auto* window = browser.GetWindow();
-  auto* view = window ? window->GetNativeWindow() : nullptr;
+  const auto view = window ? window->GetNativeWindow() : gfx::NativeWindow();
   auto* screen = display::Screen::Get();
   const auto work = screen ? (view ? screen->GetDisplayNearestWindow(view)
                                    : screen->GetPrimaryDisplay())
