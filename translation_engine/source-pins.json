@@ -55,11 +55,11 @@
   {
     "name": "pcre2",
     "repository": "PCRE2Project/pcre2",
-    "revision": "6f9d7c1373262c541324a16a358785b33ef116cf",
-    "url": "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.49/pcre2-10.49.zip",
-    "sha256": "40fa9173e167648fb872beaaeab667c8778eb37fabeefffa99a7753edb1a9479",
-    "size": 3188438,
+    "revision": "0553d50c83f3862d5100518110f83ff7f7fe3e49",
+    "url": "https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.50/pcre2-10.50.zip",
+    "sha256": "01d18a10d51559709ba14d2a295c87aa51092b35bfa2be797f038aa545718815",
+    "size": 3905456,
     "path": "pcre2",
-    "version": "pcre2-10.49"
+    "version": "pcre2-10.50"
   }
 ]

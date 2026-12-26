@@ -3,12 +3,8 @@
 # the terms of the GPL-3.0 license that can be found in the LICENSE file.
 
 declare_args() {
-  # Trial, for a development browser only. Runs the browser as krypton.exe and
-  # its child processes as krypton-helper.exe; chrome.exe only starts
-  # krypton.exe. Some graphics drivers keep one saved shader cache per program
-  # name and load all of it when a process starts drawing.
-  #
-  # setup, the installers and the updater still expect the browser to be
-  # chrome.exe. Never package a build that has this on.
-  krypton_program_names = false
+  # Run the browser and its child processes under distinct executable names.
+  # Setup and release packaging use this layout. The alternate setting is
+  # for local browser builds.
+  krypton_program_names = true
 }

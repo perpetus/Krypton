@@ -8,7 +8,7 @@
 
 namespace krypton_launch {
 
-// chrome.exe owns the start window and chrome.dll the browser, in one process.
+// chrome.exe owns the start window and krypton.dll the browser, in one process.
 // They share no code, so the browser finds the window by class and process and
 // drives it with posted messages. It never waits for an answer.
 //

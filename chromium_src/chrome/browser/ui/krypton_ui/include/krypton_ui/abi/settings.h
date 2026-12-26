@@ -39,14 +39,16 @@ enum KrSettingsControl {
   KR_SETTINGS_SEARCH_ENGINE,
   KR_SETTINGS_RELEASE_NOTES,
   KR_SETTINGS_ARCHIVE_INACTIVE_TABS = 8,
-  KR_SETTINGS_INBOX_PREVIEWS = 9
+  KR_SETTINGS_INBOX_PREVIEWS = 9,
+  KR_SETTINGS_LEGACY_INTERFACE = 10
 };
 enum KrBrowserSetting {
   KR_SETTING_STARTUP,
   KR_SETTING_ASK_DOWNLOAD,
   KR_SETTING_RELEASE_NOTES = 2, /* 0 off, 1 on */
   KR_SETTING_ARCHIVE_INACTIVE_TABS = 3,
-  KR_SETTING_INBOX_PREVIEWS = 4 /* 0 off, 1 on */
+  KR_SETTING_INBOX_PREVIEWS = 4,  /* 0 off, 1 on */
+  KR_SETTING_LEGACY_INTERFACE = 5 /* 0 off, 1 on; applies at the next start */
 };
 enum KrSettingsAction {
   KR_SETTINGS_ACTION_MAKE_DEFAULT,
@@ -72,7 +74,8 @@ enum KrSettingsAction {
   KR_SETTINGS_ACTION_CREDITS,
   KR_SETTINGS_ACTION_LICENSE,
   KR_SETTINGS_ACTION_BROWSER_SETTINGS,
-  KR_SETTINGS_ACTION_LOCAL_MODELS
+  KR_SETTINGS_ACTION_LOCAL_MODELS,
+  KR_SETTINGS_ACTION_RESTART /* offered only while a change needs a restart */
 };
 typedef struct KrSettingsSnapshot {
   uint32_t struct_size;
@@ -91,6 +94,9 @@ typedef struct KrSettingsSnapshot {
   uint32_t archive_inactive_tabs;
   /* Optional. False until the user turns inbox previews on. */
   bool inbox_previews;
+  /* Optional. Whether the next start loads the legacy interface module. The
+   * host offers KR_SETTINGS_ACTION_RESTART while another one is running. */
+  bool legacy_interface;
 } KrSettingsSnapshot;
 typedef struct KrSettingsEdit {
   uint32_t struct_size;

@@ -5,6 +5,7 @@ it before the profile instead of with the first window lets that work overlap
 profile loading. This is the earliest point with every browser thread running,
 and PostMainMessageLoopRun() shuts the module down from here on even if no
 window ever opens. The first window still reports a module that can't load.
+Local State, already loaded here, says which of the two interfaces to use.
 
 --- a/chrome/browser/chrome_browser_main.cc
 +++ b/chrome/browser/chrome_browser_main.cc
@@ -16,12 +17,13 @@ window ever opens. The first window still reports a module that can't load.
  #include "chrome/browser/ui/krypton_ui/module.h"
  #endif
  
-@@ -1852,6 +1853,9 @@
+@@ -1852,6 +1853,10 @@
  
  int ChromeBrowserMainParts::PreMainMessageLoopRunImpl() {
    TRACE_EVENT0("startup", "ChromeBrowserMainParts::PreMainMessageLoopRunImpl");
 +#if BUILDFLAG(ENABLE_KRYPTON_UI)
-+  krypton_ui::StartEarly(headless::IsHeadlessMode());
++  krypton_ui::StartEarly(headless::IsHeadlessMode(),
++                         *browser_process_->local_state());
 +#endif
  
  #if BUILDFLAG(IS_WIN)

@@ -8,17 +8,18 @@ No inference or page text is sent to a server; pack downloads need a host action
 
 --- a/components/translate/core/browser/translation_provider.h
 +++ b/components/translate/core/browser/translation_provider.h
-@@ -14,6 +14,9 @@
- #include "components/translate/core/common/translate_errors.h"
+@@ -16,6 +16,10 @@
  
  class GURL;
+ class PrefService;
++
 +namespace content {
 +class BrowserContext;
 +}
  
  namespace translate {
  
-@@ -123,6 +126,14 @@
+@@ -183,6 +187,14 @@
    virtual TranslationBatchLimits GetBatchLimits() const;
  
    virtual std::unique_ptr<TranslationSession> StartSession(const GURL& url) = 0;
@@ -83,7 +84,9 @@ No inference or page text is sent to a server; pack downloads need a host action
  }  // namespace translate
 --- a/components/on_device_translation/service/translate_kit_client.cc
 +++ b/components/on_device_translation/service/translate_kit_client.cc
-@@ -350,8 +350,9 @@
+@@ -348,10 +348,11 @@
+ std::optional<std::string> TranslateKitClient::TranslatorImpl::Translate(
+     const std::string& text) {
    CHECK(client_->translator_translate_func_);
 +  std::string output;
    if (client_->translator_translate_func_(
@@ -175,7 +178,7 @@ No inference or page text is sent to a server; pack downloads need a host action
    }
 --- a/third_party/blink/renderer/platform/runtime_enabled_features.json5
 +++ b/third_party/blink/renderer/platform/runtime_enabled_features.json5
-@@ -7102,7 +7102,7 @@
+@@ -7184,7 +7184,7 @@
      },
      {
        name: "TranslationAPI",
@@ -225,7 +228,7 @@ No inference or page text is sent to a server; pack downloads need a host action
  
  // Translate uses a bubble UI on desktop and the Message UI on Android (here)
  // and iOS (in ios/chrome/browser/translate/chrome_ios_translate_client.mm).
-@@ -534,6 +547,11 @@
+@@ -537,6 +550,11 @@
  // TranslateDriver::LanguageDetectionObserver implementation.
  void ChromeTranslateClient::OnLanguageDetermined(
      const translate::LanguageDetectionDetails& details) {

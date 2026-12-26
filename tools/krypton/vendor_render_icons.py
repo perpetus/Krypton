@@ -18,8 +18,8 @@ VENDOR = (Path(__file__).resolve().parents[2] / "chromium_src" /
 TARBALLS = {
     "lucide-static-1.86.0.tgz":
         "5c028c95218242e68cee6d1076756dc08bcf85283ea2321caebbcc7434bda681",
-    "simple-icons-16.39.0.tgz":
-        "8100207849683a5f4f7ae633283a67c4f8117a0810cda58492752f17d3b78234",
+    "simple-icons-16.41.0.tgz":
+        "1c3449241d3069e6cdb778f64477ac7e4ebc5fff3e315a46b06d5386eceb42c1",
 }
 
 

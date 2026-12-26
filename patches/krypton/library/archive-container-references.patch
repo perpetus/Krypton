@@ -18,7 +18,7 @@ Include archived tabs when checking container partition references.
      "//chrome/browser/ui/tabs",
      "//chrome/common",
      "//chrome/common:buildflags",
-@@ -34,6 +36,9 @@
+@@ -35,6 +37,9 @@
      "//content/public/browser",
      "//crypto",
    ]
@@ -57,11 +57,11 @@ Include archived tabs when checking container partition references.
  #include <memory>
 +#include <optional>
  #include <utility>
+ #include <variant>
  #include <vector>
- 
-@@ -19,6 +20,10 @@
- #include "base/task/thread_pool.h"
+@@ -21,6 +22,10 @@
  #include "base/types/to_address.h"
+ #include "brave/browser/containers/container_specifier_utils.h"
  #include "brave/components/containers/content/browser/storage_partition_utils.h"
 +#include "chrome/browser/ui/krypton_ui/buildflags.h"
 +#if BUILDFLAG(ENABLE_KRYPTON_UI)
@@ -70,7 +70,7 @@ Include archived tabs when checking container partition references.
  #include "chrome/browser/profiles/profile.h"
  #include "chrome/browser/ui/tab_contents/tab_contents_iterator.h"
  #include "chrome/common/buildflags.h"
-@@ -181,6 +186,10 @@
+@@ -203,6 +208,10 @@
  void ContainersServiceDelegate::GetReferencedContainerIds(
      OnReferencedContainerIdsReadyCallback callback) {
    on_referenced_container_ids_loaded_ = std::move(callback);
@@ -81,7 +81,7 @@ Include archived tabs when checking container partition references.
  
    // Last-session and tab-restore work proceeds in parallel; each path calls
    // MaybeRunOnReferencedContainerIdsLoaded() when its prerequisite is
-@@ -320,6 +329,33 @@
+@@ -342,6 +351,33 @@
    if (!tab_restore_ready || !last_session_ready) {
      return;
    }

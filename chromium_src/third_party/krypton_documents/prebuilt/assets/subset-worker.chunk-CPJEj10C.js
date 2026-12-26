@@ -1,0 +1,1 @@
+import{n,r}from"./chunk-EIO257PC-DpURm1o4.js";import"./easel-Nk7IgNoB.js";var e=import.meta.url?new URL(import.meta.url):void 0;typeof window>`u`&&typeof self<`u`&&(self.onmessage=async e=>{switch(e.data.command){case n.Subset:let t=await r(e.data.arrayBuffer,e.data.codePoints);self.postMessage(t,{transfer:[t]})}});export{e as WorkerUrl};

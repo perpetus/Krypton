@@ -7,8 +7,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $repository = Split-Path $PSScriptRoot -Parent
-$browserPath = Join-Path $repository 'build/src/out/Default/chrome.exe'
-$modulePath = Join-Path $repository 'build/src/out/Default/krypton_ui.dll'
+$browserPath = Join-Path $repository 'build/src/out/Default/krypton.exe'
+$modulePath = Join-Path $repository 'build/src/out/Default/ui.dll'
 if (-not (Test-Path -LiteralPath $browserPath) -or
     -not (Test-Path -LiteralPath $modulePath)) {
   throw 'Build the Release browser and stage KryptonUI before verification.'

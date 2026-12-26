@@ -5,7 +5,7 @@
  * Krypton UI contract.
  *
  * The only interface between the Krypton browser host and a platform
- * UI module (krypton_ui.dll on Windows, a framework on macOS later). Plain C
+ * UI module (a DLL on Windows, a framework on macOS later). Plain C
  * so the host never needs the module's language, compiler or C++ standard.
  *
  * Model: state in, intents out.

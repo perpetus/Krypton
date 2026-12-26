@@ -22,6 +22,7 @@
 #include "chrome/browser/helium_noise/helium_noise_settings.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/chrome_pages.h"
 #include "chrome/browser/ui/krypton_ui/browser_adapter.h"
 #include "chrome/browser/ui/krypton_ui/native_location_bar.h"
 #include "krypton_ui/abi/menus.h"
@@ -158,7 +159,6 @@ class SiteInfoMenu final : public MenuPart,
         WebContentsObserver(tab.GetContents()),
         browser_(browser),
         page_url_(tab.GetContents()->GetLastCommittedURL()),
-        origin_(url::Origin::Create(page_url_).Serialize()),
         connection_(this, state_),
         noise_(this, state_),
         cookies_(this, state_),
@@ -458,7 +458,6 @@ class SiteInfoMenu final : public MenuPart,
   State state_;
   const raw_ref<BrowserWindowInterface> browser_;
   const GURL page_url_;
-  const std::string origin_;
   MenuPart connection_, noise_, cookies_, permissions_, devices_, data_;
   std::unique_ptr<ChromePageInfoUiDelegate> ui_delegate_;
   std::unique_ptr<PageInfo> presenter_;
@@ -861,12 +860,9 @@ void SiteInfoMenu::ExecuteCommand(int id, int) {
         ResetPermissions();
         break;
       case kSiteSettings:
-        if (auto* view = BrowserView::GetBrowserViewForBrowser(&*browser_);
-            view && view->krypton_ui())
-          if (const auto* api = view->krypton_ui()->session().api())
-            api->show_site_permissions(api->self,
-                                       {origin_.data(), origin_.size()});
-        break;
+        // The page opens in a new tab, which can retire this menu.
+        chrome::ShowSiteSettings(&*browser_, page_url_);
+        return;
     }
   if (Current())
     Refresh();

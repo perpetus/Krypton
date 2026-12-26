@@ -38,8 +38,12 @@ FONT_FILES = {
         182180, '3c9102733d96af218ea12aab89fd2c04a6d3c2bee9acf37057fc9b29139b451b'),
 }
 
+# The browser loads one interface module per process and offers the other in
+# Settings, so both always ship.
+MODULES = ('ui.dll', 'ui_legacy.dll')
+
 RUNTIME_FILES = (
-    Path('krypton_ui.dll'),
+    *(Path(name) for name in MODULES),
     Path('Microsoft.WindowsAppRuntime.Bootstrap.dll'),
     *(Path(name) for name in FONT_FILES),
 )
@@ -54,7 +58,7 @@ def verify_contract(vendored: Path, checkout: Path) -> None:
 
 
 def verify_runtime(directory: Path) -> dict[str, str]:
-    """Require both runtime DLLs and the pinned font files and notices."""
+    """Require the runtime DLLs and the pinned font files and notices."""
     hashes = {}
     for relative in RUNTIME_FILES:
         path = directory / relative

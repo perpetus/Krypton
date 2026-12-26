@@ -84,6 +84,7 @@ krypton/krypton-ui/0033-command-launcher.patch
 krypton/krypton-ui/0034-local-documents.patch
 krypton/krypton-ui/0035-crash-restore-essentials.patch
 krypton/translation/0001-local-bergamot.patch
+krypton/translation/0002-translation-setup.patch
 krypton/speech/0001-local-moonshine.patch
 krypton/speech/0002-sandboxed-model-files.patch
 krypton/speech/0003-installed-speech-preload.patch
@@ -95,6 +96,8 @@ krypton/performance/0003-windows-battery-settings.patch
 krypton/performance/0004-windows-filter-update-policy.patch
 krypton/performance/0005-protect-picture-in-picture-from-freezing.patch
 krypton/performance/0006-release-crashpad-process.patch
+krypton/performance/0007-prioritize-loading-pages.patch
+krypton/performance/0008-faster-connections.patch
 krypton/agent/0001-actor-task-client.patch
 krypton/agent/0002-agent-bridge-build.patch
 krypton/agent/0003-krypton-actor-scope.patch
@@ -157,5 +160,14 @@ krypton/startup/no-hard-fault-query.patch
 krypton/startup/startup-shaders.patch
 krypton/krypton-ui/0059-search-tabs-in-kryptonui.patch
 krypton/krypton-ui/0060-readable-recently-closed-list.patch
+krypton/krypton-ui/0061-release-activation-of-hidden-floating-video.patch
+krypton/krypton-ui/0062-legacy-interface-preference.patch
+krypton/krypton-ui/0063-new-tabs-at-top.patch
+krypton/krypton-ui/0064-clear-focus-before-detaching-page.patch
 krypton/program-names/browser-name.patch
 krypton/program-names/helper-name.patch
+krypton/program-names/library-name.patch
+krypton/program-names/setup-names.patch
+krypton/services/preserve-web-push-default.patch
+krypton/services/preserve-connectivity-settings.patch
+krypton/containers/preserve-menu-icons.patch

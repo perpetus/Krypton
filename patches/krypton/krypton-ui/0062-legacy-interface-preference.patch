@@ -1,0 +1,24 @@
+Register the choice between the current and the legacy interface.
+
+Krypton ships two interface modules and loads one of them per start. The choice
+applies to the whole browser and is needed before any profile loads, so it's a
+Local State preference.
+
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -7,6 +7,7 @@
+ 
+ #include "chrome/browser/ui/krypton_ui/buildflags.h"
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
++#include "chrome/browser/ui/krypton_ui/interface_prefs.h"
+ #include "chrome/browser/ui/krypton_ui/layout_prefs.h"
+ #include "chrome/browser/ui/krypton_ui/release_notes_prefs.h"
+ #endif
+@@ -1804,6 +1805,7 @@
+   registry->RegisterBooleanPref(krypton_ui::kShowReleaseNotesPref, true);
+   registry->RegisterStringPref(krypton_ui::kLastReleaseNotesVersionPref,
+                                std::string());
++  registry->RegisterBooleanPref(krypton_ui::kLegacyInterfacePref, false);
+ #endif
+   krypton::privacy::RegisterLocalState(registry);
+   // Call outs to individual subsystems that register Local State (browser-wide)

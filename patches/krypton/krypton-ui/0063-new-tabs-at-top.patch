@@ -1,0 +1,34 @@
+Open tabs that no page opened at the top of a vertical tab list.
+
+A vertical list has its New Tab row above the tabs, so a tab at the end can
+open far from it, or out of view. Page links keep their place beside the page
+and explicit positions are respected. Closing a new tab still returns to the
+tab it was opened from.
+
+--- a/chrome/browser/ui/navigator/browser_navigator.cc
++++ b/chrome/browser/ui/navigator/browser_navigator.cc
+@@ -10,6 +10,7 @@
+ #include "chrome/browser/ui/krypton_ui/container_navigation.h"
+ #include "chrome/browser/ui/krypton_ui/multi_page_commands.h"
+ #include "chrome/browser/ui/krypton_ui/multi_page_session.h"
++#include "chrome/browser/ui/krypton_ui/new_tab_position.h"
+ #endif
+ 
+ #include <algorithm>
+@@ -1155,6 +1156,16 @@
+       if (source_browser != params->browser) {
+         params->tabstrip_index = params->browser->GetTabStripModel()->count();
+       }
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++      if (const auto index = krypton_ui::GetNewTabIndex(*params)) {
++        params->tabstrip_index = *index;
++        // The tab strip only does this for a typed tab at its end.
++        if (ui::PageTransitionTypeIncludingQualifiersIs(
++                params->transition, ui::PAGE_TRANSITION_TYPED)) {
++          params->tabstrip_add_types |= AddTabTypes::ADD_INHERIT_OPENER;
++        }
++      }
++#endif
+ 
+       // If some non-default value is set for the index, we should tell the
+       // TabStripModel to respect it.

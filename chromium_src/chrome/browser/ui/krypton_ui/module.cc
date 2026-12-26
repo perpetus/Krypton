@@ -26,6 +26,40 @@ Module& Module::Get() {
   return *module;
 }
 
+void Module::PreferLegacy(bool legacy) {
+  DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
+  if (!attempted_) {
+    legacy_ = legacy;
+  }
+}
+
+std::string Module::Load(const base::FilePath& path) {
+  const HMODULE handle = ::LoadLibraryExW(
+      path.value().c_str(), nullptr,
+      LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+  if (!handle) {
+    return base::StringPrintf(
+        "Cannot load KryptonUI (Windows error %lu). Repair the installation "
+        "and verify the Windows App Runtime prerequisite.",
+        ::GetLastError());
+  }
+  const RuntimeExports exports{
+      reinterpret_cast<KrUiIsSupportedFn>(
+          ::GetProcAddress(handle, "kr_ui_is_supported")),
+      reinterpret_cast<KrUiCreateFn>(::GetProcAddress(handle, "kr_ui_create")),
+      reinterpret_cast<KrUiPlatformNameFn>(
+          ::GetProcAddress(handle, "kr_ui_platform_name")),
+      reinterpret_cast<KrUiShutdownFn>(
+          ::GetProcAddress(handle, "kr_ui_shutdown")),
+  };
+  std::string error(ValidateExports(exports));
+  if (error.empty()) {
+    module_ = handle;
+    exports_ = exports;
+  }
+  return error;
+}
+
 base::expected<void, std::string> Module::Initialize() {
   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
   TRACE_EVENT0("browser", "KryptonUI.Initialize");
@@ -36,33 +70,20 @@ base::expected<void, std::string> Module::Initialize() {
     attempted_ = true;
     krypton_launch::MarkLaunch(krypton_launch::kMarkUiLoadBegin);
     base::FilePath directory;
-    // DIR_MODULE is the directory of chrome.dll in an installed versioned
+    // DIR_MODULE is the directory of krypton.dll in an installed versioned
     // binary directory, and of the host executable in a static developer build.
     if (!base::PathService::Get(base::DIR_MODULE, &directory)) {
       initialization_error_ = "Cannot locate Krypton's binary directory.";
     } else {
-      const auto path = directory.Append(FILE_PATH_LITERAL("krypton_ui.dll"));
-      module_ = ::LoadLibraryExW(
-          path.value().c_str(), nullptr,
-          LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
-      if (!module_) {
-        initialization_error_ = base::StringPrintf(
-            "Cannot load KryptonUI (Windows error %lu). Repair the "
-            "installation "
-            "and verify the Windows App Runtime prerequisite.",
-            ::GetLastError());
-      } else {
-        exports_ = {
-            reinterpret_cast<KrUiIsSupportedFn>(
-                ::GetProcAddress(module_, "kr_ui_is_supported")),
-            reinterpret_cast<KrUiCreateFn>(
-                ::GetProcAddress(module_, "kr_ui_create")),
-            reinterpret_cast<KrUiPlatformNameFn>(
-                ::GetProcAddress(module_, "kr_ui_platform_name")),
-            reinterpret_cast<KrUiShutdownFn>(
-                ::GetProcAddress(module_, "kr_ui_shutdown")),
-        };
-        initialization_error_ = ValidateExports(exports_);
+      const auto path = [&directory](bool legacy) {
+        return directory.Append(legacy ? FILE_PATH_LITERAL("ui_legacy.dll")
+                                       : FILE_PATH_LITERAL("ui.dll"));
+      };
+      initialization_error_ = Load(path(legacy_));
+      // The other interface is better than a browser that can't open a window.
+      if (!initialization_error_.empty() && Load(path(!legacy_)).empty()) {
+        legacy_ = !legacy_;
+        initialization_error_.clear();
       }
     }
     krypton_launch::MarkLaunch(krypton_launch::kMarkUiLoadEnd);

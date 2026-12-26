@@ -201,7 +201,7 @@ class Session final : public translate::PlainTextTranslationSession,
 class Provider final : public translate::TranslationProvider {
  public:
   bool IsAvailable() const override { return Installer::Get() != nullptr; }
-  bool IsOnDevice() const override { return true; }
+  bool SendsTextOffDevice() const override { return false; }
   translate::TranslationBatchLimits GetBatchLimits() const override {
     return {16, 2000};
   }

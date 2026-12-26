@@ -71,6 +71,9 @@ enum KrLayoutFlags {
   KR_LAYOUT_MINIMAL_MARGINS = 1u << 25,
   /* Match a docked top bar to the active page when its color is known. */
   KR_LAYOUT_SEAMLESS_TOOLBAR = 1u << 26,
+  /* Vertical tab lists: a new tab goes after the existing ones. Zero opens it
+   * at the top. Tabs opened from a page always stay next to that page. */
+  KR_LAYOUT_NEW_TABS_AT_END = 1u << 27,
 };
 
 typedef struct KrLayoutPrefs {

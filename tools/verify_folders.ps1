@@ -21,7 +21,7 @@ $preferences = Join-Path $directory 'Preferences'
   }
   browser = @{ check_default_browser = $false }
 } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $preferences -Encoding utf8
-$browserPath = Join-Path $repository 'build/src/out/Default/chrome.exe'
+$browserPath = Join-Path $repository 'build/src/out/Default/krypton.exe'
 $log = Join-Path $repository "build/folders-$suffix.log"
 $browser = $null
 function Find-Control([string]$Name, [int]$ProcessId) {

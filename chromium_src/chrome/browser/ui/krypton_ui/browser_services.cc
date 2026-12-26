@@ -12,6 +12,7 @@
 #include "chrome/browser/download/download_prefs.h"
 #include "chrome/browser/importer/external_process_importer_host.h"
 #include "chrome/browser/importer/importer_list.h"
+#include "chrome/browser/lifetime/application_lifetime.h"
 #include "chrome/browser/prefs/session_startup_pref.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profiles_state.h"
@@ -19,7 +20,9 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/krypton_ui/browser_service_model.h"
 #include "chrome/browser/ui/krypton_ui/inbox_prefs.h"
+#include "chrome/browser/ui/krypton_ui/interface_prefs.h"
 #include "chrome/browser/ui/krypton_ui/local_model_settings.h"
+#include "chrome/browser/ui/krypton_ui/module.h"
 #include "chrome/browser/ui/krypton_ui/release_notes_prefs.h"
 #include "chrome/browser/ui/krypton_ui/tab_archive_prefs.h"
 #include "chrome/browser/ui/krypton_ui/window_session.h"
@@ -138,7 +141,8 @@ void BrowserServices::UpdateObservation() {
       }
       local_prefs_.Init(g_browser_process->local_state());
       local_prefs_.Add(prefs::kBrowserAddPersonEnabled, changed);
-    local_prefs_.Add(kShowReleaseNotesPref, changed);
+      local_prefs_.Add(kShowReleaseNotesPref, changed);
+      local_prefs_.Add(kLegacyInterfacePref, changed);
       local_prefs_.Add(prefs::kDefaultBrowserSettingEnabled,
                        base::BindRepeating(&BrowserServices::QueryDefault,
                                            base::Unretained(this)));
@@ -167,7 +171,7 @@ void BrowserServices::PublishSettings() {
   value.struct_size = sizeof(value);
   value.revision = ++snapshot_revision_;
   value.controls = Bit(KR_SETTINGS_VERSION);
-  for (uint32_t action = 0; action <= KR_SETTINGS_ACTION_LOCAL_MODELS;
+  for (uint32_t action = 0; action <= KR_SETTINGS_ACTION_RESTART;
        ++action) {
     if (ActionAllowed(action))
       value.actions |= Bit(action);
@@ -193,6 +197,8 @@ void BrowserServices::PublishSettings() {
     value.inbox_previews = InboxPreviewsActive(prefs);
     if (Managed(local_state, kShowReleaseNotesPref))
       value.managed |= Bit(KR_SETTINGS_RELEASE_NOTES);
+    value.controls |= Bit(KR_SETTINGS_LEGACY_INTERFACE);
+    value.legacy_interface = local_state.GetBoolean(kLegacyInterfacePref);
     value.controls |=
         Bit(KR_SETTINGS_PROFILE) | Bit(KR_SETTINGS_DEFAULT_BROWSER) |
         Bit(KR_SETTINGS_DOWNLOAD_LOCATION) | Bit(KR_SETTINGS_ASK_DOWNLOAD);
@@ -259,7 +265,7 @@ KrResult BrowserServices::EditSetting(const KrSettingsEdit& edit) {
                              : edit.setting == KR_SETTING_STARTUP ? 2u
                                                                   : 1u;
   if (!settings_visible_ || !observing_ || !edit.request_id ||
-      edit.setting > KR_SETTING_INBOX_PREVIEWS ||
+      edit.setting > KR_SETTING_LEGACY_INTERFACE ||
       edit.value > max_value) {
     return KR_ERR_INVALID_ARGUMENT;
   }
@@ -303,6 +309,11 @@ void BrowserServices::ApplySetting(KrSettingsEdit edit) {
              settings_section_ == KR_SETTINGS_APPEARANCE) {
     SetInboxPreviewsActive(*prefs, edit.value != 0);
     result = KR_OK;
+  } else if (edit.setting == KR_SETTING_LEGACY_INTERFACE &&
+             settings_section_ == KR_SETTINGS_APPEARANCE) {
+    g_browser_process->local_state()->SetBoolean(kLegacyInterfacePref,
+                                                 edit.value != 0);
+    result = KR_OK;
   } else if (edit.setting == KR_SETTING_RELEASE_NOTES &&
              settings_section_ == KR_SETTINGS_ABOUT) {
     auto* local_state = g_browser_process->local_state();
@@ -316,7 +327,7 @@ void BrowserServices::ApplySetting(KrSettingsEdit edit) {
 }
 
 bool BrowserServices::ActionAllowed(uint32_t action) const {
-  if (action > KR_SETTINGS_ACTION_LOCAL_MODELS)
+  if (action > KR_SETTINGS_ACTION_RESTART)
     return false;
   const bool regular =
       !profile_->IsOffTheRecord() && !profile_->IsGuestSession();
@@ -334,6 +345,10 @@ bool BrowserServices::ActionAllowed(uint32_t action) const {
       return regular;
     case KR_SETTINGS_ACTION_LOCAL_MODELS:
       return regular && !models_;
+    case KR_SETTINGS_ACTION_RESTART:
+      return regular && Module::Get().legacy() !=
+                            g_browser_process->local_state()->GetBoolean(
+                                kLegacyInterfacePref);
     default:
       return SettingsDestination(action).has_value();
   }
@@ -380,6 +395,12 @@ void BrowserServices::RunAction(uint64_t request, uint32_t action) {
         action == KR_SETTINGS_ACTION_ADD_PROFILE
             ? ProfilePicker::EntryPoint::kProfileMenuAddNewProfile
             : ProfilePicker::EntryPoint::kProfileMenuManageProfiles));
+  } else if (action == KR_SETTINGS_ACTION_RESTART) {
+    // Later, so the reply below arrives before this window starts closing.
+    if (!session_->Defer(base::BindOnce(&chrome::AttemptRestart))) {
+      Complete(request, KR_ERR_UNSUPPORTED);
+      return;
+    }
   } else if (const auto url = SettingsDestination(action)) {
     // Deliberately do not call ShowSettings[SubPage]: that function redirects
     // supported paths back into the native window.

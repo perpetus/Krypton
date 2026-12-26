@@ -6,6 +6,7 @@ are candidates for removal. Unchanged files retain their timestamps; changed
 inputs receive the time of installation so Ninja invalidates generated outputs.
 The top-level out/ tree is never copied or removed; nested package out/
 directories are inputs.
+Use --external-prepared for a verified source tree on another volume.
 """
 
 import argparse
@@ -89,13 +90,28 @@ def old_archive_files(archives, cache=None):
     return wanted
 
 
-def sync(prepared, active, old_files, report_dir):
+def _source_trees(prepared, active, *, external_prepared):
+    if external_prepared and (prepared.is_symlink() or prepared.is_junction()):
+        raise ValueError('External prepared source root must not be a link or junction')
     prepared, active = prepared.resolve(), active.resolve()
     allowed = layout.BUILD_DIR.resolve()
-    if not prepared.is_relative_to(allowed) or not active.is_relative_to(allowed):
+    if not active.is_relative_to(allowed) or (
+            not external_prepared and not prepared.is_relative_to(allowed)):
         raise ValueError('Both source trees must be inside this repository build directory')
     if prepared.is_relative_to(active) or active.is_relative_to(prepared):
         raise ValueError('Prepared and active source trees must not overlap')
+    if external_prepared:
+        version = (prepared / 'chrome/VERSION').read_text(encoding='utf-8')
+        fields = dict(line.split('=', 1) for line in version.splitlines() if '=' in line)
+        engine = '.'.join(fields.get(key, '') for key in ('MAJOR', 'MINOR', 'BUILD', 'PATCH'))
+        if engine != layout.chromium_version() or not (prepared / 'BUILD.gn').is_file():
+            raise ValueError('External prepared source does not match the pinned engine')
+    return prepared, active
+
+
+def sync(prepared, active, old_files, report_dir, *, external_prepared=False):
+    prepared, active = _source_trees(prepared, active, external_prepared=external_prepared)
+    allowed = layout.BUILD_DIR.resolve()
     report_dir = report_dir.resolve()
     if not report_dir.is_relative_to(allowed) or report_dir.is_relative_to(active):
         raise ValueError('Sync reports must be outside the active source tree, under build/')
@@ -211,6 +227,8 @@ def sync(prepared, active, old_files, report_dir):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--prepared', required=True, type=Path)
+    parser.add_argument('--external-prepared', action='store_true',
+                        help='Allow a verified prepared source tree outside the build directory')
     parser.add_argument('--prepared-state', required=True, type=Path)
     parser.add_argument('--old-archive', required=True, type=Path, action='append')
     parser.add_argument('--report-dir', required=True, type=Path)
@@ -222,13 +240,16 @@ def main():
     state = json.loads(args.prepared_state.read_text(encoding='utf-8'))
     if state['prepare'] != build._prepare_fingerprint():
         parser.error('prepared inputs changed; verify the stage and refresh its checkpoint first')
+    if args.external_prepared:
+        _source_trees(args.prepared, layout.SOURCE_TREE, external_prepared=True)
     print('Loading old archive manifests for bounded obsolete-file cleanup.', flush=True)
     report = args.report_dir.resolve()
     if not report.is_relative_to(layout.BUILD_DIR.resolve()) or report.is_relative_to(layout.SOURCE_TREE.resolve()):
         parser.error('sync reports must be outside the active source tree, under build/')
     report.mkdir(parents=True, exist_ok=True)
     obsolete = old_archive_files(args.old_archive, report / 'old-source-manifest.json')
-    sync(args.prepared, layout.SOURCE_TREE, obsolete, args.report_dir)
+    sync(args.prepared, layout.SOURCE_TREE, obsolete, args.report_dir,
+         external_prepared=args.external_prepared)
     # A valid checkpoint is written only after source and tracking verification.
     build._write_state(prepare=state['prepare'])
 

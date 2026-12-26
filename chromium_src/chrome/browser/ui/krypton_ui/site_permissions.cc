@@ -8,26 +8,24 @@
 #include <vector>
 
 #include "base/functional/bind.h"
-#include "base/functional/callback_helpers.h"
 #include "base/strings/utf_string_conversions.h"
-#include "chrome/browser/content_settings/host_content_settings_map_factory.h"
-#include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/chrome_pages.h"
 #include "chrome/browser/ui/krypton_ui/browser_adapter.h"
 #include "chrome/browser/ui/krypton_ui/native_location_bar.h"
 #include "chrome/browser/ui/krypton_ui/window_session.h"
-#include "chrome/browser/ui/page_info/chrome_page_info_delegate.h"
-#include "chrome/browser/ui/page_info/chrome_page_info_ui_delegate.h"
+#include "chrome/browser/ui/singleton_tabs.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
-#include "components/content_settings/core/browser/permission_settings_registry.h"
+#include "chrome/common/webui_url_constants.h"
+#include "components/content_settings/core/common/content_settings_types.h"
 #include "components/permissions/permission_request.h"
 #include "components/permissions/permission_uma_constants.h"
 #include "components/permissions/permission_util.h"
 #include "components/permissions/request_type.h"
 #include "components/tabs/public/tab_interface.h"
-#include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/web_contents.h"
+#include "url/gurl.h"
 #include "url/origin.h"
 
 namespace krypton_ui {
@@ -63,50 +61,6 @@ uint32_t Kind(ContentSettingsType type) {
     default:
       return KR_PERMISSION_OTHER;
   }
-}
-uint32_t Setting(const PageInfo::PermissionInfo& value) {
-  if (!value.setting) {
-    return KR_PERMISSION_DEFAULT;
-  }
-  if (const auto* setting = std::get_if<ContentSetting>(&*value.setting)) {
-    return static_cast<uint32_t>(*setting);
-  }
-  const auto* info =
-      content_settings::PermissionSettingsRegistry::GetInstance()->Get(
-          value.type);
-  if (info && info->delegate().IsBlocked(*value.setting)) {
-    return KR_PERMISSION_BLOCK;
-  }
-  if (info && info->delegate().IsAnyPermissionAllowed(*value.setting)) {
-    return KR_PERMISSION_ALLOW;
-  }
-  return KR_PERMISSION_ASK;
-}
-uint32_t Choices(const PageInfo::PermissionInfo& value,
-                 ChromePageInfoUiDelegate& ui) {
-  const auto* info =
-      content_settings::PermissionSettingsRegistry::GetInstance()->Get(
-          value.type);
-  uint32_t choices = 1u << KR_PERMISSION_DEFAULT;
-  if (!info) {
-    return choices;
-  }
-  for (auto setting : {CONTENT_SETTING_ALLOW, CONTENT_SETTING_BLOCK,
-                       CONTENT_SETTING_ASK, CONTENT_SETTING_SESSION_ONLY}) {
-    if ((setting == CONTENT_SETTING_ALLOW && !ui.ShouldShowAllow(value.type)) ||
-        (setting == CONTENT_SETTING_ASK && !ui.ShouldShowAsk(value.type))) {
-      continue;
-    }
-    if (setting == CONTENT_SETTING_SESSION_ONLY &&
-        !std::holds_alternative<ContentSetting>(value.default_setting)) {
-      continue;
-    }
-    const auto converted = info->delegate().ToPermissionSetting(setting);
-    if (info->delegate().IsValid(converted)) {
-      choices |= 1u << static_cast<uint32_t>(setting);
-    }
-  }
-  return choices;
 }
 
 class NativePermissionPrompt final : public permissions::PermissionPrompt {
@@ -150,234 +104,27 @@ SitePermissions::SitePermissions(BrowserWindowInterface& browser,
     : browser_(browser), session_(session) {}
 SitePermissions::~SitePermissions() {
   DismissPrompt(prompt_);
-  Close(false);
 }
-bool SitePermissions::TargetValid() const {
-  return web_contents() &&
-         browser_->GetTabStripModel()->GetActiveWebContents() ==
-             web_contents() &&
-         web_contents()->GetLastCommittedURL() == page_url_ &&
-         url::Origin::Create(page_url_).Serialize() == origin_;
+void SitePermissions::OpenSettings(std::string origin) {
+  std::ignore = session_->Defer(
+      base::BindOnce(&SitePermissions::ApplyOpenSettings,
+                     weak_factory_.GetWeakPtr(), std::move(origin)));
 }
-void SitePermissions::Visibility(std::string origin, bool visible) {
-  const auto request = ++visibility_request_;
-  std::ignore = session_->Defer(base::BindOnce(
-      &SitePermissions::ApplyVisibility, weak_factory_.GetWeakPtr(),
-      std::move(origin), visible, request));
-}
-void SitePermissions::ApplyVisibility(std::string origin,
-                                      bool visible,
-                                      uint64_t request) {
-  if (request != visibility_request_) {
+void SitePermissions::ApplyOpenSettings(std::string origin) {
+  // An interface that opened a window of its own for this closes it.
+  if (const auto* api = session_->api();
+      api && KR_HAS_SLOT(api, KrShellUI, dismiss_site_permissions) &&
+      api->dismiss_site_permissions) {
+    api->dismiss_site_permissions(api->self);
+  }
+  if (const GURL url(origin); url.is_valid()) {
+    chrome::ShowSiteSettings(&*browser_, url);
     return;
   }
-  if (!visible) {
-    if (origin.empty() || origin == origin_) {
-      Close(false);
-    }
-    return;
-  }
-  auto* contents = browser_->GetTabStripModel()->GetActiveWebContents();
-  if (!contents || !contents->GetLastCommittedURL().SchemeIsHTTPOrHTTPS()) {
-    Close(true);
-    return;
-  }
-  const auto current =
-      url::Origin::Create(contents->GetLastCommittedURL()).Serialize();
-  if (origin.empty()) {
-    if (const auto* api = session_->api()) {
-      api->show_site_permissions(api->self, Borrow(current));
-    }
-    return;
-  }
-  if (origin != current) {
-    Close(true);
-    return;
-  }
-  Close(false);
-  origin_ = current;
-  page_url_ = contents->GetLastCommittedURL();
-  Observe(contents);
-  ui_delegate_ =
-      std::make_unique<ChromePageInfoUiDelegate>(contents, page_url_);
-  presenter_ = std::make_unique<PageInfo>(
-      std::make_unique<ChromePageInfoDelegate>(contents), contents, page_url_);
-  settings_observation_.Observe(
-      HostContentSettingsMapFactory::GetForProfile(browser_->GetProfile()));
-  presenter_->InitializeUiState(this, base::DoNothing());
-}
-void SitePermissions::Close(bool dismiss_surface) {
-  ++generation_;
-  refresh_pending_ = false;
-  settings_observation_.Reset();
-  Observe(nullptr);
-  if (const auto* api = session_->api()) {
-    for (const auto& [id, value] : permissions_) {
-      api->remove_site_permission(api->self, id);
-    }
-    if (dismiss_surface) {
-      if (KR_HAS_SLOT(api, KrShellUI, dismiss_site_permissions) &&
-          api->dismiss_site_permissions) {
-        api->dismiss_site_permissions(api->self);
-      }
-    }
-  }
-  permissions_.clear();
-  objects_.clear();
-  if (presenter_) {
-    presenter_->OnUIClosing(nullptr);
-  }
-  presenter_.reset();
-  ui_delegate_.reset();
-  origin_.clear();
-  page_url_ = GURL();
-}
-void SitePermissions::SetPermissionInfo(const PermissionInfoList& values,
-                                        ChosenObjectInfoList objects) {
-  const auto* api = session_->api();
-  if (!api || !TargetValid()) {
-    return;
-  }
-  objects_ = std::move(objects);
-  base::flat_map<KrPermissionId, PageInfo::PermissionInfo> next;
-  for (const auto& value : values) {
-    const auto previous =
-        std::ranges::find_if(permissions_, [&](const auto& entry) {
-          return entry.second.type == value.type &&
-                 entry.second.requesting_origin == value.requesting_origin;
-        });
-    const auto id =
-        previous == permissions_.end() ? ++next_id_ : previous->first;
-    const auto label =
-        base::UTF16ToUTF8(PageInfoUI::PermissionTypeToUIString(value.type));
-    const auto description = base::UTF16ToUTF8(
-        PageInfoUI::PermissionStateToUIString(ui_delegate_.get(), value));
-    const KrSitePermission item{
-        sizeof(item),
-        id,
-        Borrow(origin_),
-        Borrow(label),
-        Borrow(description),
-        Kind(value.type),
-        Setting(value),
-        Choices(value, *ui_delegate_),
-        value.source != content_settings::SettingSource::kUser};
-    api->upsert_site_permission(api->self, &item);
-    next.emplace(id, value);
-  }
-  for (const auto& [id, value] : permissions_) {
-    if (!next.contains(id)) {
-      api->remove_site_permission(api->self, id);
-    }
-  }
-  permissions_ = std::move(next);
-}
-KrResult SitePermissions::SetPermission(KrPermissionId id, uint32_t setting) {
-  if (!TargetValid() || !permissions_.contains(id) ||
-      setting > KR_PERMISSION_SESSION) {
-    return KR_ERR_INVALID_ARGUMENT;
-  }
-  return session_->Defer(base::BindOnce(&SitePermissions::Apply,
-                                        weak_factory_.GetWeakPtr(), id, setting,
-                                        generation_))
-             ? KR_OK
-             : KR_ERR_PLATFORM;
-}
-void SitePermissions::Apply(KrPermissionId id,
-                            uint32_t setting,
-                            uint64_t generation) {
-  if (generation != generation_ || !TargetValid() || !presenter_) {
-    return;
-  }
-  presenter_->UpdatePermissions();
-  const auto found = permissions_.find(id);
-  if (found == permissions_.end()) {
-    return;
-  }
-  const auto value = found->second;
-  if (value.source != content_settings::SettingSource::kUser ||
-      !(Choices(value, *ui_delegate_) & (1u << setting))) {
-    return;
-  }
-  const auto* info =
-      content_settings::PermissionSettingsRegistry::GetInstance()->Get(
-          value.type);
-  if (!info) {
-    return;
-  }
-  const auto converted =
-      setting == KR_PERMISSION_DEFAULT
-          ? std::nullopt
-          : std::make_optional(info->delegate().ToPermissionSetting(
-                static_cast<ContentSetting>(setting)));
-  presenter_->OnSitePermissionChanged(value.type, converted,
-                                      value.requesting_origin, false);
-  presenter_->UpdatePermissions();
-}
-KrResult SitePermissions::Reset(std::string origin) {
-  if (!TargetValid() || (!origin.empty() && origin != origin_)) {
-    return KR_ERR_INVALID_ARGUMENT;
-  }
-  return session_->Defer(base::BindOnce(&SitePermissions::ApplyReset,
-                                        weak_factory_.GetWeakPtr(), origin_,
-                                        generation_))
-             ? KR_OK
-             : KR_ERR_PLATFORM;
-}
-void SitePermissions::ApplyReset(std::string origin, uint64_t generation) {
-  if (generation != generation_ || origin != origin_ || !TargetValid() ||
-      !presenter_) {
-    return;
-  }
-  const auto values = permissions_;
-  auto objects = std::move(objects_);
-  for (const auto& [id, value] : values) {
-    if (value.source == content_settings::SettingSource::kUser &&
-        value.setting) {
-      Apply(id, KR_PERMISSION_DEFAULT, generation);
-    }
-  }
-  for (const auto& object : objects) {
-    if (object->chooser_object->source ==
-        content_settings::SettingSource::kUser) {
-      presenter_->OnSiteChosenObjectDeleted(
-          *object->ui_info, base::Value(object->chooser_object->value.Clone()));
-    }
-  }
-  presenter_->UpdatePermissions();
-}
-void SitePermissions::OnContentSettingChanged(
-    const ContentSettingsPattern& primary,
-    const ContentSettingsPattern& secondary,
-    ContentSettingsTypeSet types) {
-  if (refresh_pending_ || !presenter_) {
-    return;
-  }
-  refresh_pending_ = session_->Defer(base::BindOnce(
-      &SitePermissions::Refresh, weak_factory_.GetWeakPtr(), generation_));
-}
-void SitePermissions::Refresh(uint64_t generation) {
-  if (generation != generation_) {
-    return;
-  }
-  refresh_pending_ = false;
-  if (presenter_ && TargetValid()) {
-    presenter_->UpdatePermissions();
-  }
-}
-void SitePermissions::DidFinishNavigation(content::NavigationHandle* handle) {
-  if (handle->IsInPrimaryMainFrame() && handle->HasCommitted() &&
-      !TargetValid()) {
-    Close(true);
-  }
-}
-void SitePermissions::WebContentsDestroyed() {
-  Close(true);
-}
-void SitePermissions::OnVisibilityChanged(content::Visibility visibility) {
-  if (visibility != content::Visibility::VISIBLE) {
-    Close(true);
-  }
+  // Unlike ShowSiteSettings, this brings the window forward: the request comes
+  // from the native Settings window.
+  ShowSingletonTab(&*browser_,
+                   chrome::GetSettingsUrl(chrome::kContentSettingsSubPage));
 }
 
 std::unique_ptr<permissions::PermissionPrompt> SitePermissions::CreatePrompt(

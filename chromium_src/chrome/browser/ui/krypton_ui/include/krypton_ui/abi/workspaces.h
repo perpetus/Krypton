@@ -65,6 +65,9 @@ typedef struct KrFolderCommand {
   uint32_t live_max_items;
 } KrFolderCommand;
 
+/* Every catalog has this Space. It can be moved but not removed. */
+enum { KR_DEFAULT_SPACE = 1 };
+
 typedef struct KrSpace {
   size_t struct_size;
   KrSpaceId id;

@@ -2,9 +2,9 @@ Clear archived tabs in the requested browsing-history deletion range.
 
 --- a/chrome/browser/browsing_data/BUILD.gn
 +++ b/chrome/browser/browsing_data/BUILD.gn
-@@ -100,6 +100,7 @@
-     ":browsing_data",
+@@ -101,6 +101,7 @@
      ":constants",
+     "//brave/browser/containers",
      "//chrome/browser:browser_process",
 +    "//chrome/browser/ui/krypton_ui:tab_archive_history_header",
      "//chrome/browser:browser_process_platform_part",
@@ -20,7 +20,7 @@ Clear archived tabs in the requested browsing-history deletion range.
  #include "base/metrics/histogram_functions.h"
  #include "base/metrics/histogram_macros.h"
  #include "base/metrics/user_metrics.h"
-@@ -76,6 +77,10 @@
+@@ -77,6 +78,10 @@
  #include "chrome/browser/profiles/keep_alive/profile_keep_alive_types.h"
  #include "chrome/browser/profiles/keep_alive/scoped_profile_keep_alive.h"
  #include "chrome/browser/profiles/profile.h"
@@ -31,7 +31,7 @@ Clear archived tabs in the requested browsing-history deletion range.
  #include "chrome/browser/reading_list/reading_list_model_factory.h"
  #include "chrome/browser/safe_browsing/verdict_cache_manager_factory.h"
  #include "chrome/browser/search_engine_choice/search_engine_choice_service_factory.h"
-@@ -423,13 +428,40 @@
+@@ -429,13 +434,40 @@
      history::HistoryService* history_service =
          HistoryServiceFactory::GetForProfile(
              profile_, ServiceAccessType::EXPLICIT_ACCESS);

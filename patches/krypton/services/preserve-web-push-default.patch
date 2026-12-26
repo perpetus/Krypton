@@ -1,0 +1,12 @@
+Krypton: Keep Web Push disabled by default during the engine upgrade.
+
+--- a/components/push_messaging/push_messaging_features.cc
++++ b/components/push_messaging/push_messaging_features.cc
+@@ -17,6 +17,6 @@
+ BASE_FEATURE(kPushMessagingGcmEndpointWebpushPath,
+              base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+-BASE_FEATURE(kHeliumWebPush, base::FEATURE_ENABLED_BY_DEFAULT);
++BASE_FEATURE(kHeliumWebPush, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+ }  // namespace features

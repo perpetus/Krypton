@@ -20,7 +20,7 @@ resource ranges retain their allocations.
  
  #include "build/android_buildflags.h"
  #include "build/branding_buildflags.h"
-@@ -252,6 +257,9 @@
+@@ -253,6 +258,9 @@
          // BUILDFLAG(IS_CHROMEOS)
  
  void RegisterChromeWebUIConfigs() {
@@ -32,7 +32,7 @@ resource ranges retain their allocations.
    // ash_web_ui_config_manager.cc.
 --- a/chrome/browser/ui/webui/BUILD.gn
 +++ b/chrome/browser/ui/webui/BUILD.gn
-@@ -51,6 +51,8 @@
+@@ -52,6 +52,8 @@
      "//chrome/browser/browser_actuator/internals",
      "//chrome/browser/contextual_tasks:ui",
      "//chrome/browser/glic",
@@ -41,7 +41,7 @@ resource ranges retain their allocations.
      "//chrome/browser/ui/webui/about",
      "//chrome/browser/ui/webui/accessibility",
      "//chrome/browser/ui/webui/actor_internals",
-@@ -726,17 +728,13 @@
+@@ -743,17 +745,13 @@
    if (!defined(deps)) {
      deps = []
    }
@@ -63,7 +63,7 @@ resource ranges retain their allocations.
  if (enable_extensions_core) {
 --- a/chrome/chrome_paks.gni
 +++ b/chrome/chrome_paks.gni
-@@ -147,6 +147,7 @@
+@@ -157,6 +157,7 @@
        "$root_gen_dir/third_party/blink/public/resources/blink_resources.pak",
        "$root_gen_dir/third_party/blink/public/resources/inspector_overlay_resources.pak",
        "$root_gen_dir/third_party/blink/public/strings/permission_element_generated_strings.pak",
@@ -71,7 +71,7 @@ resource ranges retain their allocations.
        "$root_gen_dir/third_party/ublock/resources/ublock_resources.pak",
        "$root_gen_dir/ui/resources/ui_lottie_resources.pak",
        "$root_gen_dir/ui/webui/resources/webui_resources.pak",
-@@ -175,8 +176,8 @@
+@@ -185,8 +186,8 @@
        "//chrome/browser/glic/resources:browser_resources",
        "//chrome/browser/resources",
        "//chrome/common:resources",
@@ -81,7 +81,7 @@ resource ranges retain their allocations.
        "//content:content_resources",
        "//content/browser/resources",
        "//mojo/public/js:resources",
-@@ -185,6 +186,7 @@
+@@ -195,6 +196,7 @@
        "//third_party/blink/public:devtools_inspector_resources",
        "//third_party/blink/public:resources",
        "//third_party/blink/public/strings:permission_element_generated_strings",
@@ -89,21 +89,9 @@ resource ranges retain their allocations.
        "//third_party/ublock",
        "//ui/resources:ui_lottie_resources_grd",
        "//ui/webui/resources",
-@@ -586,9 +588,8 @@
-     }
- 
-     if (enable_dice_support) {
--      sources += [
--        "$root_gen_dir/chrome/signin_signout_confirmation_resources.pak",
--      ]
-+      sources +=
-+          [ "$root_gen_dir/chrome/signin_signout_confirmation_resources.pak" ]
-       deps += [
-         "//chrome/browser/resources/feature_showcase:resources",
-         "//chrome/browser/resources/signin/signout_confirmation:resources",
 --- a/tools/gritsettings/resource_ids.spec
 +++ b/tools/gritsettings/resource_ids.spec
-@@ -1795,9 +1795,14 @@
+@@ -1814,9 +1814,14 @@
      "includes": [10140],
    },
  

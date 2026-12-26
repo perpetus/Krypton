@@ -274,7 +274,10 @@ def _copy_chromium_src(source_tree):
 _KRYPTON_GN_EXCEPTIONS = {
     'enable_cdm_host_verification': 'Keep the existing CDM host signing requirements.',
     'enable_mdns': 'Compile local Cast discovery; runtime discovery remains opt-in.',
+    'enable_pdf_save_to_drive': 'Preserve the existing PDF build configuration.',
     'enable_service_discovery': 'Compile local device discovery for optional Cast.',
+    'enable_webui_generate_code_cache': 'Keep the existing WebUI startup code cache.',
+    'safe_browsing_use_unrar': 'Preserve the existing dependency setting with Safe Browsing off.',
     'use_siso': 'Use native Ninja for the browser build.',
 }
 
@@ -308,8 +311,8 @@ def _ensure_pinned_x64_profile(source_tree, krypton_flags):
         ], check=True)
 
 
-def _build_krypton_ui(ui_dir, out_dir, jobs=None):
-    """Build and install the complete module before GN consumes its files."""
+def _build_krypton_ui(ui_dir, rs_dir, out_dir, jobs=None):
+    """Build and install both interfaces before GN consumes their files."""
     vendored = layout.KRYPTON_UI_ABI
     ui_runtime.verify_contract(vendored, ui_dir)
     previous_cwd = os.getcwd()
@@ -321,8 +324,14 @@ def _build_krypton_ui(ui_dir, out_dir, jobs=None):
         _run_build_process('cmake', '--install', 'out/build/windows',
                            '--config', 'Release', '--component', 'Runtime',
                            '--prefix', str(out_dir.resolve()))
+        os.chdir(rs_dir)
+        _run_build_process('cargo', 'xtask', 'gpui', 'check')
+        _run_build_process('cargo', 'build', '-p', 'kr_embed', '--release',
+                           '--features', 'embed-shell',
+                           *(('--jobs', str(jobs)) if jobs else ()))
     finally:
         os.chdir(previous_cwd)
+    shutil.copyfile(rs_dir / 'target/release/ui.dll', out_dir / 'ui.dll')
     ui_runtime.write_manifest(out_dir, vendored)
     get_logger().info('Staged the complete KryptonUI runtime in %s', out_dir)
 
@@ -384,6 +393,10 @@ def main():
         '--krypton-ui', type=Path, metavar='DIR',
         default=os.environ.get('KRYPTON_UI_DIR') or layout.ROOT.parent / 'KryptonUI',
         help='Required KryptonUI checkout (default: $KRYPTON_UI_DIR or ../KryptonUI)')
+    parser.add_argument(
+        '--krypton-rs', type=Path, metavar='DIR',
+        default=os.environ.get('KRYPTON_RS_DIR') or layout.ROOT.parent / 'KryptonRS',
+        help='Required KryptonRS checkout (default: $KRYPTON_RS_DIR or ../KryptonRS)')
     parser.add_argument('--source-tree', type=Path,
                         help='prepare a separate source tree without touching the active build')
     parser.add_argument('--state-file', type=Path,
@@ -621,6 +634,7 @@ def main():
                     shutil.copyfile(runtime / relative, target)
         else:
             _build_krypton_ui(Path(args.krypton_ui).resolve(),
+                              Path(args.krypton_rs).resolve(),
                               source_tree / 'krypton_ui_runtime', args.thread_count)
 
     if not args.ci or not (source_tree / 'out/Default').exists():

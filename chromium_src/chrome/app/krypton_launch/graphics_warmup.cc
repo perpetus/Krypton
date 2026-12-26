@@ -28,7 +28,7 @@ constexpr base::TimeDelta kLongestHold = base::Seconds(60);
 
 std::atomic<bool> g_active = false;
 
-// chrome.exe creates the event and chrome.dll, which shares no code with it,
+// chrome.exe creates the event and krypton.dll, which shares no code with it,
 // opens it by name.
 std::wstring ReleaseEventName() {
   return L"Local\\KryptonGraphicsWarmup-" +

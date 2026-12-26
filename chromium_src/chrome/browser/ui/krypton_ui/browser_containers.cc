@@ -670,10 +670,18 @@ BrowserContainers::SpacePartition(const NavigateParams& params) {
   if (!params.browser || params.storage_partition_config ||
       params.source_site_instance || params.opener ||
       (params.disposition != WindowOpenDisposition::kNewForegroundTab &&
-       params.disposition != WindowOpenDisposition::kNewBackgroundTab) ||
-      !ui::PageTransitionCoreTypeIs(params.transition,
-                                    ui::PAGE_TRANSITION_TYPED) ||
-      params.url != chrome::GetNewTabURL(params.browser)) {
+       params.disposition != WindowOpenDisposition::kNewBackgroundTab)) {
+    return std::nullopt;
+  }
+  // A new tab opened from the address bar goes straight to its site, without
+  // a New Tab page first.
+  const bool new_tab_page = ui::PageTransitionCoreTypeIs(
+                                params.transition, ui::PAGE_TRANSITION_TYPED) &&
+                            params.url == chrome::GetNewTabURL(params.browser);
+  const bool address =
+      (params.transition & ui::PAGE_TRANSITION_FROM_ADDRESS_BAR) &&
+      params.url.SchemeIsHTTPOrHTTPS();
+  if (!new_tab_page && !address) {
     return std::nullopt;
   }
   auto* view = BrowserView::GetBrowserViewForBrowser(params.browser);

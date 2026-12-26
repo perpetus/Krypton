@@ -2,7 +2,7 @@
 # You can use, redistribute, and/or modify this source code under
 # the terms of the GPL-3.0 license that can be found in the LICENSE file.
 
-# What chrome.exe does to make a launch faster while chrome.dll loads. The two
+# What chrome.exe does to make a launch faster while krypton.dll loads. The two
 # binaries share no code at run time, so each links the parts it needs.
 #
 # chrome.exe is also every sandboxed child process. Nothing here runs unless the
@@ -32,7 +32,7 @@ source_set("running_browser") {
   ]
 }
 
-# Starts the graphics driver early. chrome.exe starts it; chrome.dll ends it.
+# Starts the graphics driver early. chrome.exe starts it; krypton.dll ends it.
 source_set("graphics_warmup") {
   sources = [
     "graphics_warmup.cc",
@@ -59,7 +59,7 @@ source_set("network_warmup") {
 }
 
 # The start window: a drawing of the last browser window that chrome.exe shows
-# until the real one is ready. chrome.dll saves the record and drives it.
+# until the real one is ready. krypton.dll saves the record and drives it.
 source_set("start_window_record") {
   sources = [
     "start_window_messages.h",
@@ -88,7 +88,7 @@ source_set("start_window") {
   libs = [ "dwmapi.lib" ]
 }
 
-# chrome.dll only.
+# krypton.dll only.
 source_set("start_window_client") {
   sources = [
     "start_window_client.cc",

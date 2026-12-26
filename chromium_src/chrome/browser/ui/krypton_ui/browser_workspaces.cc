@@ -72,6 +72,9 @@
 #include "url/origin.h"
 
 namespace krypton_ui {
+
+static_assert(kDefaultWorkspace == KR_DEFAULT_SPACE);
+
 namespace {
 class SiteToolsOverflow final : public ui::SimpleMenuModel,
                                 public ui::SimpleMenuModel::Delegate {
@@ -1026,15 +1029,7 @@ std::unique_ptr<ui::MenuModel> BrowserAdapter::CreateSiteDataMenu(
                     IDC_EXTENSIONS_SUBMENU_VISIT_CHROME_WEB_STORE);
                 break;
               case SiteToolsOverflow::kAllSiteSettings:
-                if (const auto* api = owner->session_.api();
-                    KR_HAS_SLOT(api, KrShellUI, show_site_permissions) &&
-                    api->show_site_permissions) {
-                  const auto origin = url::Origin::Create(url).Serialize();
-                  api->show_site_permissions(api->self,
-                                             {origin.data(), origin.size()});
-                } else {
-                  chrome::ShowSiteSettings(&*owner->browser_, url);
-                }
+                chrome::ShowSiteSettings(&*owner->browser_, url);
                 break;
               default:
                 break;
@@ -1156,20 +1151,9 @@ std::unique_ptr<ui::MenuModel> BrowserAdapter::CreateSiteDataMenu(
                 break;
               }
               case SiteDataMenuModel::kSiteSettings:
-                if (const auto* api = owner->session_.api();
-                    api && tab->GetContents()
-                               ->GetLastCommittedURL()
-                               .SchemeIsHTTPOrHTTPS()) {
-                  const auto origin =
-                      url::Origin::Create(
-                          tab->GetContents()->GetLastCommittedURL())
-                          .Serialize();
-                  api->show_site_permissions(api->self,
-                                             {origin.data(), origin.size()});
-                } else {
-                  chrome::ShowSiteSettings(&*owner->browser_,
-                                           tab->GetContents()->GetVisibleURL());
-                }
+                chrome::ShowSiteSettings(
+                    &*owner->browser_,
+                    tab->GetContents()->GetLastCommittedURL());
                 break;
               case SiteDataMenuModel::kProtection:
                 ShowPageSpecificSiteDataDialog(tab->GetContents());

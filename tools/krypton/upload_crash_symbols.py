@@ -11,9 +11,11 @@ from pathlib import Path
 import shutil
 import subprocess
 
+import ui_runtime
+
 
 ROOT = Path(__file__).resolve().parents[2]
-REQUIRED = ('chrome.dll', 'chrome.exe', 'chrome_elf.dll')
+REQUIRED = ('krypton.dll', 'krypton.exe', 'chrome_elf.dll')
 OPTIONAL = ('libEGL.dll', 'libGLESv2.dll', 'dxcompiler.dll', 'chrome_wer.dll',
             'vulkan-1.dll', 'notification_helper.exe', 'chrome_proxy.exe')
 
@@ -64,8 +66,8 @@ def upload_native(native_cli, cli, paths, context, log_path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--browser-dir', type=Path, default=ROOT / 'build/src/out/Default')
-    parser.add_argument('--ui-dir', type=Path,
-                        default=ROOT.parent / 'KryptonUI/out/build/release-max/bin/Release')
+    parser.add_argument('--ui-dir', type=Path, required=True,
+                        help='Folder with both interface modules and their PDB files')
     parser.add_argument('--dry-run', action='store_true', help='Validate only; upload nothing')
     parser.add_argument('--report', type=Path)
     parser.add_argument('--native-cli', type=Path,
@@ -92,14 +94,15 @@ def main():
             omitted.append(name)
             continue
         pairs.append((binary, pdb))
-    ui = args.ui_dir / 'krypton_ui.dll'
-    ui_pdb = args.ui_dir / 'krypton_ui.pdb'
-    if not ui.is_file() or not ui_pdb.is_file():
-        raise RuntimeError('Missing optimized UI symbols; build kr_shell with '
-                           'KR_RELEASE_MAX_SYMBOLS=ON before uploading.')
-    if digest(ui) != digest(args.browser_dir / ui.name):
-        raise RuntimeError('The staged UI differs from the UI paired with this PDB.')
-    pairs.append((ui, ui_pdb))
+    for name in ui_runtime.MODULES:
+        ui = args.ui_dir / name
+        ui_pdb = ui.with_suffix('.pdb')
+        if not ui.is_file() or not ui_pdb.is_file():
+            raise RuntimeError(f'Missing optimized UI symbols for {name}; build both '
+                               'interfaces with symbols before uploading.')
+        if digest(ui) != digest(args.browser_dir / name):
+            raise RuntimeError(f'The staged {name} differs from the one paired with this PDB.')
+        pairs.append((ui, ui_pdb))
     # Explicit PE/PDB paths only. Never scan the checkout, tests, installer
     # artifacts, dependency caches or internal documents, and never add sources.
     # The CLI's scan can omit a large matching PDB after inspecting its PE.

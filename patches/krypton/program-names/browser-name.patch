@@ -4,10 +4,8 @@ Some graphics drivers keep one saved shader cache per program name and load all
 of it when a process first draws, so sharing the name chrome.exe with other
 programs makes Krypton start slower.
 
-Off unless the GN argument krypton_program_names is set (see chrome/app/
-krypton_program_names/program_names.gni). It's a trial for a development
-browser: setup, the installers and the updater still expect chrome.exe, so a
-build that has it on must never be packaged.
+Enabled by default through krypton_program_names. Setup and the updater
+install the new name and recognize the earlier one during migration.
 
 When it's on, chrome.exe is a second name of the same file and only starts
 krypton.exe. The name in chrome_constants.cc changes with the program's own,
@@ -16,32 +14,34 @@ applies when the two match.
 
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
-@@ -16,6 +16,7 @@
- import("//build/private_code_test/private_code_test.gni")
+@@ -17,6 +17,7 @@
  import("//build/toolchain/concurrent_links.gni")
  import("//build/toolchain/toolchain.gni")
+ import("//build/util/compatible_versions.gni")
 +import("//chrome/app/krypton_program_names/program_names.gni")
  import("//chrome/browser/buildflags.gni")
  import("//chrome/chrome_paks.gni")
  import("//chrome/common/features.gni")
-@@ -115,9 +116,15 @@
+@@ -116,9 +117,15 @@
        ":packed_resources",
      ]
      data_deps = [ ":chrome_initial" ]
+-  }
+-
+-  if (is_win) {
 +
 +    if (krypton_program_names) {
 +      public_deps += [ "//chrome/app/krypton_program_names:links" ]
 +    }
-   }
- 
--  if (is_win) {
++  }
++
 +  if (krypton_program_names) {
 +    _chrome_output_name = "krypton"
 +  } else if (is_win) {
      _chrome_output_name = "chrome"
    } else {
      _chrome_output_name = "helium"
-@@ -194,6 +201,7 @@
+@@ -195,6 +202,7 @@
          "//chrome/app/krypton_launch:graphics_warmup",
          "//chrome/app/krypton_launch:network_warmup",
          "//chrome/app/krypton_launch:start_window",
@@ -49,7 +49,7 @@ applies when the two match.
          "//chrome/app/version_assembly:chrome_exe_manifest",
          "//chrome/browser:active_use_util",
          "//chrome/browser/policy:path_parser",
-@@ -1986,7 +1994,11 @@
+@@ -2001,7 +2009,11 @@
  
  if (is_win) {
    process_version_rc_template("chrome_exe_version") {
@@ -98,17 +98,17 @@ applies when the two match.
    if (is_chromeos) {
 --- a/chrome/common/chrome_constants.cc
 +++ b/chrome/common/chrome_constants.cc
-@@ -8,6 +8,10 @@
+@@ -7,6 +7,10 @@
+ #include "base/version_info/krypton_version_values.h"
  #include "build/build_config.h"
  #include "chrome/common/chrome_version.h"
- 
++
 +#if BUILDFLAG(IS_WIN)
 +#include "chrome/app/krypton_program_names/buildflags.h"
 +#endif
-+
+ 
  #define FPL FILE_PATH_LITERAL
  
- namespace chrome {
 @@ -32,7 +36,12 @@
  // in the UITest class we support switching to that version when told to
  // do so.
@@ -139,7 +139,7 @@ applies when the two match.
  const base::FilePath::CharType kHelperProcessExecutablePath[] =
 --- a/chrome/chrome_proxy/chrome_proxy_main_win.cc
 +++ b/chrome/chrome_proxy/chrome_proxy_main_win.cc
-@@ -10,13 +10,11 @@
+@@ -10,12 +10,10 @@
  #include "base/logging/logging_settings.h"
  #include "base/path_service.h"
  #include "base/process/launch.h"
@@ -147,13 +147,12 @@ applies when the two match.
  #include "chrome/common/chrome_switches.h"
  
  namespace {
- 
+-
 -constexpr base::FilePath::CharType kChromeExecutable[] =
 -    FILE_PATH_LITERAL("chrome.exe");
--
+ 
  constexpr base::FilePath::CharType kChromeProxyExecutable[] =
      FILE_PATH_LITERAL("chrome_proxy.exe");
- 
 @@ -50,7 +48,7 @@
  
    base::FilePath chrome_dir;

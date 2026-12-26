@@ -18,10 +18,10 @@ Keep the existing localized strings and raster images.
      "//ui/menus",
 --- a/brave/browser/ui/containers/containers_menu_model.h
 +++ b/brave/browser/ui/containers/containers_menu_model.h
-@@ -40,7 +40,10 @@
-     virtual void OnNoContainerSelected() = 0;
-     virtual void OnNewTemporaryContainerSelected() = 0;
-     virtual base::flat_set<std::string> GetCurrentContainerIds() = 0;
+@@ -43,7 +43,10 @@
+     // Whether "No container" is checked, which by default it is when no
+     // container is.
+     virtual bool IsNoContainerChecked();
 -    virtual BrowserWindowInterface* GetBrowserToOpenSettings() = 0;
 +    virtual BrowserWindowInterface* GetBrowserToOpenSettings() {
 +      return nullptr;
@@ -39,9 +39,9 @@ Keep the existing localized strings and raster images.
 -#include "chrome/app/chrome_command_ids.h"
 +#include "chrome/browser/ui/krypton_ui/container_commands.h"
  #include "chrome/browser/ui/chrome_pages.h"
+ #include "chrome/common/webui_url_constants.h"
  #include "chrome/grit/generated_resources.h"
- 
-@@ -44,8 +44,8 @@
+@@ -49,8 +49,8 @@
  
  void ContainersMenuModel::BuildMenuItems() {
    // Trim the items to fit within the command ID range.
@@ -52,7 +52,7 @@ Keep the existing localized strings and raster images.
    if (items_.size() > max_items) {
      items_.erase(items_.begin() + max_items, items_.end());
      LOG(WARNING) << "Too many containers for the current menu model. "
-@@ -53,13 +53,14 @@
+@@ -58,7 +58,7 @@
    }
  
    // 1. Add an item to indicate "No container" state.
@@ -61,14 +61,7 @@ Keep the existing localized strings and raster images.
                             IDS_CXMENU_NO_CONTAINER);
  
    // 2. Add items for each container.
-   int index = 0;
-   for (const auto& item : items_) {
-     AddCheckItem(ItemIndexToCommandId(index), base::UTF8ToUTF16(item.name()));
-+    SetMayHaveMnemonicsAt(index + 1, false);
-     SetIcon(index + 1,
- #if BUILDFLAG(IS_MAC)
-             // On macOS, vector icon version of menu items are not supported.
-@@ -80,26 +81,26 @@
+@@ -86,26 +86,26 @@
    AddSeparator(ui::NORMAL_SEPARATOR);
  
    // 4. Add an item to create a new temporary container.
@@ -100,12 +93,12 @@ Keep the existing localized strings and raster images.
      // Open the containers settings page
      OpenContainerSettingsPage();
      return;
-@@ -110,8 +111,13 @@
+@@ -116,8 +116,13 @@
  }
  
  void ContainersMenuModel::OpenContainerSettingsPage() {
 -  chrome::ShowSettingsSubPage(delegate_->GetBrowserToOpenSettings(),
--                              "containers");
+-                              chrome::kPeopleSubPage);
 +  delegate_->OpenContainerSettings();
 +}
 +
@@ -116,18 +109,18 @@ Keep the existing localized strings and raster images.
  }
  
  void ContainersMenuModel::ContainerSelected(int command_id) {
-@@ -120,8 +126,8 @@
+@@ -126,8 +131,8 @@
  }
  
  bool ContainersMenuModel::IsCommandIdChecked(int command_id) const {
 -  if (command_id == IDC_OPEN_IN_CONTAINER_START) {
 -    // IDC_OPEN_IN_CONTAINER_START is the command ID for the "No container"
 +  if (command_id == krypton_ui::kOpenWithoutContainer) {
-+    // krypton_ui::kOpenWithoutContainer is the command ID for the "No container"
-     return current_container_ids_.empty();
++    // The "No container" row has its own delegate state.
+     return delegate_->IsNoContainerChecked();
    }
  
-@@ -134,7 +140,7 @@
+@@ -140,7 +145,7 @@
  }
  
  int ContainersMenuModel::CommandIdToItemIndex(int command_id) const {
@@ -136,7 +129,7 @@ Keep the existing localized strings and raster images.
    CHECK(item_index >= 0 && item_index < static_cast<int>(items_.size()))
        << "Command ID " << command_id
        << " is out of range for the current menu model.";
-@@ -145,7 +151,7 @@
+@@ -151,7 +156,7 @@
    CHECK(item_index >= 0 && item_index < static_cast<int>(items_.size()))
        << "Item index " << item_index
        << " is out of range for the current menu model.";

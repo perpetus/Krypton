@@ -1,12 +1,12 @@
 {
   "npm_tarballs": {
     "lucide-static-1.86.0.tgz": "5c028c95218242e68cee6d1076756dc08bcf85283ea2321caebbcc7434bda681",
-    "simple-icons-16.39.0.tgz": "8100207849683a5f4f7ae633283a67c4f8117a0810cda58492752f17d3b78234"
+    "simple-icons-16.41.0.tgz": "1c3449241d3069e6cdb778f64477ac7e4ebc5fff3e315a46b06d5386eceb42c1"
   },
   "unpacked_files": {
     "lucide-static/LICENSE": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57",
     "simple-icons/DISCLAIMER.md": "f921095158b73e61e675ff99b327930fa95ad6f4cf667d414ffe8ae585205724",
     "simple-icons/LICENSE.md": "9046848b63a5c92bff14e4accca80bd987e0623b74adf9226ce5198d312b79d5",
-    "simple-icons/simple-icons.json": "a1b39a5759e6c223541bcc50234f01fbd97d7f73465df56b0c529364bbe22ec9"
+    "simple-icons/simple-icons.json": "7d4b504fb45ca5c8b810bac26a9fc2c8a3c43eb9be2414405a51da7fa5f4937f"
   }
 }

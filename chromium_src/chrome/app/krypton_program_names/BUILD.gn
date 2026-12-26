@@ -27,7 +27,7 @@ source_set("old_name") {
   ]
 }
 
-# chrome.dll only.
+# krypton.dll only.
 source_set("helper_program") {
   sources = [
     "helper_program.cc",

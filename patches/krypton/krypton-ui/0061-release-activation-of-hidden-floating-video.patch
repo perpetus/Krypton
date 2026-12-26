@@ -1,0 +1,48 @@
+Let go of the active window when the floating video hides.
+
+The floating video window is kept for reuse, and Widget::Hide() hides it
+without activating another window. Closing or minimizing it right after using
+it left a hidden window active: typing went nowhere, and the browser window
+counted as inactive, which held back its media card's animation. Hiding the
+active window natively lets Windows activate the next window.
+
+--- a/chrome/browser/ui/views/overlay/video_overlay_window_views.cc
++++ b/chrome/browser/ui/views/overlay/video_overlay_window_views.cc
+@@ -90,6 +90,8 @@
+ #endif
+ 
+ #if BUILDFLAG(IS_WIN)
++#include <windows.h>
++
+ #include "chrome/browser/shell_integration_win.h"
+ #include "content/public/browser/render_widget_host_view.h"
+ #include "ui/aura/window.h"
+@@ -97,6 +99,7 @@
+ #include "ui/base/ime/text_input_client.h"
+ #include "ui/base/ime/win/tsf_input_scope.h"
+ #include "ui/base/win/shell.h"
++#include "ui/views/win/hwnd_util.h"
+ #endif
+ 
+ #if BUILDFLAG(IS_MAC)
+@@ -1806,6 +1809,20 @@
+ void VideoOverlayWindowViews::Hide() {
+   // If there is an existing overlay view, remove it now.
+   RemoveOverlayViewIfExists();
++#if BUILDFLAG(IS_WIN)
++  // Widget::Hide() activates no other window, and this window is kept for
++  // reuse. It would stay active while hidden and hold the keyboard, so let
++  // Windows hide it first and activate the next window.
++  if (HWND hwnd = views::HWNDForWidget(this);
++      hwnd && ::GetActiveWindow() == hwnd) {
++    auto weak_this = GetWeakPtr();
++    ::ShowWindow(hwnd, SW_HIDE);
++    // Visibility and activation observers may destroy the widget.
++    if (!weak_this) {
++      return;
++    }
++  }
++#endif  // BUILDFLAG(IS_WIN)
+   views::Widget::Hide();
+   if (fade_animator_) {
+     fade_animator_->CancelAndReset();

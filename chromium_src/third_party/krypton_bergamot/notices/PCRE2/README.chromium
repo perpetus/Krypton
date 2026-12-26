@@ -1,6 +1,7 @@
 Name: PCRE2
 URL: https://github.com/PCRE2Project/pcre2
-Version: 6f9d7c1373262c541324a16a358785b33ef116cf
+Version: 10.50
+Revision: 0553d50c83f3862d5100518110f83ff7f7fe3e49
 License: BSD-3-Clause
 License File: LICENSE
 Security Critical: yes
@@ -8,5 +9,5 @@ Shipped: yes
 
 Description:
 Pinned support code for the sandboxed local translation engine.
-Source: https://codeload.github.com/PCRE2Project/pcre2/zip/6f9d7c1373262c541324a16a358785b33ef116cf
-Archive SHA-256: e865194164169c4d14a16fbc7c34ec4d91b8422b35ca5216b68d85be970c1603
+Source: https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.50/pcre2-10.50.zip
+Archive SHA-256: 01d18a10d51559709ba14d2a295c87aa51092b35bfa2be797f038aa545718815

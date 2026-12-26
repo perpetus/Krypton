@@ -1,0 +1,22 @@
+Keep focus off the toolbar while the active tab closes.
+
+Detaching the closing page made its focused view unfocusable, so views moved
+focus to the toolbar stand-in. That asked the interface to focus its toolbar,
+which expanded a hidden top bar until the next tab took focus. A tab switch
+already clears focus first for the same reason.
+
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -2398,6 +2398,12 @@
+         contents_view->GetWebContentsCloseHandler()->ActiveTabChanged();
+       }));
+ 
++  // A web view without contents can't have focus, so clearing it would move
++  // focus to the next view, the native toolbar, and reveal it for a moment.
++  // OnActiveTabChanged() restores the focus of the tab that replaces this one.
++  if (GetActiveContentsWebView()->HasFocus()) {
++    GetFocusManager()->ClearFocus();
++  }
+   GetActiveContentsWebView()->SetWebContents(nullptr);
+   infobar_container_->ChangeInfoBarManager(nullptr);
+ }

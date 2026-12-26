@@ -10,7 +10,7 @@ New-Item -ItemType Directory -Path $directory -Force | Out-Null
 $preferences = Join-Path $directory 'Preferences'
 @{ browser = @{ check_default_browser = $false } } |
     ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $preferences -Encoding utf8
-$browserPath = Join-Path $repository 'build/src/out/Default/chrome.exe'
+$browserPath = Join-Path $repository 'build/src/out/Default/krypton.exe'
 $log = Join-Path $repository "build/suggestions-$suffix.log"
 $resultPath = Join-Path $repository "build/suggestions-$suffix.json"
 $browser = $null

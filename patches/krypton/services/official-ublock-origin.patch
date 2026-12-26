@@ -8,7 +8,7 @@
 
 --- a/chrome/app/settings_strings.grdp
 +++ b/chrome/app/settings_strings.grdp
-@@ -1750,12 +1750,6 @@
+@@ -1758,12 +1758,6 @@
          Helium will automatically check for component updates and install them. We recommend keeping this setting enabled. On Linux, browser updates are handled by your distro's package manager. Please check for Helium package updates at least every week.
        </message>
      </if>
@@ -113,9 +113,9 @@
 -                label="$i18n{heliumUboToggle}"
 -                sub-label="$i18n{heliumUboToggleDescription}">
 -            </settings-toggle-button>
-             <template is="dom-if" if="[[webPushAvailable_]]">
-             <settings-toggle-button id="webPushToggleButton"
-                 pref-key="helium.services.web_push"
+             <settings-toggle-button id="connectivityCheckToggleButton"
+                 pref-key="helium.services.connectivity_check"
+                 label="$i18n{heliumConnectivityCheckToggle}"
 --- a/chrome/browser/ui/browser_ui_prefs.cc
 +++ b/chrome/browser/ui/browser_ui_prefs.cc
 @@ -251,7 +251,6 @@
@@ -128,7 +128,7 @@
    }
 --- a/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
 +++ b/chrome/browser/ui/webui/settings/settings_localized_strings_provider.cc
-@@ -2691,10 +2691,6 @@
+@@ -2735,10 +2735,6 @@
        {"heliumUpdatesToggle", IDS_SETTINGS_HELIUM_SERVICES_UPDATE},
        {"heliumUpdatesToggleDescription",
          IDS_SETTINGS_HELIUM_SERVICES_UPDATE_DESCRIPTION},
@@ -167,26 +167,26 @@
 -}
 -
  bool ShouldAccessPushService(const PrefService& prefs) {
-   return ShouldAccessServices(prefs) &&
+   return ShouldAccessServices(prefs) && HasAcceptedSchema(prefs, 3) &&
           prefs.GetBoolean(prefs::kHeliumWebPushEnabled);
 --- a/components/helium_services/helium_services_helpers.h
 +++ b/components/helium_services/helium_services_helpers.h
-@@ -26,7 +26,6 @@
+@@ -29,7 +29,6 @@
  COMPONENT_EXPORT(HELIUM) bool ShouldAccessExtensionService(const PrefService& prefs);
  COMPONENT_EXPORT(HELIUM) bool ShouldAccessUpdateService(const PrefService& prefs);
  COMPONENT_EXPORT(HELIUM) bool ShouldAccessComponentUpdateService(const PrefService& prefs);
 -COMPONENT_EXPORT(HELIUM) bool ShouldAccessUBlockAssets(const PrefService& prefs);
  COMPONENT_EXPORT(HELIUM) bool ShouldAccessPushService(const PrefService& prefs);
+ COMPONENT_EXPORT(HELIUM) bool ShouldAccessConnectivityCheck(const PrefService& prefs);
  COMPONENT_EXPORT(HELIUM) GURL GetServicesBaseURL(const PrefService& prefs);
- COMPONENT_EXPORT(HELIUM) GURL GetDummyURL();
-@@ -35,7 +34,6 @@
+@@ -39,7 +38,6 @@
  COMPONENT_EXPORT(HELIUM) GURL GetSpellcheckURL(const PrefService& prefs);
  COMPONENT_EXPORT(HELIUM) GURL GetBrowserUpdateURL(const PrefService& prefs);
  COMPONENT_EXPORT(HELIUM) GURL GetComponentUpdateURL(const PrefService* prefs);
 -COMPONENT_EXPORT(HELIUM) GURL GetUBlockAssetsURL(const PrefService& prefs);
  COMPONENT_EXPORT(HELIUM) GURL GetPushServiceURL(const PrefService& prefs);
+ COMPONENT_EXPORT(HELIUM) GURL GetConnectivityCheckURL(const PrefService& prefs);
  COMPONENT_EXPORT(HELIUM) std::optional<GURL> GetValidUserOverridenURL(std::string_view user_url_);
- COMPONENT_EXPORT(HELIUM) void ConfigurePrefChangeRegistrarFor(std::string_view pref_name,
 --- a/components/helium_services/pref_names.h
 +++ b/components/helium_services/pref_names.h
 @@ -39,8 +39,6 @@

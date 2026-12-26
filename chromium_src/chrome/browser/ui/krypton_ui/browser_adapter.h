@@ -111,6 +111,10 @@ class BrowserAdapter final : public TabStripModelObserver,
     return site_customization_.get();
   }
   [[nodiscard]] bool SnapLayoutsEnabled() const;
+  // True while a folder or an Essential creates its own tab.
+  [[nodiscard]] bool placing_new_tab() const {
+    return new_folder_ != 0 || new_essential_ != 0;
+  }
   [[nodiscard]] SitePermissions* site_permissions() const {
     return site_permissions_.get();
   }

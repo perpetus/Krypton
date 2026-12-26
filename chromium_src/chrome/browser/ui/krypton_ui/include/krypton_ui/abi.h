@@ -11,7 +11,7 @@
  * Krypton UI contract.
  *
  * The only interface between the Krypton browser host and a platform
- * UI module (krypton_ui.dll on Windows, a framework on macOS later). Plain C
+ * UI module (a DLL on Windows, a framework on macOS later). Plain C
  * so the host never needs the module's language, compiler or C++ standard.
  *
  * Model: state in, intents out.
@@ -225,6 +225,9 @@ enum KrLayoutFlags {
   KR_LAYOUT_MINIMAL_MARGINS = 1u << 25,
   /* Match a docked top bar to the active page when its color is known. */
   KR_LAYOUT_SEAMLESS_TOOLBAR = 1u << 26,
+  /* Vertical tab lists: a new tab goes after the existing ones. Zero opens it
+   * at the top. Tabs opened from a page always stay next to that page. */
+  KR_LAYOUT_NEW_TABS_AT_END = 1u << 27,
 };
 
 typedef struct KrLayoutPrefs {
@@ -772,6 +775,9 @@ typedef struct KrFolderCommand {
   uint32_t live_max_items;
 } KrFolderCommand;
 
+/* Every catalog has this Space. It can be moved but not removed. */
+enum { KR_DEFAULT_SPACE = 1 };
+
 typedef struct KrSpace {
   size_t struct_size;
   KrSpaceId id;
@@ -1262,14 +1268,16 @@ enum KrSettingsControl {
   KR_SETTINGS_SEARCH_ENGINE,
   KR_SETTINGS_RELEASE_NOTES,
   KR_SETTINGS_ARCHIVE_INACTIVE_TABS = 8,
-  KR_SETTINGS_INBOX_PREVIEWS = 9
+  KR_SETTINGS_INBOX_PREVIEWS = 9,
+  KR_SETTINGS_LEGACY_INTERFACE = 10
 };
 enum KrBrowserSetting {
   KR_SETTING_STARTUP,
   KR_SETTING_ASK_DOWNLOAD,
   KR_SETTING_RELEASE_NOTES = 2, /* 0 off, 1 on */
   KR_SETTING_ARCHIVE_INACTIVE_TABS = 3,
-  KR_SETTING_INBOX_PREVIEWS = 4 /* 0 off, 1 on */
+  KR_SETTING_INBOX_PREVIEWS = 4,  /* 0 off, 1 on */
+  KR_SETTING_LEGACY_INTERFACE = 5 /* 0 off, 1 on; applies at the next start */
 };
 enum KrSettingsAction {
   KR_SETTINGS_ACTION_MAKE_DEFAULT,
@@ -1295,7 +1303,8 @@ enum KrSettingsAction {
   KR_SETTINGS_ACTION_CREDITS,
   KR_SETTINGS_ACTION_LICENSE,
   KR_SETTINGS_ACTION_BROWSER_SETTINGS,
-  KR_SETTINGS_ACTION_LOCAL_MODELS
+  KR_SETTINGS_ACTION_LOCAL_MODELS,
+  KR_SETTINGS_ACTION_RESTART /* offered only while a change needs a restart */
 };
 typedef struct KrSettingsSnapshot {
   uint32_t struct_size;
@@ -1314,6 +1323,9 @@ typedef struct KrSettingsSnapshot {
   uint32_t archive_inactive_tabs;
   /* Optional. False until the user turns inbox previews on. */
   bool inbox_previews;
+  /* Optional. Whether the next start loads the legacy interface module. The
+   * host offers KR_SETTINGS_ACTION_RESTART while another one is running. */
+  bool legacy_interface;
 } KrSettingsSnapshot;
 typedef struct KrSettingsEdit {
   uint32_t struct_size;

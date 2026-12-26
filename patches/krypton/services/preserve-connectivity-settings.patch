@@ -1,0 +1,17 @@
+Krypton: Keep the existing network sign-in detection settings.
+The overlay includes an upstream-only toggle whose handler is skipped.
+
+--- a/chrome/browser/resources/settings/privacy_page/services_page.html
++++ b/chrome/browser/resources/settings/privacy_page/services_page.html
+@@ -105,11 +105,6 @@
+                 label="$i18n{heliumUpdatesToggle}"
+                 sub-label="$i18n{heliumUpdatesToggleDescription}">
+             </settings-toggle-button>
+-            <settings-toggle-button id="connectivityCheckToggleButton"
+-                pref-key="helium.services.connectivity_check"
+-                label="$i18n{heliumConnectivityCheckToggle}"
+-                sub-label="$i18n{heliumConnectivityCheckToggleDescription}">
+-            </settings-toggle-button>
+             <template is="dom-if" if="[[webPushAvailable_]]">
+             <settings-toggle-button id="webPushToggleButton"
+                 pref-key="helium.services.web_push"

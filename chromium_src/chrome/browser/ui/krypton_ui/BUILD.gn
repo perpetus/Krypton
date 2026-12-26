@@ -161,6 +161,7 @@ source_set("runtime") {
     sources += [
       "early_start.cc",
       "early_start.h",
+      "interface_prefs.h",
       "module.cc",
       "module.h",
     ]
@@ -173,6 +174,7 @@ source_set("runtime") {
     deps = [
       "//chrome/app/krypton_launch:markers",
       "//chrome/common:constants",
+      "//components/prefs",
     ]
     data_deps = [ ":runtime_data" ]
   }
@@ -455,7 +457,8 @@ if (krypton_ui_enabled) {
     deps = font_runtime_deps
     sources = [
       "$krypton_ui_runtime_dir/Microsoft.WindowsAppRuntime.Bootstrap.dll",
-      "$krypton_ui_runtime_dir/krypton_ui.dll",
+      "$krypton_ui_runtime_dir/ui.dll",
+      "$krypton_ui_runtime_dir/ui_legacy.dll",
       "//krypton_speech_runtime/krypton_speech.dll",
       "//krypton_speech_runtime/krypton_speech_manifest.json",
       "//krypton_speech_runtime/msvcp140.dll",
@@ -515,6 +518,7 @@ source_set("native_headers") {
     public = [
       "browser_adapter.h",
       "container_navigation.h",
+      "new_tab_position.h",
       "quick_window.h",
       "browser_services.h",
       "command_bar_entry.h",
@@ -688,6 +692,7 @@ source_set("native_windows") {
       "start_window_recorder.h",
       "translation_menu_model.cc",
       "translation_menu_model.h",
+      "new_tab_position.cc",
       "url_drop.cc",
       "url_cleaning.cc",
       "url_cleaning.h",

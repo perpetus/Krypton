@@ -31,11 +31,12 @@
 
 Krypton keeps every tab in a sidebar, opens pages side by side and blocks ads
 before they load. It's free, open source, and made for Windows. Krypton
-0.23.0.3 uses engine version 159.0.8154.58.
+0.23.4.1 uses engine version 159.0.8154.112.
 
-This repository holds Krypton's browser source, privacy features and build tools. The interface lives in
-[KryptonUI](https://github.com/perpetus/KryptonUI), and downloads in
-[krypton-windows](https://github.com/perpetus/krypton-windows).
+This repository holds Krypton's browser source, privacy features and build tools.
+The default interface lives in [KryptonRS](https://github.com/perpetus/KryptonRS),
+the legacy interface in [KryptonUI](https://github.com/perpetus/KryptonUI), and
+downloads in [krypton-windows](https://github.com/perpetus/krypton-windows).
 
 ## Features
 
@@ -78,7 +79,7 @@ processor with AVX2 (x86-64-v3).
 Compare the offline installer's SHA-256 with the checksum published alongside it.
 
 ```powershell
-Get-FileHash .\KryptonSetup-0.23.0.3-offline-x64.exe -Algorithm SHA256
+Get-FileHash .\KryptonSetup-0.23.4.1-offline-x64.exe -Algorithm SHA256
 ```
 
 ## FAQ
@@ -105,7 +106,8 @@ Not yet. Krypton is made for Windows.
 | Repository | What it holds |
 | --- | --- |
 | [Krypton](https://github.com/perpetus/Krypton) | Browser source, privacy features and build tools. |
-| [KryptonUI](https://github.com/perpetus/KryptonUI) | The native interface: tabs, workspaces, menus and window controls, in WinUI 3 and C++. |
+| [KryptonRS](https://github.com/perpetus/KryptonRS) | The default interface, written in Rust. |
+| [KryptonUI](https://github.com/perpetus/KryptonUI) | The legacy interface, written in C++ and WinUI 3. |
 | [KryptonUpdater](https://github.com/perpetus/KryptonUpdater) | The Windows installers and signed automatic updates. |
 | [krypton-windows](https://github.com/perpetus/krypton-windows) | Every release: installers, checksums, source archives and update packages. |
 

@@ -16,7 +16,7 @@ namespace krypton_launch {
 // window can show, and Direct3D makes every caller wait for that first load.
 //
 // The launcher therefore creates a device of its own on a worker thread, before
-// it even reads chrome.dll, and keeps it so the driver stays loaded. Nothing
+// it even reads krypton.dll, and keeps it so the driver stays loaded. Nothing
 // waits for it or uses it, and a failure changes nothing.
 //
 // Setting KRYPTON_GRAPHICS_WARMUP to 0 turns it off, to compare launches.

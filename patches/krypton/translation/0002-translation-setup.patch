@@ -1,0 +1,55 @@
+Krypton: answer translation setup requests without the stock dialog.
+
+A translation provider can now ask the browser to confirm a setup step, such
+as downloading models. Krypton downloads language packs only from Settings, so
+its local provider never asks, and any request is declined. A translation that
+was still being prepared is dropped when the page changes.
+
+--- a/chrome/browser/translate/chrome_translate_client.h
++++ b/chrome/browser/translate/chrome_translate_client.h
+@@ -124,6 +124,12 @@
+   void RevertPdfTranslation() override;
+   void OnSidePanelClosed();
+   bool IsReadingModeOpen() const override;
++  void ConfirmTranslationSetup(
++      const std::string& source_lang,
++      const std::string& target_lang,
++      const translate::TranslationProvider::Setup& setup,
++      translate::TranslationProvider::StartSetupCallback start_setup,
++      translate::TranslationProvider::PrepareCallback callback) override;
+ 
+ #if !BUILDFLAG(IS_ANDROID)
+   class ReadAnythingObserver;
+--- a/chrome/browser/translate/chrome_translate_client.cc
++++ b/chrome/browser/translate/chrome_translate_client.cc
+@@ -241,6 +241,18 @@
+ #endif
+ }
+ 
++void ChromeTranslateClient::ConfirmTranslationSetup(
++    const std::string& source_lang,
++    const std::string& target_lang,
++    const translate::TranslationProvider::Setup& setup,
++    translate::TranslationProvider::StartSetupCallback start_setup,
++    translate::TranslationProvider::PrepareCallback callback) {
++  // Language packs are only downloaded from Settings, so the local provider
++  // never asks. Decline for any provider that does.
++  std::move(callback).Run(
++      translate::TranslationProvider::PrepareResult::kDeclined);
++}
++
+ ChromeTranslateClient::ChromeTranslateClient(content::WebContents* web_contents)
+     : content::WebContentsObserver(web_contents),
+       content::WebContentsUserData<ChromeTranslateClient>(*web_contents),
+@@ -506,6 +518,11 @@
+ }
+ 
+ void ChromeTranslateClient::PrimaryPageChanged(content::Page& page) {
++  // A translation still being prepared was for the previous page.
++  if (translate_manager_) {
++    translate_manager_->DropTranslationPreparation();
++  }
++
+ #if BUILDFLAG(IS_ANDROID)
+   if (auto_translate_snackbar_controller_ &&
+       auto_translate_snackbar_controller_->IsShowing()) {

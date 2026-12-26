@@ -13,6 +13,10 @@
 #include "base/win/windows_types.h"
 #include "chrome/browser/ui/krypton_ui/runtime_exports.h"
 
+namespace base {
+class FilePath;
+}
+
 namespace krypton_ui {
 
 // Process-lifetime loader. XAML owns process-global objects whose code must
@@ -22,6 +26,13 @@ class Module {
   static Module& Get();
   Module(const Module&) = delete;
   Module& operator=(const Module&) = delete;
+
+  // Picks the interface that Initialize() loads. Has no effect afterwards: a
+  // process keeps the one it started with.
+  void PreferLegacy(bool legacy);
+  // Whether the loaded interface is the legacy one. It can differ from the
+  // preferred one, which Initialize() replaces when it can't be used.
+  [[nodiscard]] bool legacy() const { return legacy_; }
 
   [[nodiscard]] base::expected<void, std::string> Initialize();
   [[nodiscard]] base::expected<KrShellUI, std::string> Create(
@@ -40,11 +51,15 @@ class Module {
   Module();
   ~Module() = default;
 
+  // Returns an error, or an empty string once the module's exports are ready.
+  [[nodiscard]] std::string Load(const base::FilePath& path);
+
   // Intentionally not ScopedNativeLibrary: this module cannot be unloaded.
   HMODULE module_ = nullptr;
   RuntimeExports exports_;
   std::string initialization_error_;
   size_t shell_count_ = 0;
+  bool legacy_ = false;
   bool attempted_ = false;
   bool shutdown_ = false;
   SEQUENCE_CHECKER(sequence_checker_);

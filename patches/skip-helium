@@ -16,8 +16,9 @@
 
 # Layout metrics and colours of the browser window
 helium/ui/layout-constants.patch
-helium/ui/layout-provider.patch
-helium/ui/helium-color-mixers.patch
+helium/ui/style/metrics.patch
+helium/ui/style/colors.patch
+helium/ui/style/high-contrast.patch
 helium/ui/reduce-text-button-height.patch
 helium/ui/disable-ink-ripple-effect.patch
 helium/ui/dont-antialias-rects.patch
@@ -48,6 +49,7 @@ helium/ui/tab-strip-controls.patch
 helium/ui/disable-tab-group-editor-footer.patch
 helium/ui/drag-to-pin.patch
 helium/ui/pins-ui.patch
+helium/ui/solid-separator-and-linux-tab-colors.patch
 
 # Profile menu
 helium/ui/compact-profile-menu.patch
@@ -60,6 +62,9 @@ helium/ui/remove-reading-list-from-app-menu.patch
 # Frame and caption buttons
 ungoogled-chromium/add-flag-to-hide-window-buttons.patch
 helium/ui/rounded-frame-corners.patch
+helium/ui/rounded-frame-complex-occluder.patch
+helium/ui/rounded-frame-merge-scrollbars.patch
+helium/ui/rounded-frame-split-corner-quads.patch
 helium/ui/frame-background.patch
 helium/ui/native-frame-materials.patch
 helium/ui/fix-caption-button-bounds.patch
@@ -83,9 +88,9 @@ helium/ui/side-panel-webui-customize.patch
 helium/ui/bookmark-button-bg-fix.patch
 helium/ui/bookmarks-bar-padding.patch
 helium/ui/infobar.patch
-helium/ui/status-bubble.patch
+helium/ui/style/status-bubble.patch
 helium/ui/find-bar.patch
-helium/ui/toast.patch
+helium/ui/style/toast.patch
 helium/ui/exclusive-access-bubble.patch
 helium/ui/clean-up-installed-extension-bubble.patch
 
@@ -116,6 +121,24 @@ helium/ui/layout/min-window-width.patch
 # Native KryptonUI owns these stock browser menus and translation surfaces.
 helium/ui/add-copy-download-link-context-menu.patch
 helium/ui/translate-ui.patch
+helium/ui/translation-setup.patch
+helium/ui/containers/context-menu.patch
+helium/ui/containers/tab-menus.patch
+helium/ui/containers/tab-indicator.patch
+helium/ui/containers/profile-menu.patch
+helium/ui/containers/icons.patch
+
+# Krypton owns the protected-content controls and Widevine consent.
+helium/core/drm-consent.patch
+helium/settings/drm-settings.patch
+helium/ui/drm-page-info.patch
+helium/ui/drm-permission-prompt.patch
+
+# Keep the existing Settings and network behaviour during the engine upgrade.
+helium/settings/containers-page.patch
+helium/settings/private-sync-page.patch
+helium/core/connectivity-check.patch
+helium/core/disable-page-preloading.patch
 
 # Depends on the upstream optional layout, which Krypton replaces.
 helium/macos/helium-immersive-fullscreen.patch

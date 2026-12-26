@@ -9,7 +9,7 @@
 namespace krypton_program_names {
 
 // The program that child processes run as: krypton-helper.exe beside
-// chrome.dll. Empty if it's missing or isn't the same file as the running
+// krypton.dll. Empty if it's missing or isn't the same file as the running
 // browser, whose own name then serves for children too.
 //
 // It has to be the same file under a second name. The sandbox writes to a new

@@ -1,0 +1,230 @@
+Install Krypton under its new executable name.
+
+Keep existing shortcuts and earlier updaters working with a compatibility
+link. Setup installs and swaps the links with the program, declines an
+upgrade while a pre-rename program is open, and cleans up old install names.
+The archive and installed launch paths use the same executable name.
+
+--- a/chrome/installer/launcher_support/chrome_launcher_support.cc
++++ b/chrome/installer/launcher_support/chrome_launcher_support.cc
+@@ -32,7 +32,7 @@
+ #endif
+ 
+ // Copied from util_constants.cc.
+-const wchar_t kChromeExe[] = L"chrome.exe";
++const wchar_t kChromeExe[] = L"krypton.exe";
+ const wchar_t kUninstallStringField[] = L"UninstallString";
+ const wchar_t kVersionStringField[] = L"pv";
+ 
+--- a/chrome/installer/mini_installer/BUILD.gn
++++ b/chrome/installer/mini_installer/BUILD.gn
+@@ -151,7 +151,7 @@
+   inputs = [
+     "$root_out_dir/krypton.dll",
+     "$root_out_dir/chrome_elf.dll",
+-    "$root_out_dir/chrome.exe",
++    "$root_out_dir/krypton.exe",
+     "$root_out_dir/locales/en-US.pak",
+     "$root_out_dir/setup.exe",
+     "//chrome/KRYPTON_VERSION",
+--- a/chrome/installer/mini_installer/chrome.release
++++ b/chrome/installer/mini_installer/chrome.release
+@@ -6,7 +6,7 @@
+ #
+ # Chrome Application dir entries, sorted alphabetically.
+ #
+-chrome.exe: %(ChromeDir)s\
++krypton.exe: %(ChromeDir)s\
+ chrome_proxy.exe: %(ChromeDir)s\
+ #
+ # Chrome version dir assembly manifest.
+--- a/chrome/installer/setup/BUILD.gn
++++ b/chrome/installer/setup/BUILD.gn
+@@ -83,6 +83,8 @@
+       "modify_params.h",
+       "platform_runtime_component.cc",
+       "platform_runtime_component.h",
++      "program_links.cc",
++      "program_links.h",
+       "progress_calculator.cc",
+       "progress_calculator.h",
+       "scoped_thread_pool.cc",
+--- a/chrome/installer/setup/install.cc
++++ b/chrome/installer/setup/install.cc
+@@ -30,6 +30,7 @@
+ #include "chrome/installer/setup/install_worker.h"
+ #include "chrome/installer/setup/installer_crash_reporting.h"
+ #include "chrome/installer/setup/installer_state.h"
++#include "chrome/installer/setup/program_links.h"
+ #include "chrome/installer/setup/setup_constants.h"
+ #include "chrome/installer/setup/setup_util.h"
+ #include "chrome/installer/setup/update_active_setup_version_work_item.h"
+@@ -297,6 +298,10 @@
+     return;
+   }
+ 
++  if (install_level == CURRENT_USER) {
++    RetargetEarlierShortcuts(target);
++  }
++
+   // Extract shortcut preferences from |prefs|.
+   bool do_not_create_desktop_shortcut = false;
+   bool do_not_create_quick_launch_shortcut = false;
+@@ -502,8 +507,13 @@
+     installer_state.SetStage(REGISTERING_CHROME);
+ 
+     RegisterChromeOnMachine(installer_state, new_version);
++    RemoveEarlierAppPath(installer_state.root_key(),
++                         installer_state.target_path());
+ 
+     if (!installer_state.system_install()) {
++      CopyGraphicsPreference(
++          installer_state.target_path(),
++          installer_state.target_path().AppendASCII(new_version.GetString()));
+       UpdateDefaultBrowserBeaconForPath(
+           installer_state.target_path().Append(kChromeExe));
+     }
+--- a/chrome/installer/setup/install_worker.cc
++++ b/chrome/installer/setup/install_worker.cc
+@@ -50,6 +50,7 @@
+ #include "chrome/installer/setup/install_params.h"
+ #include "chrome/installer/setup/installer_state.h"
+ #include "chrome/installer/setup/last_breaking_installer_version.h"
++#include "chrome/installer/setup/program_links.h"
+ #include "chrome/installer/setup/setup_constants.h"
+ #include "chrome/installer/setup/setup_util.h"
+ #include "chrome/installer/setup/update_active_setup_version_work_item.h"
+@@ -343,6 +344,10 @@
+           src_path.Append(installer::kChromeExe), new_chrome_exe, temp_path,
+           WorkItem::MoveTreeOptions{.lenient_deletion = true})),
+       /*else_item=*/std::move(not_in_use_list)));
++
++  AddProgramLinkWorkItems(target_path, target_version_dir, temp_path,
++                          install_list);
++  AddEarlierProgramCleanupWorkItems(target_path, temp_path, install_list);
+ 
+   // Update the version key now that chrome.exe or new_chrome.exe is in place.
+   AddVersionKeyWorkItems(install_params, install_list);
+--- a/chrome/installer/setup/setup_constants.cc
++++ b/chrome/installer/setup/setup_constants.cc
+@@ -10,7 +10,8 @@
+ const wchar_t kChromeArchive[] = L"krypton.7z";
+ const wchar_t kChromeCompressedArchive[] = L"krypton.packed.7z";
+ const char kVisualElements[] = "VisualElements";
+-const wchar_t kVisualElementsManifest[] = L"chrome.VisualElementsManifest.xml";
++const wchar_t kVisualElementsManifest[] = 
++    L"krypton.VisualElementsManifest.xml";
+ 
+ // Sub directory of install source package under install temporary directory.
+ const wchar_t kInstallSourceDir[] = L"source";
+--- a/chrome/installer/setup/setup_main.cc
++++ b/chrome/installer/setup/setup_main.cc
+@@ -83,6 +83,7 @@
+ #include "chrome/installer/setup/launch_chrome.h"
+ #include "chrome/installer/setup/modify_params.h"
+ #include "chrome/installer/setup/scoped_thread_pool.h"
++#include "chrome/installer/setup/program_links.h"
+ #include "chrome/installer/setup/setup_constants.h"
+ #include "chrome/installer/setup/setup_install_details.h"
+ #include "chrome/installer/setup/setup_singleton.h"
+@@ -565,6 +566,9 @@
+   install_list->AddMoveTreeWorkItem(chrome_new_exe, chrome_exe,
+                                     temp_path.path(),
+                                     WorkItem::MoveTreeOptions{});
++  installer::AddProgramLinkWorkItems(
++      target_path, target_path.AppendASCII(chrome::kHeliumVersion),
++      temp_path.path(), install_list.get());
+ 
+   // Move chrome_proxy.exe to old_chrome_proxy.exe if it exists (a previous
+   // installation may not have included it), then move new_chrome_proxy.exe to
+@@ -1403,7 +1407,11 @@
+                                       *installer_version, *src_size_kb};
+ 
+       install_status =
+-          InstallOrUpdateProduct(install_params, prefs_source_path, prefs);
++          !installer_state.target_path().empty() &&
++                  IsEarlierBrowserOpen(installer_state.target_path())
++              ? SAME_VERSION_REPAIR_FAILED
++              : InstallOrUpdateProduct(install_params, prefs_source_path,
++                                       prefs);
+ 
+       int install_msg_base = IDS_INSTALL_FAILED_BASE;
+       base::FilePath chrome_exe;
+--- a/chrome/installer/setup/uninstall.cc
++++ b/chrome/installer/setup/uninstall.cc
+@@ -47,6 +47,7 @@
+ #include "chrome/installer/setup/installer_state.h"
+ #include "chrome/installer/setup/launch_chrome.h"
+ #include "chrome/installer/setup/modify_params.h"
++#include "chrome/installer/setup/program_links.h"
+ #include "chrome/installer/setup/setup_constants.h"
+ #include "chrome/installer/setup/setup_util.h"
+ #include "chrome/installer/setup/user_hive_visitor.h"
+@@ -160,8 +161,12 @@
+ // Kills all Chrome processes in |target_path|, immediately.
+ void CloseAllChromeProcesses(const base::FilePath& target_path) {
+   ProcessPathPrefixFilter target_path_filter(target_path.value());
+-  base::CleanupProcesses(installer::kChromeExe, base::TimeDelta(),
+-                         content::RESULT_CODE_HUNG, &target_path_filter);
++  for (const wchar_t* program :
++       {installer::kChromeExe, installer::kEarlierChromeExe,
++        chrome::kHelperProcessExecutableName}) {
++    base::CleanupProcesses(program, base::TimeDelta(),
++                           content::RESULT_CODE_HUNG, &target_path_filter);
++  }
+ }
+ 
+ // Updates shortcuts to |old_target_exe| that have non-empty args, making them
+@@ -962,7 +967,10 @@
+     }
+   }
+ 
+-  DeleteShortcuts(installer_state, {chrome_exe, std::move(chrome_proxy_exe)});
++  DeleteShortcuts(installer_state,
++                  {chrome_exe,
++                   installer_state.target_path().Append(kEarlierChromeExe),
++                   std::move(chrome_proxy_exe)});
+ 
+   // Delete the registry keys (Uninstall key and Version key).
+   HKEY reg_root = installer_state.root_key();
+--- a/chrome/installer/util/delete_old_versions.cc
++++ b/chrome/installer/util/delete_old_versions.cc
+@@ -65,15 +65,16 @@
+ }
+ 
+ // Returns a map where the keys are version directory names and values are paths
+-// of old_chrome*.exe executables found in |install_dir|.
++// of retired Krypton executables found in |install_dir|.
+ ExecutableMap GetOldExecutables(const base::FilePath& install_dir) {
+   ExecutableMap executables;
+-  base::FileEnumerator enum_executables(install_dir, false,
+-                                        base::FileEnumerator::FILES,
+-                                        FILE_PATH_LITERAL("old_chrome*.exe"));
+-  for (base::FilePath exe_path = enum_executables.Next(); !exe_path.empty();
+-       exe_path = enum_executables.Next()) {
+-    executables[GetExecutableVersionDirName(exe_path)].push_back(exe_path);
++  for (const wchar_t* pattern : {FILE_PATH_LITERAL("old_krypton.exe"),
++                                 FILE_PATH_LITERAL("old_chrome*.exe")}) {
++    base::FileEnumerator files(install_dir, false, base::FileEnumerator::FILES,
++                               pattern);
++    for (base::FilePath path = files.Next(); !path.empty(); path = files.Next()) {
++      executables[GetExecutableVersionDirName(path)].push_back(path);
++    }
+   }
+   return executables;
+ }
+--- a/chrome/installer/util/util_constants.h
++++ b/chrome/installer/util/util_constants.h
+@@ -393,9 +393,9 @@
+ // Active Setup.
+ inline constexpr wchar_t kActiveSetupExe[] = L"chrmstp.exe";
+ inline constexpr wchar_t kChromeDll[] = L"krypton.dll";
+-inline constexpr wchar_t kChromeExe[] = L"chrome.exe";
+-inline constexpr wchar_t kChromeNewExe[] = L"new_chrome.exe";
+-inline constexpr wchar_t kChromeOldExe[] = L"old_chrome.exe";
++inline constexpr wchar_t kChromeExe[] = L"krypton.exe";
++inline constexpr wchar_t kChromeNewExe[] = L"new_krypton.exe";
++inline constexpr wchar_t kChromeOldExe[] = L"old_krypton.exe";
+ inline constexpr wchar_t kChromeProxyExe[] = L"chrome_proxy.exe";
+ inline constexpr wchar_t kChromeProxyNewExe[] = L"new_chrome_proxy.exe";
+ inline constexpr wchar_t kChromeProxyOldExe[] = L"old_chrome_proxy.exe";

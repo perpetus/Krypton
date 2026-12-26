@@ -78,6 +78,7 @@
 #include "chrome/browser/ui/krypton_ui/command_bar_entry.h"
 #include "chrome/browser/ui/krypton_ui/document_store.h"
 #include "chrome/browser/ui/krypton_ui/essential_prefs.h"
+#include "chrome/browser/ui/krypton_ui/interface_prefs.h"
 #include "chrome/browser/ui/krypton_ui/layout_menus.h"
 #include "chrome/browser/ui/krypton_ui/layout_prefs.h"
 #include "chrome/browser/ui/krypton_ui/module.h"
@@ -804,6 +805,12 @@ base::expected<void, std::string> BrowserAdapter::Attach() {
   result = session_.Initialize(views::HWNDForView(&*view_), MakeBrowser(),
                                initial, hosted_);
   if (!result.has_value()) {
+    // Settings can't open without a window, so the choice can't be undone
+    // there. Fall back to the usual interface instead of failing every start.
+    if (Module::Get().legacy() && !hosted_) {
+      g_browser_process->local_state()->ClearPref(kLegacyInterfacePref);
+      result.error() += " Krypton uses its usual interface at the next start.";
+    }
     return result;
   }
   // The layout precedes the tabs, so the first render already uses it.

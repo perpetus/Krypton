@@ -12,7 +12,7 @@ def main():
     source, output = map(Path, sys.argv[1:])
     data = source.read_bytes()
     if sha256(data).hexdigest() != (
-        "6778b151d3cc9f9e08a05b333f7268df835d0419d40ce7e6c3ad166ac507165d"
+        "a5caba925ac314621c6f007bed3c9192bb20e225cec30571ab4a557e90683da1"
     ):
         raise SystemExit("Bundled URL rules do not match the recorded snapshot")
     text = data.decode("utf-8")

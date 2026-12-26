@@ -1,0 +1,24 @@
+Krypton: Retain the existing native container menu icon mapping.
+The upstream Settings and icon registration patches are skipped.
+
+--- a/brave/browser/ui/containers/containers_icon_generator.cc
++++ b/brave/browser/ui/containers/containers_icon_generator.cc
+@@ -153,15 +153,15 @@
+     case mojom::Icon::kBanking:
+       return kCreditCardIcon;
+     case mojom::Icon::kStar:
+-      return kStarIcon;
++      return vector_icons::kStarFilledIcon;
+     case mojom::Icon::kTravel:
+-      return kContainerFlightIcon;
++      return vector_icons::kFlightIcon;
+     case mojom::Icon::kSchool:
+       return vector_icons::kLightbulb2Icon;
+     case mojom::Icon::kPrivate:
+       return kIncognitoIcon;
+     case mojom::Icon::kMessaging:
+-      return vector_icons::kMailIcon;
++      return vector_icons::kMailFilledIcon;
+   }
+ 
+   if (icon < mojom::Icon::kMinValue || icon > mojom::Icon::kMaxValue) {

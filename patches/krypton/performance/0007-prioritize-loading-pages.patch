@@ -1,0 +1,25 @@
+Give a page that is loading in the active tab a higher priority.
+
+Chromium has this turned on for all stable Windows users through its
+server-provided configuration, which Krypton doesn't fetch. A loading active
+tab gets the highest process priority, and a loading background tab only gets
+one when nobody is waiting for an active tab. The feature flag still works for
+comparisons.
+
+--- a/components/performance_manager/features.cc
++++ b/components/performance_manager/features.cc
+@@ -197,7 +197,13 @@
+ 
+ BASE_FEATURE(kPMLoadingPageVoter, base::FEATURE_DISABLED_BY_DEFAULT);
+ 
+-BASE_FEATURE(kPMLoadingPageVoterV2, base::FEATURE_DISABLED_BY_DEFAULT);
++BASE_FEATURE(kPMLoadingPageVoterV2,
++#if BUILDFLAG(IS_WIN)
++             base::FEATURE_ENABLED_BY_DEFAULT
++#else
++             base::FEATURE_DISABLED_BY_DEFAULT
++#endif
++);
+ 
+ BASE_FEATURE(kUrgentPageDiscarding, base::FEATURE_ENABLED_BY_DEFAULT);
+ 

@@ -4,7 +4,7 @@ Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
 $repository = Split-Path $PSScriptRoot -Parent
 $netlog = "$ResultPath.netlog.json"
-$browser = Start-Process -FilePath (Join-Path $repository 'build/src/out/Default/chrome.exe') -ArgumentList @(
+$browser = Start-Process -FilePath (Join-Path $repository 'build/src/out/Default/krypton.exe') -ArgumentList @(
     "--user-data-dir=$Profile", '--no-first-run', '--no-default-browser-check',
     '--disable-background-networking', '--disable-extensions', '--window-size=1100,760',
     "--log-net-log=$netlog",

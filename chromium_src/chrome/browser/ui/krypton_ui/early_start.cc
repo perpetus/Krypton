@@ -8,13 +8,16 @@
 
 #include "base/command_line.h"
 #include "chrome/app/krypton_launch/launch_markers.h"
+#include "chrome/browser/ui/krypton_ui/interface_prefs.h"
 #include "chrome/browser/ui/krypton_ui/module.h"
 #include "chrome/common/chrome_switches.h"
+#include "components/prefs/pref_service.h"
 
 namespace krypton_ui {
 
-void StartEarly(bool headless) {
+void StartEarly(bool headless, const PrefService& local_state) {
   krypton_launch::MarkLaunch(krypton_launch::kMarkMainLoopPreparing);
+  Module::Get().PreferLegacy(local_state.GetBoolean(kLegacyInterfacePref));
   // Background starts, web apps and the installer's chores have no Krypton
   // window. If one opens later, it loads the module then.
   static constexpr const char* kNoWindow[] = {

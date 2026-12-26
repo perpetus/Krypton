@@ -73,82 +73,82 @@
       <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_KATEX_TYPEWRITER_REGULAR_C0XS9MPB_WOFF" file="prebuilt/assets/KaTeX_Typewriter-Regular-C0xS9mPB.woff" type="BINDATA" resource_path="assets/KaTeX_Typewriter-Regular-C0xS9mPB.woff"/>
       <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_KATEX_TYPEWRITER_REGULAR_CO6R4HN1_WOFF2" file="prebuilt/assets/KaTeX_Typewriter-Regular-CO6r4hn1.woff2" type="BINDATA" resource_path="assets/KaTeX_Typewriter-Regular-CO6r4hn1.woff2"/>
       <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_KATEX_TYPEWRITER_REGULAR_D3IB7_HF_TTF" file="prebuilt/assets/KaTeX_Typewriter-Regular-D3Ib7_Hf.ttf" type="BINDATA" resource_path="assets/KaTeX_Typewriter-Regular-D3Ib7_Hf.ttf"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_AR_SA_G6X2FPQ2_FC_AD3KC_JS" file="prebuilt/assets/ar-SA-G6X2FPQ2-FC_aD3Kc.js" type="BINDATA" resource_path="assets/ar-SA-G6X2FPQ2-FC_aD3Kc.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_AZ_AZ_76LH7QW2_U2GLRXYW_JS" file="prebuilt/assets/az-AZ-76LH7QW2-u2glRxYw.js" type="BINDATA" resource_path="assets/az-AZ-76LH7QW2-u2glRxYw.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_BG_BG_XCXSNQG7_BKZX8VXZ_JS" file="prebuilt/assets/bg-BG-XCXSNQG7-BKZX8vxz.js" type="BINDATA" resource_path="assets/bg-BG-XCXSNQG7-BKZX8vxz.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_BN_BD_2XOGV67Q_BZYJTUQS_JS" file="prebuilt/assets/bn-BD-2XOGV67Q-BzyJTUQS.js" type="BINDATA" resource_path="assets/bn-BD-2XOGV67Q-BzyJTUQS.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_CA_ES_6MX7JW3Y_DREFK2EA_JS" file="prebuilt/assets/ca-ES-6MX7JW3Y-DREfK2EA.js" type="BINDATA" resource_path="assets/ca-ES-6MX7JW3Y-DREfK2EA.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_CHUNK_EIO257PC_BX3WOMP2_JS" file="prebuilt/assets/chunk-EIO257PC-BX3womp2.js" type="BINDATA" resource_path="assets/chunk-EIO257PC-BX3womp2.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_CS_CZ_2BRQDIVT_LIBWPHIR_JS" file="prebuilt/assets/cs-CZ-2BRQDIVT-liBwphiR.js" type="BINDATA" resource_path="assets/cs-CZ-2BRQDIVT-liBwphiR.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_DA_DK_5WZEPLOC_5FYZSOJU_JS" file="prebuilt/assets/da-DK-5WZEPLOC-5FyZsOJU.js" type="BINDATA" resource_path="assets/da-DK-5WZEPLOC-5FyZsOJU.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_DE_DE_XR44H4JA_BAB1PMRI_JS" file="prebuilt/assets/de-DE-XR44H4JA-Bab1PmRi.js" type="BINDATA" resource_path="assets/de-DE-XR44H4JA-Bab1PmRi.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_AR_SA_G6X2FPQ2_0CKCJ0XT_JS" file="prebuilt/assets/ar-SA-G6X2FPQ2-0Ckcj0Xt.js" type="BINDATA" resource_path="assets/ar-SA-G6X2FPQ2-0Ckcj0Xt.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_AZ_AZ_76LH7QW2_B_R1OPN5_JS" file="prebuilt/assets/az-AZ-76LH7QW2-B-r1Opn5.js" type="BINDATA" resource_path="assets/az-AZ-76LH7QW2-B-r1Opn5.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_BG_BG_XCXSNQG7_CPMYR5CO_JS" file="prebuilt/assets/bg-BG-XCXSNQG7-CPmYR5CO.js" type="BINDATA" resource_path="assets/bg-BG-XCXSNQG7-CPmYR5CO.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_BN_BD_2XOGV67Q_BAODNSRX_JS" file="prebuilt/assets/bn-BD-2XOGV67Q-BAOdnSRX.js" type="BINDATA" resource_path="assets/bn-BD-2XOGV67Q-BAOdnSRX.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_CA_ES_6MX7JW3Y_DI1LZSGC_JS" file="prebuilt/assets/ca-ES-6MX7JW3Y-DI1lzsgc.js" type="BINDATA" resource_path="assets/ca-ES-6MX7JW3Y-DI1lzsgc.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_CHUNK_EIO257PC_DPURM1O4_JS" file="prebuilt/assets/chunk-EIO257PC-DpURm1o4.js" type="BINDATA" resource_path="assets/chunk-EIO257PC-DpURm1o4.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_CS_CZ_2BRQDIVT_BK8FHL1E_JS" file="prebuilt/assets/cs-CZ-2BRQDIVT-Bk8fhL1E.js" type="BINDATA" resource_path="assets/cs-CZ-2BRQDIVT-Bk8fhL1E.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_DA_DK_5WZEPLOC_DHEH7SYC_JS" file="prebuilt/assets/da-DK-5WZEPLOC-DhEH7SyC.js" type="BINDATA" resource_path="assets/da-DK-5WZEPLOC-DhEH7SyC.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_DE_DE_XR44H4JA_6RQC_XSZ_JS" file="prebuilt/assets/de-DE-XR44H4JA-6rqC_XSz.js" type="BINDATA" resource_path="assets/de-DE-XR44H4JA-6rqC_XSz.js"/>
       <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_DIRECTORY_OPEN_01563666_D4XXYWB__JS" file="prebuilt/assets/directory-open-01563666-D4xXyWb_.js" type="BINDATA" resource_path="assets/directory-open-01563666-D4xXyWb_.js"/>
       <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_DIRECTORY_OPEN_4ED118D0_1I309ASM_JS" file="prebuilt/assets/directory-open-4ed118d0-1i309Asm.js" type="BINDATA" resource_path="assets/directory-open-4ed118d0-1i309Asm.js"/>
       <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_DISABLED_DIAGRAMS_U4VUV21F_JS" file="prebuilt/assets/disabled-diagrams-U4vuV21F.js" type="BINDATA" resource_path="assets/disabled-diagrams-U4vuV21F.js"/>
       <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_EASEL_5OA7STKU_CSS" file="prebuilt/assets/easel-5oA7STku.css" type="BINDATA" resource_path="assets/easel-5oA7STku.css"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_EASEL_BFOHSTB0_JS" file="prebuilt/assets/easel-BfOHSTb0.js" type="BINDATA" resource_path="assets/easel-BfOHSTb0.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_EL_GR_BZB4AONW_CIW595P1_JS" file="prebuilt/assets/el-GR-BZB4AONW-CiW595p1.js" type="BINDATA" resource_path="assets/el-GR-BZB4AONW-CiW595p1.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_EN_B4ZKOASM_D78P3YU7_JS" file="prebuilt/assets/en-B4ZKOASM-D78P3Yu7.js" type="BINDATA" resource_path="assets/en-B4ZKOASM-D78P3Yu7.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_ES_ES_U4NZUMDT_DY9IJ7FZ_JS" file="prebuilt/assets/es-ES-U4NZUMDT-Dy9Ij7fZ.js" type="BINDATA" resource_path="assets/es-ES-U4NZUMDT-Dy9Ij7fZ.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_EU_ES_A7QVB2H4_S3RJAT_M_JS" file="prebuilt/assets/eu-ES-A7QVB2H4-s3RJaT-M.js" type="BINDATA" resource_path="assets/eu-ES-A7QVB2H4-s3RJaT-M.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_FA_IR_HGAKTJCU_NZCAP9HT_JS" file="prebuilt/assets/fa-IR-HGAKTJCU-nzcAP9ht.js" type="BINDATA" resource_path="assets/fa-IR-HGAKTJCU-nzcAP9ht.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_FI_FI_Z5N7JZ37_BKT0QCMS_JS" file="prebuilt/assets/fi-FI-Z5N7JZ37-BkT0qCMs.js" type="BINDATA" resource_path="assets/fi-FI-Z5N7JZ37-BkT0qCMs.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_EASEL_NK7IGNOB_JS" file="prebuilt/assets/easel-Nk7IgNoB.js" type="BINDATA" resource_path="assets/easel-Nk7IgNoB.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_EL_GR_BZB4AONW_CBT_VE3T_JS" file="prebuilt/assets/el-GR-BZB4AONW-CBt-Ve3t.js" type="BINDATA" resource_path="assets/el-GR-BZB4AONW-CBt-Ve3t.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_EN_B4ZKOASM_CFGIMK_A_JS" file="prebuilt/assets/en-B4ZKOASM-CfGiMk_A.js" type="BINDATA" resource_path="assets/en-B4ZKOASM-CfGiMk_A.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_ES_ES_U4NZUMDT_CNHUFCLC_JS" file="prebuilt/assets/es-ES-U4NZUMDT-CNHUfClC.js" type="BINDATA" resource_path="assets/es-ES-U4NZUMDT-CNHUfClC.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_EU_ES_A7QVB2H4_FHPCBHA0_JS" file="prebuilt/assets/eu-ES-A7QVB2H4-fHPCbHa0.js" type="BINDATA" resource_path="assets/eu-ES-A7QVB2H4-fHPCbHa0.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_FA_IR_HGAKTJCU_CBQVXMBN_JS" file="prebuilt/assets/fa-IR-HGAKTJCU-CBqvxmbN.js" type="BINDATA" resource_path="assets/fa-IR-HGAKTJCU-CBqvxmbN.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_FI_FI_Z5N7JZ37_DYQAI4MA_JS" file="prebuilt/assets/fi-FI-Z5N7JZ37-DYqAi4ma.js" type="BINDATA" resource_path="assets/fi-FI-Z5N7JZ37-DYqAi4ma.js"/>
       <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_FILE_OPEN_002AB408_BHUWM0SH_JS" file="prebuilt/assets/file-open-002ab408-BHUWm0Sh.js" type="BINDATA" resource_path="assets/file-open-002ab408-BHUWm0Sh.js"/>
       <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_FILE_OPEN_7C801643_DZTJT5ZP_JS" file="prebuilt/assets/file-open-7c801643-DZtJT5zp.js" type="BINDATA" resource_path="assets/file-open-7c801643-DZtJT5zp.js"/>
       <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_FILE_SAVE_3189631C_CO9S4HFW_JS" file="prebuilt/assets/file-save-3189631c-CO9S4HFW.js" type="BINDATA" resource_path="assets/file-save-3189631c-CO9S4HFW.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_FILE_SAVE_745EBA88_BWDFZ6OZ_JS" file="prebuilt/assets/file-save-745eba88-Bwdfz6OZ.js" type="BINDATA" resource_path="assets/file-save-745eba88-Bwdfz6OZ.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_FLOATING_UI_DOM_BQYYZUJT_JS" file="prebuilt/assets/floating-ui.dom-BqyYZUjt.js" type="BINDATA" resource_path="assets/floating-ui.dom-BqyYZUjt.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_FR_FR_RHASNOE6_CI638RVX_JS" file="prebuilt/assets/fr-FR-RHASNOE6-Ci638rVx.js" type="BINDATA" resource_path="assets/fr-FR-RHASNOE6-Ci638rVx.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_GL_ES_HMX3MZ6V_CEMM7XQ6_JS" file="prebuilt/assets/gl-ES-HMX3MZ6V-CEMM7XQ6.js" type="BINDATA" resource_path="assets/gl-ES-HMX3MZ6V-CEMM7XQ6.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_HE_IL_6SHJWFNN_DRXZ8MQB_JS" file="prebuilt/assets/he-IL-6SHJWFNN-DRxZ8MQB.js" type="BINDATA" resource_path="assets/he-IL-6SHJWFNN-DRxZ8MQB.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_HI_IN_IWLTKZ5I_DHLMQPG6_JS" file="prebuilt/assets/hi-IN-IWLTKZ5I-DHLMQPg6.js" type="BINDATA" resource_path="assets/hi-IN-IWLTKZ5I-DHLMQPg6.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_HU_HU_A5ZG7DT2_DROXCKQ3_JS" file="prebuilt/assets/hu-HU-A5ZG7DT2-DrOXcKQ3.js" type="BINDATA" resource_path="assets/hu-HU-A5ZG7DT2-DrOXcKQ3.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_ID_ID_SAP4L64H_DM8MSWHW_JS" file="prebuilt/assets/id-ID-SAP4L64H-Dm8msWHw.js" type="BINDATA" resource_path="assets/id-ID-SAP4L64H-Dm8msWHw.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_IMAGE_GAAHSSAO_CHGTW_IK_JS" file="prebuilt/assets/image-GAAHSSAO-CHgTw-IK.js" type="BINDATA" resource_path="assets/image-GAAHSSAO-CHgTw-IK.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_IMAGE_BLOB_REDUCE_ESM_CZMJTL9G_JS" file="prebuilt/assets/image-blob-reduce.esm-CzMjTl9G.js" type="BINDATA" resource_path="assets/image-blob-reduce.esm-CzMjTl9G.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_FILE_SAVE_745EBA88_DZRSEZYP_JS" file="prebuilt/assets/file-save-745eba88-DZRsezYP.js" type="BINDATA" resource_path="assets/file-save-745eba88-DZRsezYP.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_FLOATING_UI_DOM_UQOUDHZ0_JS" file="prebuilt/assets/floating-ui.dom-UQOUdhZ0.js" type="BINDATA" resource_path="assets/floating-ui.dom-UQOUdhZ0.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_FR_FR_RHASNOE6_DZIOL__O_JS" file="prebuilt/assets/fr-FR-RHASNOE6-DZIoL-_o.js" type="BINDATA" resource_path="assets/fr-FR-RHASNOE6-DZIoL-_o.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_GL_ES_HMX3MZ6V_CJBRMRGR_JS" file="prebuilt/assets/gl-ES-HMX3MZ6V-CjBRMrGr.js" type="BINDATA" resource_path="assets/gl-ES-HMX3MZ6V-CjBRMrGr.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_HE_IL_6SHJWFNN_DYZW0IMU_JS" file="prebuilt/assets/he-IL-6SHJWFNN-DYzW0iMU.js" type="BINDATA" resource_path="assets/he-IL-6SHJWFNN-DYzW0iMU.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_HI_IN_IWLTKZ5I_DMNDZJFN_JS" file="prebuilt/assets/hi-IN-IWLTKZ5I-DmNdzjfn.js" type="BINDATA" resource_path="assets/hi-IN-IWLTKZ5I-DmNdzjfn.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_HU_HU_A5ZG7DT2_CZ8DUVVL_JS" file="prebuilt/assets/hu-HU-A5ZG7DT2-Cz8DuVvl.js" type="BINDATA" resource_path="assets/hu-HU-A5ZG7DT2-Cz8DuVvl.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_ID_ID_SAP4L64H_C1LPUINZ_JS" file="prebuilt/assets/id-ID-SAP4L64H-C1lpUiNz.js" type="BINDATA" resource_path="assets/id-ID-SAP4L64H-C1lpUiNz.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_IMAGE_GAAHSSAO_BSZW0G8D_JS" file="prebuilt/assets/image-GAAHSSAO-Bszw0g8d.js" type="BINDATA" resource_path="assets/image-GAAHSSAO-Bszw0g8d.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_IMAGE_BLOB_REDUCE_ESM_DG7ELPVR_JS" file="prebuilt/assets/image-blob-reduce.esm-DG7ElPVr.js" type="BINDATA" resource_path="assets/image-blob-reduce.esm-DG7ElPVr.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_INDEX_BTKVUIBN_JS" file="prebuilt/assets/index-BtkVUIbN.js" type="BINDATA" resource_path="assets/index-BtkVUIbN.js"/>
       <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_INDEX_CONOGLUJ_CSS" file="prebuilt/assets/index-CoNOGluj.css" type="BINDATA" resource_path="assets/index-CoNOGluj.css"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_INDEX_SC8YZNZR_JS" file="prebuilt/assets/index-sC8yzNzr.js" type="BINDATA" resource_path="assets/index-sC8yzNzr.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_IT_IT_JPQ66NNP_BM0E1G5G_JS" file="prebuilt/assets/it-IT-JPQ66NNP-BM0e1G5G.js" type="BINDATA" resource_path="assets/it-IT-JPQ66NNP-BM0e1G5G.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_JA_JP_DBVTYXUO_DSTG6TM3_JS" file="prebuilt/assets/ja-JP-DBVTYXUO-DsTg6tm3.js" type="BINDATA" resource_path="assets/ja-JP-DBVTYXUO-DsTg6tm3.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_KAA_6HZHGXH3_2C6W7WFF_JS" file="prebuilt/assets/kaa-6HZHGXH3-2c6w7WfF.js" type="BINDATA" resource_path="assets/kaa-6HZHGXH3-2c6w7WfF.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_KAB_KAB_ZGHBKWFO_DC3RKSRJ_JS" file="prebuilt/assets/kab-KAB-ZGHBKWFO-Dc3rkSRJ.js" type="BINDATA" resource_path="assets/kab-KAB-ZGHBKWFO-Dc3rkSRJ.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_KK_KZ_P5N5QNE5_DOPYBRGR_JS" file="prebuilt/assets/kk-KZ-P5N5QNE5-DOPYBRGr.js" type="BINDATA" resource_path="assets/kk-KZ-P5N5QNE5-DOPYBRGr.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_KM_KH_HSX4SM5Z_DMRX8TKL_JS" file="prebuilt/assets/km-KH-HSX4SM5Z-DMrX8tKL.js" type="BINDATA" resource_path="assets/km-KH-HSX4SM5Z-DMrX8tKL.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_KO_KR_MTYHY66A_D_H_SHEU_JS" file="prebuilt/assets/ko-KR-MTYHY66A-d-h-Sheu.js" type="BINDATA" resource_path="assets/ko-KR-MTYHY66A-d-h-Sheu.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_KU_TR_6OUDTVRD_XGMF6747_JS" file="prebuilt/assets/ku-TR-6OUDTVRD-xGMf6747.js" type="BINDATA" resource_path="assets/ku-TR-6OUDTVRD-xGMf6747.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_LT_LT_XHIRWOB4_DMMPQE0Y_JS" file="prebuilt/assets/lt-LT-XHIRWOB4-DMmpQe0Y.js" type="BINDATA" resource_path="assets/lt-LT-XHIRWOB4-DMmpQe0Y.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_LV_LV_5QDEKY6T_BJLDX87B_JS" file="prebuilt/assets/lv-LV-5QDEKY6T-BjLDX87B.js" type="BINDATA" resource_path="assets/lv-LV-5QDEKY6T-BjLDX87B.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_MR_IN_CRQNXWMA_DHFULCRJ_JS" file="prebuilt/assets/mr-IN-CRQNXWMA-DHfuLcRJ.js" type="BINDATA" resource_path="assets/mr-IN-CRQNXWMA-DHfuLcRJ.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_MY_MM_5M5IBNSE_QPVPGC6T_JS" file="prebuilt/assets/my-MM-5M5IBNSE-qPvpGC6t.js" type="BINDATA" resource_path="assets/my-MM-5M5IBNSE-qPvpGC6t.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_NB_NO_T6EIAALU_B7EDZKDD_JS" file="prebuilt/assets/nb-NO-T6EIAALU-B7edZKdd.js" type="BINDATA" resource_path="assets/nb-NO-T6EIAALU-B7edZKdd.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_NL_NL_IS3SIHDZ_D1630IWA_JS" file="prebuilt/assets/nl-NL-IS3SIHDZ-D1630IWa.js" type="BINDATA" resource_path="assets/nl-NL-IS3SIHDZ-D1630IWa.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_NN_NO_6E72VCQL_DJT_1DF6_JS" file="prebuilt/assets/nn-NO-6E72VCQL-DjT-1df6.js" type="BINDATA" resource_path="assets/nn-NO-6E72VCQL-DjT-1df6.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_NOTES_B6NW3A04_JS" file="prebuilt/assets/notes-B6Nw3A04.js" type="BINDATA" resource_path="assets/notes-B6Nw3A04.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_IT_IT_JPQ66NNP_MAVNJQYH_JS" file="prebuilt/assets/it-IT-JPQ66NNP-mAvnjqyH.js" type="BINDATA" resource_path="assets/it-IT-JPQ66NNP-mAvnjqyH.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_JA_JP_DBVTYXUO_KEOL_EF__JS" file="prebuilt/assets/ja-JP-DBVTYXUO-kEol-Ef_.js" type="BINDATA" resource_path="assets/ja-JP-DBVTYXUO-kEol-Ef_.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_KAA_6HZHGXH3_BKPK4Z_U_JS" file="prebuilt/assets/kaa-6HZHGXH3-Bkpk4Z_U.js" type="BINDATA" resource_path="assets/kaa-6HZHGXH3-Bkpk4Z_U.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_KAB_KAB_ZGHBKWFO_B_LLQHKN_JS" file="prebuilt/assets/kab-KAB-ZGHBKWFO-B-LlqHkN.js" type="BINDATA" resource_path="assets/kab-KAB-ZGHBKWFO-B-LlqHkN.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_KK_KZ_P5N5QNE5_B4AWNNBU_JS" file="prebuilt/assets/kk-KZ-P5N5QNE5-B4AwNNBu.js" type="BINDATA" resource_path="assets/kk-KZ-P5N5QNE5-B4AwNNBu.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_KM_KH_HSX4SM5Z_DCUQTRLF_JS" file="prebuilt/assets/km-KH-HSX4SM5Z-DcuqtrlF.js" type="BINDATA" resource_path="assets/km-KH-HSX4SM5Z-DcuqtrlF.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_KO_KR_MTYHY66A_BPKB5D3K_JS" file="prebuilt/assets/ko-KR-MTYHY66A-BpkB5d3k.js" type="BINDATA" resource_path="assets/ko-KR-MTYHY66A-BpkB5d3k.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_KU_TR_6OUDTVRD_BX5JHFN9_JS" file="prebuilt/assets/ku-TR-6OUDTVRD-BX5JhFN9.js" type="BINDATA" resource_path="assets/ku-TR-6OUDTVRD-BX5JhFN9.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_LT_LT_XHIRWOB4_JCAKEBYX_JS" file="prebuilt/assets/lt-LT-XHIRWOB4-jcakeByX.js" type="BINDATA" resource_path="assets/lt-LT-XHIRWOB4-jcakeByX.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_LV_LV_5QDEKY6T_XKWAIYPE_JS" file="prebuilt/assets/lv-LV-5QDEKY6T-xkWaiYpE.js" type="BINDATA" resource_path="assets/lv-LV-5QDEKY6T-xkWaiYpE.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_MR_IN_CRQNXWMA_DF8XYZ_J_JS" file="prebuilt/assets/mr-IN-CRQNXWMA-Df8XYZ-j.js" type="BINDATA" resource_path="assets/mr-IN-CRQNXWMA-Df8XYZ-j.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_MY_MM_5M5IBNSE_BLE1OXXH_JS" file="prebuilt/assets/my-MM-5M5IBNSE-BlE1OXXH.js" type="BINDATA" resource_path="assets/my-MM-5M5IBNSE-BlE1OXXH.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_NB_NO_T6EIAALU_BORYW8MW_JS" file="prebuilt/assets/nb-NO-T6EIAALU-BorYw8Mw.js" type="BINDATA" resource_path="assets/nb-NO-T6EIAALU-BorYw8Mw.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_NL_NL_IS3SIHDZ_DOVNYHTS_JS" file="prebuilt/assets/nl-NL-IS3SIHDZ-DoVnYhTS.js" type="BINDATA" resource_path="assets/nl-NL-IS3SIHDZ-DoVnYhTS.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_NN_NO_6E72VCQL_C8V8NONV_JS" file="prebuilt/assets/nn-NO-6E72VCQL-C8V8noNv.js" type="BINDATA" resource_path="assets/nn-NO-6E72VCQL-C8V8noNv.js"/>
       <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_NOTES_BGGD2ML5_CSS" file="prebuilt/assets/notes-BGgd2ml5.css" type="BINDATA" resource_path="assets/notes-BGgd2ml5.css"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_OC_FR_POXYY2M6_CBZDKFIL_JS" file="prebuilt/assets/oc-FR-POXYY2M6-CbzdKfIl.js" type="BINDATA" resource_path="assets/oc-FR-POXYY2M6-CbzdKfIl.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_PA_IN_N4M65BXN_BVQZONVV_JS" file="prebuilt/assets/pa-IN-N4M65BXN-BvqZONvv.js" type="BINDATA" resource_path="assets/pa-IN-N4M65BXN-BvqZONvv.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_PERCENTAGES_BXMCSKIN_DCUIV0SX_JS" file="prebuilt/assets/percentages-BXMCSKIN-DCUIv0sX.js" type="BINDATA" resource_path="assets/percentages-BXMCSKIN-DCUIv0sX.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_PICA_CZNNU8LP_JS" file="prebuilt/assets/pica-CZNNU8LP.js" type="BINDATA" resource_path="assets/pica-CZNNU8LP.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_PL_PL_T2D74RX3_D_JF2GFD_JS" file="prebuilt/assets/pl-PL-T2D74RX3-D_jF2Gfd.js" type="BINDATA" resource_path="assets/pl-PL-T2D74RX3-D_jF2Gfd.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_PT_BR_5N22H2LF_BHQP0XAC_JS" file="prebuilt/assets/pt-BR-5N22H2LF-BHQP0xAc.js" type="BINDATA" resource_path="assets/pt-BR-5N22H2LF-BHQP0xAc.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_PT_PT_UZXXM6DQ_CUL4VSXZ_JS" file="prebuilt/assets/pt-PT-UZXXM6DQ-CUl4VsXZ.js" type="BINDATA" resource_path="assets/pt-PT-UZXXM6DQ-CUl4VsXZ.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_RO_RO_JPDTUUEW_BK1BMRMU_JS" file="prebuilt/assets/ro-RO-JPDTUUEW-Bk1bmrMU.js" type="BINDATA" resource_path="assets/ro-RO-JPDTUUEW-Bk1bmrMU.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_ROUNDRECT_D01GJRLT_JS" file="prebuilt/assets/roundRect-D01gJrlt.js" type="BINDATA" resource_path="assets/roundRect-D01gJrlt.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_RU_RU_B4JR7IUQ_USTDPEGL_JS" file="prebuilt/assets/ru-RU-B4JR7IUQ-uSTdPegL.js" type="BINDATA" resource_path="assets/ru-RU-B4JR7IUQ-uSTdPegL.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_SI_LK_N5RQ5JYF_PTRG4G05_JS" file="prebuilt/assets/si-LK-N5RQ5JYF-PtRG4g05.js" type="BINDATA" resource_path="assets/si-LK-N5RQ5JYF-PtRG4g05.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_SK_SK_C5VTKIMK_DLKXRC1D_JS" file="prebuilt/assets/sk-SK-C5VTKIMK-DlkXrC1d.js" type="BINDATA" resource_path="assets/sk-SK-C5VTKIMK-DlkXrC1d.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_SL_SI_NN7IZMDC_BQWQ4SKS_JS" file="prebuilt/assets/sl-SI-NN7IZMDC-BqWq4sKS.js" type="BINDATA" resource_path="assets/sl-SI-NN7IZMDC-BqWq4sKS.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_SUBSET_SHARED_CHUNK_DHFNBKW2_JS" file="prebuilt/assets/subset-shared.chunk-DHfnBkw2.js" type="BINDATA" resource_path="assets/subset-shared.chunk-DHfnBkw2.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_SUBSET_WORKER_CHUNK_DYXQBHGW_JS" file="prebuilt/assets/subset-worker.chunk-DyXqBhGw.js" type="BINDATA" resource_path="assets/subset-worker.chunk-DyXqBhGw.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_SV_SE_XGPEYMSR_B84QB_JC_JS" file="prebuilt/assets/sv-SE-XGPEYMSR-B84Qb_jC.js" type="BINDATA" resource_path="assets/sv-SE-XGPEYMSR-B84Qb_jC.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_TA_IN_2NMHFXQM_CGQV_ASR_JS" file="prebuilt/assets/ta-IN-2NMHFXQM-CGQv_asr.js" type="BINDATA" resource_path="assets/ta-IN-2NMHFXQM-CGQv_asr.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_TH_TH_HPSO5L25_CQBLQQE4_JS" file="prebuilt/assets/th-TH-HPSO5L25-CQBlQqe4.js" type="BINDATA" resource_path="assets/th-TH-HPSO5L25-CQBlQqe4.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_TR_TR_DEFEU3FU_M877UJWN_JS" file="prebuilt/assets/tr-TR-DEFEU3FU-m877ujWN.js" type="BINDATA" resource_path="assets/tr-TR-DEFEU3FU-m877ujWN.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_UK_UA_QMV73CPH_DQLC1MDS_JS" file="prebuilt/assets/uk-UA-QMV73CPH-DqLc1mds.js" type="BINDATA" resource_path="assets/uk-UA-QMV73CPH-DqLc1mds.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_VI_VN_M7AON7JQ__3ILW81N_JS" file="prebuilt/assets/vi-VN-M7AON7JQ--3ILw81N.js" type="BINDATA" resource_path="assets/vi-VN-M7AON7JQ--3ILw81N.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_ZH_CN_LNUGB5OW_DAPRZZ0__JS" file="prebuilt/assets/zh-CN-LNUGB5OW-DApRZZ0_.js" type="BINDATA" resource_path="assets/zh-CN-LNUGB5OW-DApRZZ0_.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_ZH_HK_E62DVLB3_DNTGWDGY_JS" file="prebuilt/assets/zh-HK-E62DVLB3-DNtGwDgY.js" type="BINDATA" resource_path="assets/zh-HK-E62DVLB3-DNtGwDgY.js"/>
-      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_ZH_TW_RAJ6MFWO_NWOZAIK7_JS" file="prebuilt/assets/zh-TW-RAJ6MFWO-NWOZaIk7.js" type="BINDATA" resource_path="assets/zh-TW-RAJ6MFWO-NWOZaIk7.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_NOTES_K13_WF4Q_JS" file="prebuilt/assets/notes-K13_wF4Q.js" type="BINDATA" resource_path="assets/notes-K13_wF4Q.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_OC_FR_POXYY2M6_CQEWM01L_JS" file="prebuilt/assets/oc-FR-POXYY2M6-CQEWm01L.js" type="BINDATA" resource_path="assets/oc-FR-POXYY2M6-CQEWm01L.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_PA_IN_N4M65BXN_CCK1QA6F_JS" file="prebuilt/assets/pa-IN-N4M65BXN-CCk1QA6f.js" type="BINDATA" resource_path="assets/pa-IN-N4M65BXN-CCk1QA6f.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_PERCENTAGES_BXMCSKIN_A1T6TB1J_JS" file="prebuilt/assets/percentages-BXMCSKIN-a1T6Tb1J.js" type="BINDATA" resource_path="assets/percentages-BXMCSKIN-a1T6Tb1J.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_PICA_B4CHSAOR_JS" file="prebuilt/assets/pica-B4ChSaor.js" type="BINDATA" resource_path="assets/pica-B4ChSaor.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_PL_PL_T2D74RX3_NSDVKRRL_JS" file="prebuilt/assets/pl-PL-T2D74RX3-nsDVKrRl.js" type="BINDATA" resource_path="assets/pl-PL-T2D74RX3-nsDVKrRl.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_PT_BR_5N22H2LF_CZVLE1BW_JS" file="prebuilt/assets/pt-BR-5N22H2LF-CZvlE1BW.js" type="BINDATA" resource_path="assets/pt-BR-5N22H2LF-CZvlE1BW.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_PT_PT_UZXXM6DQ_CJP11T01_JS" file="prebuilt/assets/pt-PT-UZXXM6DQ-CjP11T01.js" type="BINDATA" resource_path="assets/pt-PT-UZXXM6DQ-CjP11T01.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_RO_RO_JPDTUUEW_DIFPD_1Z_JS" file="prebuilt/assets/ro-RO-JPDTUUEW-DifpD_1z.js" type="BINDATA" resource_path="assets/ro-RO-JPDTUUEW-DifpD_1z.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_ROUNDRECT_DE_Q2QKR_JS" file="prebuilt/assets/roundRect-De-q2qkR.js" type="BINDATA" resource_path="assets/roundRect-De-q2qkR.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_RU_RU_B4JR7IUQ_WNJQIGBA_JS" file="prebuilt/assets/ru-RU-B4JR7IUQ-WNJqiGbA.js" type="BINDATA" resource_path="assets/ru-RU-B4JR7IUQ-WNJqiGbA.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_SI_LK_N5RQ5JYF_D4KD0Y4D_JS" file="prebuilt/assets/si-LK-N5RQ5JYF-D4kd0Y4d.js" type="BINDATA" resource_path="assets/si-LK-N5RQ5JYF-D4kd0Y4d.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_SK_SK_C5VTKIMK_BB1CVLAA_JS" file="prebuilt/assets/sk-SK-C5VTKIMK-BB1cvLAA.js" type="BINDATA" resource_path="assets/sk-SK-C5VTKIMK-BB1cvLAA.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_SL_SI_NN7IZMDC_B_JEXWLY_JS" file="prebuilt/assets/sl-SI-NN7IZMDC-B-JExwly.js" type="BINDATA" resource_path="assets/sl-SI-NN7IZMDC-B-JExwly.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_SUBSET_SHARED_CHUNK_YBDJLWEH_JS" file="prebuilt/assets/subset-shared.chunk-YBdjLWeH.js" type="BINDATA" resource_path="assets/subset-shared.chunk-YBdjLWeH.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_SUBSET_WORKER_CHUNK_CPJEJ10C_JS" file="prebuilt/assets/subset-worker.chunk-CPJEj10C.js" type="BINDATA" resource_path="assets/subset-worker.chunk-CPJEj10C.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_SV_SE_XGPEYMSR_DWTZT0UW_JS" file="prebuilt/assets/sv-SE-XGPEYMSR-DWTZt0Uw.js" type="BINDATA" resource_path="assets/sv-SE-XGPEYMSR-DWTZt0Uw.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_TA_IN_2NMHFXQM_DDKFNEKN_JS" file="prebuilt/assets/ta-IN-2NMHFXQM-DDkFNekN.js" type="BINDATA" resource_path="assets/ta-IN-2NMHFXQM-DDkFNekN.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_TH_TH_HPSO5L25_DVM_C3O__JS" file="prebuilt/assets/th-TH-HPSO5L25-DVm_C3O-.js" type="BINDATA" resource_path="assets/th-TH-HPSO5L25-DVm_C3O-.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_TR_TR_DEFEU3FU_DPE0NORG_JS" file="prebuilt/assets/tr-TR-DEFEU3FU-DPE0NORG.js" type="BINDATA" resource_path="assets/tr-TR-DEFEU3FU-DPE0NORG.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_UK_UA_QMV73CPH_C8ZAXAYM_JS" file="prebuilt/assets/uk-UA-QMV73CPH-C8zAxaym.js" type="BINDATA" resource_path="assets/uk-UA-QMV73CPH-C8zAxaym.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_VI_VN_M7AON7JQ_CKLGU93U_JS" file="prebuilt/assets/vi-VN-M7AON7JQ-CKlGU93u.js" type="BINDATA" resource_path="assets/vi-VN-M7AON7JQ-CKlGU93u.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_ZH_CN_LNUGB5OW_BH86KIX5_JS" file="prebuilt/assets/zh-CN-LNUGB5OW-Bh86KIx5.js" type="BINDATA" resource_path="assets/zh-CN-LNUGB5OW-Bh86KIx5.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_ZH_HK_E62DVLB3_CQYBYBTI_JS" file="prebuilt/assets/zh-HK-E62DVLB3-CQybybTi.js" type="BINDATA" resource_path="assets/zh-HK-E62DVLB3-CQybybTi.js"/>
+      <include name="IDR_KRYPTON_DOCUMENTS_ASSETS_ZH_TW_RAJ6MFWO_DRBAJADX_JS" file="prebuilt/assets/zh-TW-RAJ6MFWO-DrbAJADX.js" type="BINDATA" resource_path="assets/zh-TW-RAJ6MFWO-DrbAJADX.js"/>
       <include name="IDR_KRYPTON_DOCUMENTS_FONTS_ASSISTANT_ASSISTANT_BOLD_WOFF2" file="prebuilt/fonts/Assistant/Assistant-Bold.woff2" type="BINDATA" resource_path="fonts/Assistant/Assistant-Bold.woff2"/>
       <include name="IDR_KRYPTON_DOCUMENTS_FONTS_ASSISTANT_ASSISTANT_MEDIUM_WOFF2" file="prebuilt/fonts/Assistant/Assistant-Medium.woff2" type="BINDATA" resource_path="fonts/Assistant/Assistant-Medium.woff2"/>
       <include name="IDR_KRYPTON_DOCUMENTS_FONTS_ASSISTANT_ASSISTANT_REGULAR_WOFF2" file="prebuilt/fonts/Assistant/Assistant-Regular.woff2" type="BINDATA" resource_path="fonts/Assistant/Assistant-Regular.woff2"/>

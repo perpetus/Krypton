@@ -30,9 +30,9 @@
  import("//build/private_code_test/private_code_test.gni")
 +import("//build/toolchain/concurrent_links.gni")
  import("//build/toolchain/toolchain.gni")
+ import("//build/util/compatible_versions.gni")
  import("//chrome/browser/buildflags.gni")
- import("//chrome/chrome_paks.gni")
-@@ -534,6 +535,12 @@
+@@ -634,6 +635,12 @@
        ":krypton_chrome_dll_link_experiments",
      ]
  
