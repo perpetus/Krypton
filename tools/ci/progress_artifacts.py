@@ -4,6 +4,8 @@
 """Find a target's newest saved progress on GitHub, and drop superseded ones.
 
 Progress outlives its run, so a build started days later continues from it.
+Parts that other machines compiled carry the name of the progress they started
+from, and only that progress may take them in.
 Needs the gh command with GH_TOKEN, in a workflow of the same repository.
 """
 
@@ -50,11 +52,13 @@ def main():
         run = os.environ['GITHUB_RUN_ID'] if args.fresh else None
         saved = _saved(progress_prefix(args.target), run)
         if saved:
-            set_outputs(name=saved[0]['name'], run=saved[0]['workflow_run']['id'])
+            name = saved[0]['name']
+            set_outputs(name=name, run=saved[0]['workflow_run']['id'],
+                        parts=f'part-{name.removeprefix("progress-")}-')
             print(f'Continuing from {saved[0]["size_in_bytes"] / 1e9:.2f} GB saved at '
                   f'{saved[0]["created_at"]}')
         else:
-            set_outputs(name='', run='')
+            set_outputs(name='', run='', parts=f'part-{args.target}-')
             print('No saved progress; starting from the beginning')
         return
     # Older Chromium versions go too: nothing can continue from them.

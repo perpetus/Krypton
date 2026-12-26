@@ -9,7 +9,8 @@ of Ninja's two logs.
 
   begin  remember the outputs that exist before this machine compiles
   save   pack what it added; works after a failed compile too
-  merge  add the parts to restored progress, before configuring
+  merge  add the parts to restored progress, before configuring; sets the step
+         output count
 """
 
 import argparse
@@ -101,6 +102,7 @@ def _add_log(path, seen):
 
 def merge(target, folder):
     parts = sorted(folder.rglob('*.tar.zst'))
+    set_outputs(count=len(parts))
     if not parts:
         print('No other machine compiled a part')
         return

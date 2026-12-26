@@ -29,7 +29,7 @@ inputs:
     description: Compile only one part of what is missing, such as 2/5, and save just that
     default: ''
   merge-parts:
-    description: "true first adds the parts that other machines of this run compiled"
+    description: "true when other machines should have compiled parts just before this stage"
     default: 'false'
   interface-runtime:
     description: Absolute path of a prebuilt interface (windows-x64); empty uses the released one
@@ -141,14 +141,19 @@ runs:
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
         Remove-Item -LiteralPath $archive
 
+    # Also in the first stage: a build that was stopped while other machines
+    # compiled leaves their parts beside its progress.
     - name: Download the parts that other machines compiled
-      if: inputs.merge-parts == 'true' && steps.saved.outputs.name != ''
+      if: inputs.part == '' && steps.saved.outputs.name != ''
       uses: actions/download-artifact@v8.0.2
       with:
-        pattern: part-${{ inputs.target }}-*
+        pattern: ${{ steps.saved.outputs.parts }}*
+        run-id: ${{ steps.saved.outputs.run }}
+        github-token: ${{ github.token }}
         path: ${{ runner.temp }}/parts
     - name: Merge the parts
-      if: inputs.merge-parts == 'true' && steps.saved.outputs.name != ''
+      id: merge
+      if: inputs.part == '' && steps.saved.outputs.name != ''
       shell: pwsh
       working-directory: ${{ inputs.root }}
       env:
@@ -192,10 +197,15 @@ runs:
         STARTED: ${{ inputs.started }}
         SCOPE: ${{ inputs.scope }}
         SPLIT: ${{ inputs.split }}
+        AFTER_PARTS: ${{ inputs.merge-parts }}
+        MERGED: ${{ steps.merge.outputs.count }}
         PART: ${{ inputs.part }}
         BUILD_TARGETS: ${{ inputs.build-targets }}
       run: |
-        $options = $env:PART ? @('--part', $env:PART) : @('--split', $env:SPLIT)
+        # When GitHub had no machine for any part, this one goes on alone
+        # instead of asking for more again.
+        $split = $env:AFTER_PARTS -eq 'true' -and $env:MERGED -eq '0' ? '0' : $env:SPLIT
+        $options = $env:PART ? @('--part', $env:PART) : @('--split', $split)
         if ($env:BUILD_TARGETS) { $options += @('--build-targets') + $env:BUILD_TARGETS.Split(' ') }
         python tools/ci/compile_browser.py --target $env:BUILD_FOR --started $env:STARTED --scope $env:SCOPE @options
 
@@ -214,7 +224,7 @@ runs:
       if: always() && steps.pack-part.outcome == 'success'
       uses: actions/upload-artifact@v7.0.2
       with:
-        name: part-${{ inputs.target }}-${{ steps.pack-part.outputs.number }}
+        name: ${{ steps.saved.outputs.parts }}${{ steps.pack-part.outputs.number }}
         path: ${{ runner.temp }}/part/part.tar.zst
         compression-level: 0
         if-no-files-found: error
