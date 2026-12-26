@@ -25,6 +25,8 @@ from targets import OUTPUT, SOURCE, WORK, layout, parse, set_outputs, summarize
 # and uploads the progress.
 _COMPILE_UNTIL = {'windows': 290 * 60, 'linux': 305 * 60, 'macos': 305 * 60}
 _ERROR = re.compile(r'\berror\b', re.I)
+# What one compile needs, on average, among the largest files.
+_BYTES_PER_JOB = 2.3 * 1024 ** 3
 
 
 def _environment(target):
@@ -40,6 +42,19 @@ def _environment(target):
     environment = dict(line.split('=', 1) for line in listing.splitlines() if '=' in line)
     environment['DEPOT_TOOLS_WIN_TOOLCHAIN'] = '0'
     return environment
+
+
+def _job_limit(target):
+    """Fewer jobs than Ninja would pick where they don't fit in memory.
+
+    A hosted Mac has 7 GB: with Ninja's five jobs the largest files swapped and
+    took ten times as long as on Linux, or more.
+    """
+    if target.system != 'macos':
+        return []
+    memory = int(subprocess.run(['sysctl', '-n', 'hw.memsize'], check=True,
+                                capture_output=True, text=True).stdout)
+    return ['-j', str(min(os.cpu_count() + 2, max(2, int(memory / _BYTES_PER_JOB))))]
 
 
 def _report(target, phase, result):
@@ -68,8 +83,8 @@ def main():
     targets = args.build_targets or args.target.build_targets
     environment = _environment(args.target)
     deadline = args.started + _COMPILE_UNTIL[args.target.system]
-    # Ninja picks the number of jobs itself, and keeps going after an error.
-    ninja = [args.target.ninja, '-C', str(OUTPUT), '-k', '0']
+    # Ninja keeps going after an error, and usually picks the number of jobs.
+    ninja = [args.target.ninja, '-C', str(OUTPUT), '-k', '0', *_job_limit(args.target)]
     log = WORK / 'compile.log'
 
     count = owned_outputs.write_graph(args.target.ninja, targets)
