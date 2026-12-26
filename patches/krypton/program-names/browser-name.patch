@@ -30,7 +30,7 @@ applies when the two match.
 -
 -  if (is_win) {
 +
-+    if (krypton_program_names) {
++    if (is_win && krypton_program_names) {
 +      public_deps += [ "//chrome/app/krypton_program_names:links" ]
 +    }
 +  }
@@ -86,57 +86,6 @@ applies when the two match.
    SetCwdForBrowserProcess();
    install_static::InitializeFromPrimaryModule();
    SignalInitializeCrashReporting();
---- a/chrome/common/BUILD.gn
-+++ b/chrome/common/BUILD.gn
-@@ -477,6 +477,7 @@
- 
-   if (is_win) {
-     sources += [ "chrome_icon_resources_win.h" ]
-+    deps += [ "//chrome/app/krypton_program_names:buildflags" ]
-   }
- 
-   if (is_chromeos) {
---- a/chrome/common/chrome_constants.cc
-+++ b/chrome/common/chrome_constants.cc
-@@ -7,6 +7,10 @@
- #include "base/version_info/krypton_version_values.h"
- #include "build/build_config.h"
- #include "chrome/common/chrome_version.h"
-+
-+#if BUILDFLAG(IS_WIN)
-+#include "chrome/app/krypton_program_names/buildflags.h"
-+#endif
- 
- #define FPL FILE_PATH_LITERAL
- 
-@@ -32,7 +36,12 @@
- // in the UITest class we support switching to that version when told to
- // do so.
- 
--#if BUILDFLAG(IS_WIN)
-+#if BUILDFLAG(IS_WIN) && BUILDFLAG(KRYPTON_PROGRAM_NAMES)
-+const base::FilePath::CharType kBrowserProcessExecutableName[] =
-+    FPL("krypton.exe");
-+const base::FilePath::CharType kHelperProcessExecutableName[] =
-+    FPL("krypton-helper.exe");
-+#elif BUILDFLAG(IS_WIN)
- const base::FilePath::CharType kBrowserProcessExecutableName[] =
-     FPL("chrome.exe");
- const base::FilePath::CharType kHelperProcessExecutableName[] =
-@@ -54,7 +63,12 @@
- const base::FilePath::CharType kHelperProcessExecutableName[] = FPL("exe");
- #endif  // OS_*
- 
--#if BUILDFLAG(IS_WIN)
-+#if BUILDFLAG(IS_WIN) && BUILDFLAG(KRYPTON_PROGRAM_NAMES)
-+const base::FilePath::CharType kBrowserProcessExecutablePath[] =
-+    FPL("krypton.exe");
-+const base::FilePath::CharType kHelperProcessExecutablePath[] =
-+    FPL("krypton-helper.exe");
-+#elif BUILDFLAG(IS_WIN)
- const base::FilePath::CharType kBrowserProcessExecutablePath[] =
-     FPL("chrome.exe");
- const base::FilePath::CharType kHelperProcessExecutablePath[] =
 --- a/chrome/chrome_proxy/chrome_proxy_main_win.cc
 +++ b/chrome/chrome_proxy/chrome_proxy_main_win.cc
 @@ -10,12 +10,10 @@
@@ -162,3 +111,108 @@ applies when the two match.
  
    // Forward all command line arguments.
    const std::vector<std::wstring>& argv =
+--- a/chrome/common/BUILD.gn
++++ b/chrome/common/BUILD.gn
+@@ -478,6 +478,7 @@
+   if (is_win) {
+     sources += [ "chrome_icon_resources_win.h" ]
+   }
++  deps += [ "//chrome/app/krypton_program_names:buildflags" ]
+ 
+   if (is_chromeos) {
+     deps += [ "//ash/constants" ]
+--- a/chrome/common/chrome_constants.cc
++++ b/chrome/common/chrome_constants.cc
+@@ -6,6 +6,7 @@
+ 
+ #include "base/version_info/krypton_version_values.h"
+ #include "build/build_config.h"
++#include "chrome/app/krypton_program_names/buildflags.h"
+ #include "chrome/common/chrome_version.h"
+ 
+ #define FPL FILE_PATH_LITERAL
+@@ -32,7 +33,12 @@
+ // in the UITest class we support switching to that version when told to
+ // do so.
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && BUILDFLAG(KRYPTON_PROGRAM_NAMES)
++const base::FilePath::CharType kBrowserProcessExecutableName[] =
++    FPL("krypton.exe");
++const base::FilePath::CharType kHelperProcessExecutableName[] =
++    FPL("krypton-helper.exe");
++#elif BUILDFLAG(IS_WIN)
+ const base::FilePath::CharType kBrowserProcessExecutableName[] =
+     FPL("chrome.exe");
+ const base::FilePath::CharType kHelperProcessExecutableName[] =
+@@ -48,13 +54,22 @@
+ const base::FilePath::CharType kHelperProcessExecutableName[] =
+     FPL("sandboxed_process");
+ #elif BUILDFLAG(IS_POSIX)
++#if BUILDFLAG(KRYPTON_PROGRAM_NAMES)
++const base::FilePath::CharType kBrowserProcessExecutableName[] = FPL("krypton");
++#else
+ const base::FilePath::CharType kBrowserProcessExecutableName[] = FPL("chrome");
++#endif
+ // Helper processes end up with a name of "exe" due to execing via
+ // /proc/self/exe.  See bug 22703.
+ const base::FilePath::CharType kHelperProcessExecutableName[] = FPL("exe");
+ #endif  // OS_*
+ 
+-#if BUILDFLAG(IS_WIN)
++#if BUILDFLAG(IS_WIN) && BUILDFLAG(KRYPTON_PROGRAM_NAMES)
++const base::FilePath::CharType kBrowserProcessExecutablePath[] =
++    FPL("krypton.exe");
++const base::FilePath::CharType kHelperProcessExecutablePath[] =
++    FPL("krypton-helper.exe");
++#elif BUILDFLAG(IS_WIN)
+ const base::FilePath::CharType kBrowserProcessExecutablePath[] =
+     FPL("chrome.exe");
+ const base::FilePath::CharType kHelperProcessExecutablePath[] =
+@@ -77,7 +92,11 @@
+ const base::FilePath::CharType kBrowserProcessExecutablePath[] = FPL("chrome");
+ const base::FilePath::CharType kHelperProcessExecutablePath[] = FPL("chrome");
+ #elif BUILDFLAG(IS_POSIX)
++#if BUILDFLAG(KRYPTON_PROGRAM_NAMES)
++const base::FilePath::CharType kBrowserProcessExecutablePath[] = FPL("krypton");
++#else
+ const base::FilePath::CharType kBrowserProcessExecutablePath[] = FPL("chrome");
++#endif
+ const base::FilePath::CharType kHelperProcessExecutablePath[] = FPL("chrome");
+ #endif  // OS_*
+ 
+--- a/chrome/installer/linux/BUILD.gn
++++ b/chrome/installer/linux/BUILD.gn
+@@ -10,6 +10,7 @@
+ import("//build/timestamp.gni")
+ import("//build/util/lastchange.gni")
+ import("//build/util/process_version.gni")
++import("//chrome/app/krypton_program_names/program_names.gni")
+ import("//chrome/installer/installers.gni")
+ import("//chrome/version.gni")
+ import("//components/optimization_guide/features.gni")
+@@ -73,8 +74,14 @@
+   assert(false, "Linux installer not configured for this architecture.")
+ }
+ 
++if (krypton_program_names) {
++  _program_name = "krypton"
++} else {
++  _program_name = "helium"
++}
++
+ packaging_files_executables = [
+-  "$root_out_dir/helium",
++  "$root_out_dir/$_program_name",
+   "$root_out_dir/helium_crashpad_handler",
+ ]
+ 
+@@ -209,7 +216,7 @@
+ }
+ 
+ strip_binary("strip_chrome_binary") {
+-  binary_input = "$root_out_dir/helium"
++  binary_input = "$root_out_dir/$_program_name"
+   deps = [ "//chrome" ]
+ }
+ 

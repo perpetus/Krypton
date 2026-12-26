@@ -10,6 +10,7 @@
 # does not depend on per-window UI code.
 
 import("//build/buildflag_header.gni")
+import("//build/config/ui.gni")
 import("//chrome/browser/ui/krypton_ui/features.gni")
 
 # A private, statically linked Google Zucchini tool for the native updater.
@@ -62,9 +63,11 @@ source_set("abi") {
   ]
   public_configs = [ ":abi_config" ]
 }
+
 source_set("container_commands") {
   public = [ "container_commands.h" ]
 }
+
 source_set("container_open_menu_headers") {
   public = [ "container_open_menu.h" ]
   public_deps = [ "//base" ]
@@ -164,6 +167,7 @@ source_set("runtime") {
       "interface_prefs.h",
       "module.cc",
       "module.h",
+      "native_client.h",
     ]
     public_deps += [
       ":runtime_contract",
@@ -176,6 +180,14 @@ source_set("runtime") {
       "//chrome/common:constants",
       "//components/prefs",
     ]
+    if (is_win) {
+      sources += [ "native_client_win.cc" ]
+    } else if (is_linux) {
+      sources += [ "native_client_linux.cc" ]
+    } else if (is_mac) {
+      sources += [ "native_client_mac.mm" ]
+      frameworks = [ "AppKit.framework" ]
+    }
     data_deps = [ ":runtime_data" ]
   }
 }
@@ -289,6 +301,8 @@ source_set("workspace_models") {
     "inbox_feed.h",
     "inbox_prefs.cc",
     "inbox_prefs.h",
+    "interface_theme.cc",
+    "interface_theme.h",
     "layout_prefs.cc",
     "layout_prefs.h",
     "live_folder_model.cc",
@@ -296,13 +310,13 @@ source_set("workspace_models") {
     "local_model_prefs.h",
     "site_customization.h",
     "site_customization_prefs.cc",
-    "workspace_menu.cc",
-    "workspace_menu.h",
+    "tab_archive_prefs.h",
     "workspace_container_prefs.cc",
     "workspace_container_prefs.h",
+    "workspace_menu.cc",
+    "workspace_menu.h",
     "workspace_prefs.cc",
     "workspace_prefs.h",
-    "tab_archive_prefs.h",
     "workspace_theme_prefs.cc",
     "workspace_theme_prefs.h",
   ]
@@ -432,7 +446,7 @@ test("krypton_ui_menu_tests") {
   ]
 }
 
-if (krypton_ui_enabled) {
+if (krypton_ui_enabled && krypton_ui_has_runtime) {
   font_runtime_deps = []
   bundled_font_families = [
     "atkinson-hyperlegible-next",
@@ -446,13 +460,14 @@ if (krypton_ui_enabled) {
   foreach(family, bundled_font_families) {
     copy("runtime_font_$family") {
       sources = [
-        "$krypton_ui_runtime_dir/fonts/$family/OFL.txt",
         "$krypton_ui_runtime_dir/fonts/$family/$family-variable.ttf",
+        "$krypton_ui_runtime_dir/fonts/$family/OFL.txt",
       ]
       outputs = [ "$root_out_dir/fonts/$family/{{source_file_part}}" ]
     }
     font_runtime_deps += [ ":runtime_font_$family" ]
   }
+
   copy("runtime_files") {
     deps = font_runtime_deps
     sources = [
@@ -474,6 +489,10 @@ if (krypton_ui_enabled) {
 
   group("runtime_data") {
     public_deps = [ ":runtime_files" ]
+  }
+} else {
+  # The interface and the engines beside it are Windows x64 modules so far.
+  group("runtime_data") {
   }
 }
 
@@ -517,13 +536,12 @@ source_set("native_headers") {
   if (krypton_ui_enabled) {
     public = [
       "browser_adapter.h",
-      "container_navigation.h",
-      "new_tab_position.h",
-      "quick_window.h",
       "browser_services.h",
       "command_bar_entry.h",
+      "container_navigation.h",
       "contents_layout.h",
       "control_anchors.h",
+      "download_files.h",
       "frame_material.h",
       "frame_view.h",
       "hosted_browser_widget.h",
@@ -535,11 +553,13 @@ source_set("native_headers") {
       "multi_page_menu.h",
       "native_backdrop.h",
       "native_extensions.h",
-      "native_glass_backdrop.h",
       "native_images.h",
       "native_location_bar.h",
       "native_menus.h",
       "native_toolbar.h",
+      "native_window.h",
+      "new_tab_position.h",
+      "quick_window.h",
       "shortcut_settings.h",
       "sidebar_downloads.h",
       "sidebar_library.h",
@@ -548,9 +568,14 @@ source_set("native_headers") {
       "site_customization.h",
       "site_info_menu.h",
       "site_permissions.h",
+      "system_energy_saver.h",
+      "system_hotkey.h",
       "translation_bridge.h",
       "workspace_close.h",
     ]
+    if (is_win) {
+      public += [ "native_glass_backdrop.h" ]
+    }
     public_deps += [
       ":abi",
       ":action_menu_model",
@@ -619,17 +644,16 @@ source_set("native_windows") {
       "browser_adapter.cc",
       "browser_containers.cc",
       "browser_containers.h",
-      "browser_icon.cc",
-      "browser_icon.h",
       "browser_folders.cc",
+      "browser_icon.h",
       "browser_inbox.cc",
       "browser_inbox.h",
+      "browser_interface_theme.cc",
+      "browser_library.cc",
       "browser_service_callbacks.cc",
       "browser_services.cc",
       "browser_space_hosts.cc",
-      "quick_window.cc",
       "browser_workspaces.cc",
-      "browser_library.cc",
       "command_bar_commands.cc",
       "command_bar_entry.h",
       "command_bar_extras.cc",
@@ -637,10 +661,14 @@ source_set("native_windows") {
       "control_anchors.cc",
       "dictation_controller.cc",
       "dictation_controller.h",
+      "download_files.cc",
       "frame_view.cc",
-      "hosted_browser_widget.cc",
       "inbox_previews.cc",
       "inbox_previews.h",
+      "library_favicons.cc",
+      "library_favicons.h",
+      "library_history_query.cc",
+      "library_history_query.h",
       "live_folders.cc",
       "live_folders.h",
       "local_model_settings.cc",
@@ -651,51 +679,46 @@ source_set("native_windows") {
       "multi_page_menu.cc",
       "native_backdrop.cc",
       "native_extensions.cc",
-      "native_glass_backdrop.cc",
       "native_images.cc",
       "native_location_bar.cc",
       "native_menus.cc",
       "native_settings.cc",
       "native_toolbar.cc",
+      "new_tab_position.cc",
       "onboarding_services.cc",
       "page_capture.cc",
       "page_capture.h",
       "page_capture_icons.cc",
       "page_capture_icons.h",
+      "page_capture_keys.h",
       "page_capture_ui.cc",
       "page_capture_ui.h",
       "page_tools.cc",
+      "quick_window.cc",
       "shortcut_settings.cc",
       "sidebar_downloads.cc",
       "sidebar_library.cc",
-      "library_favicons.cc",
-      "library_favicons.h",
-      "library_history_query.cc",
-      "library_history_query.h",
       "sidebar_media.cc",
       "sidebar_services.cc",
       "site_customization.cc",
-      "tab_archive.cc",
-      "tab_archive.h",
-      "tab_commands.cc",
       "site_info_menu.cc",
       "site_permissions.cc",
-      "top_edge_color.cc",
-      "top_edge_color.h",
       "space_hosts.cc",
       "space_hosts.h",
       "space_profiles.cc",
       "space_profiles.h",
-      "start_window_handoff.cc",
       "start_window_handoff.h",
-      "start_window_recorder.cc",
       "start_window_recorder.h",
+      "tab_archive.cc",
+      "tab_archive.h",
+      "tab_commands.cc",
+      "top_edge_color.cc",
+      "top_edge_color.h",
       "translation_menu_model.cc",
       "translation_menu_model.h",
-      "new_tab_position.cc",
-      "url_drop.cc",
       "url_cleaning.cc",
       "url_cleaning.h",
+      "url_drop.cc",
     ]
     deps = [
       ":container_commands",
@@ -706,9 +729,6 @@ source_set("native_windows") {
       ":native_headers",
       ":tab_archive_history_header",
       ":tab_archive_store",
-      "//components/security_interstitials/content:security_interstitial_page",
-      "//mojo/public/cpp/bindings",
-      "//third_party/blink/public/mojom/krypton_top_edge",
       "//base",
       "//base:i18n",
       "//base/i18n:language_tag",
@@ -720,9 +740,6 @@ source_set("native_windows") {
       "//chrome/app:branded_strings",
       "//chrome/app:command_ids",
       "//chrome/app:generated_resources",
-      "//chrome/app/krypton_launch:markers",
-      "//chrome/app/krypton_launch:start_window_client",
-      "//chrome/app/krypton_launch:start_window_record",
       "//chrome/app/theme:chrome_unscaled_resources",
       "//chrome/app/theme:theme_resources",
       "//chrome/browser:after_startup_task_utils",
@@ -743,26 +760,29 @@ source_set("native_windows") {
       "//chrome/browser/enterprise/isolated_mode",
       "//chrome/browser/enterprise/watermark:watermark_lib",
       "//chrome/browser/extensions",
+      "//chrome/browser/favicon",
       "//chrome/browser/feature_engagement",
       "//chrome/browser/glic/public:features",
       "//chrome/browser/headless",
       "//chrome/browser/history",
       "//chrome/browser/image_editor",
       "//chrome/browser/importer",
+      "//chrome/browser/krypton_agent",
+      "//chrome/browser/krypton_agent:history_prefs",
+      "//chrome/browser/krypton_agent:history_space",
       "//chrome/browser/krypton_privacy_features",
       "//chrome/browser/krypton_speech:local_speech",
       "//chrome/browser/krypton_speech:microphone",
       "//chrome/browser/krypton_translate:local_translation",
       "//chrome/browser/lifetime",
+      "//chrome/browser/performance_manager/public/user_tuning",
       "//chrome/browser/permissions/system",
       "//chrome/browser/prefs:util",
-      "//chrome/browser/performance_manager/public/user_tuning",
       "//chrome/browser/profiles",
       "//chrome/browser/profiles:misc",
       "//chrome/browser/profiles:profile",
       "//chrome/browser/profiles:profile_manager",
       "//chrome/browser/profiles:profile_util",
-      "//chrome/browser/taskbar",
       "//chrome/browser/renderer_context_menu",
       "//chrome/browser/search_engines",
       "//chrome/browser/sessions",
@@ -770,12 +790,11 @@ source_set("native_windows") {
       "//chrome/browser/signin",
       "//chrome/browser/sync",
       "//chrome/browser/tab_list",
+      "//chrome/browser/taskbar",
       "//chrome/browser/themes",
       "//chrome/browser/translate",
-      "//chrome/browser/win",
       "//chrome/browser/ui:accelerator_table",
       "//chrome/browser/ui:accelerator_utils_headers",
-      "//chrome/browser/ui/browser_shortcuts",
       "//chrome/browser/ui:browser_actions",
       "//chrome/browser/ui:browser_command_controller",
       "//chrome/browser/ui:browser_commands",
@@ -785,7 +804,6 @@ source_set("native_windows") {
       "//chrome/browser/ui:browser_tabrestore",
       "//chrome/browser/ui:browser_tabstrip",
       "//chrome/browser/ui:browser_window_state",
-      "//chrome/browser/ui/browser_window_theme_observer",
       "//chrome/browser/ui:layout_constants",
       "//chrome/browser/ui:recently_audible_helper",
       "//chrome/browser/ui:sad_tab",
@@ -802,8 +820,10 @@ source_set("native_windows") {
       "//chrome/browser/ui/bookmarks",
       "//chrome/browser/ui/bookmarks/controllers",
       "//chrome/browser/ui/browser_active_state_manager",
+      "//chrome/browser/ui/browser_shortcuts",
       "//chrome/browser/ui/browser_window",
       "//chrome/browser/ui/browser_window:create_browser_window",
+      "//chrome/browser/ui/browser_window_theme_observer",
       "//chrome/browser/ui/color:color_headers",
       "//chrome/browser/ui/dialogs:browser_dialogs",
       "//chrome/browser/ui/exclusive_access",
@@ -811,10 +831,6 @@ source_set("native_windows") {
       "//chrome/browser/ui/focus",
       "//chrome/browser/ui/fullscreen",
       "//chrome/browser/ui/global_error",
-      "//chrome/browser/krypton_agent:history_prefs",
-      "//chrome/browser/krypton_agent:history_space",
-      "//chrome/browser/krypton_agent",
-      "//components/krypton_privacy_features",
       "//chrome/browser/ui/krypton_ui:action_menu_model",
       "//chrome/browser/ui/krypton_ui:window_core",
       "//chrome/browser/ui/krypton_ui:workspace_models",
@@ -827,7 +843,6 @@ source_set("native_windows") {
       "//chrome/browser/ui/performance_controls",
       "//chrome/browser/ui/profiles",
       "//chrome/browser/ui/select_file_policy",
-      "//ui/shell_dialogs",
       "//chrome/browser/ui/sharing_hub",
       "//chrome/browser/ui/side_panel",
       "//chrome/browser/ui/side_panel:side_panel_views_dependent",
@@ -939,23 +954,22 @@ source_set("native_windows") {
       "//chrome/common:constants",
       "//chrome/common:mojo_bindings",
       "//chrome/common:non_code_constants",
-      "//chrome/installer/util:with_no_strings",
       "//components/autofill/core/common:features",
       "//components/browsing_data/content",
       "//components/collaboration/public",
       "//components/content_settings/browser/ui",
       "//components/content_settings/core/common:features",
       "//components/enterprise/buildflags",
-      "//chrome/browser/favicon",
       "//components/favicon/content",
       "//components/favicon/core",
-      "//components/history/core/browser",
-      "//components/history/core/common",
       "//components/feature_engagement/public",
       "//components/feature_engagement/public:feature_constants",
       "//components/helium_services",
+      "//components/history/core/browser",
+      "//components/history/core/common",
       "//components/infobars/content",
       "//components/javascript_dialogs",
+      "//components/krypton_privacy_features",
       "//components/language/core/browser",
       "//components/metrics:metrics_pref_names",
       "//components/performance_manager",
@@ -965,10 +979,11 @@ source_set("native_windows") {
       "//components/safe_browsing/core/browser/password_protection:password_protection_metrics_util",
       "//components/saved_tab_groups/public:features",
       "//components/search",
+      "//components/search_engines",
+      "//components/security_interstitials/content:security_interstitial_page",
       "//components/sessions",
       "//components/split_tabs",
       "//components/startup_metric_utils",
-      "//components/search_engines",
       "//components/strings:components_strings",
       "//components/sync/service",
       "//components/tabs:enum",
@@ -994,11 +1009,11 @@ source_set("native_windows") {
       "//services/media_session/public/mojom",
       "//services/network/public/cpp",
       "//third_party/blink/public/common:headers",
+      "//third_party/blink/public/mojom/krypton_top_edge",
       "//third_party/re2",
       "//ui/accessibility",
       "//ui/accessibility:ax_base",
       "//ui/accessibility:ax_enums_mojo",
-      "//ui/aura",
       "//ui/base",
       "//ui/base:features",
       "//ui/base:hit_test",
@@ -1015,15 +1030,70 @@ source_set("native_windows") {
       "//ui/gfx:color_utils",
       "//ui/gfx/animation",
       "//ui/gfx/geometry",
+      "//ui/shell_dialogs",
       "//ui/snapshot",
       "//ui/views",
       "//ui/views/controls/webview",
     ]
-    libs = [
-      "d3d11.lib",
-      "dxgi.lib",
-      "dwmapi.lib",
-    ]
+
+    if (is_win) {
+      sources += [
+        "browser_icon_win.cc",
+        "download_files_win.cc",
+        "native_glass_backdrop.cc",
+        "native_window_win.cc",
+        "start_window_handoff.cc",
+        "start_window_recorder.cc",
+        "system_hotkey_win.cc",
+      ]
+      deps += [
+        "//chrome/app/krypton_launch:markers",
+        "//chrome/app/krypton_launch:start_window_client",
+        "//chrome/app/krypton_launch:start_window_record",
+        "//chrome/browser/win",
+        "//chrome/installer/util:with_no_strings",
+      ]
+      libs = [
+        "d3d11.lib",
+        "dxgi.lib",
+        "dwmapi.lib",
+      ]
+    } else {
+      sources += [
+        "browser_icon_other.cc",
+        "system_hotkey_other.cc",
+      ]
+      deps += [ "//ui/base/accelerators/global_accelerator_listener" ]
+    }
+    if (is_linux) {
+      sources += [
+        "download_files_linux.cc",
+        "native_window_linux.cc",
+      ]
+      configs += [ "//build/linux:gio_config" ]
+    }
+    if (is_mac) {
+      sources += [
+        "download_files_mac.mm",
+        "native_window_mac.mm",
+      ]
+      frameworks = [
+        "AppKit.framework",
+        "Foundation.framework",
+      ]
+    }
+    if (use_aura) {
+      sources += [
+        "hosted_browser_widget_aura.cc",
+        "page_capture_keys_aura.cc",
+      ]
+      deps += [ "//ui/aura" ]
+    } else {
+      sources += [
+        "hosted_browser_widget_mac.mm",
+        "page_capture_keys_mac.mm",
+      ]
+    }
   }
 }
 

@@ -6,7 +6,6 @@
 #include <utility>
 
 #include "base/base_paths.h"
-#include "base/base_paths_win.h"
 #include "base/command_line.h"
 #include "base/files/file_util.h"
 #include "base/functional/bind.h"
@@ -18,7 +17,7 @@
 #include "base/task/thread_pool.h"
 #include "base/time/time.h"
 #include "base/unguessable_token.h"
-#include "base/win/trust_util.h"
+#include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/krypton_agent/launch_authorization.h"
 #include "chrome/browser/krypton_models/files.h"
@@ -30,6 +29,10 @@
 #include "services/network/public/cpp/shared_url_loader_factory.h"
 #include "services/network/public/cpp/simple_url_loader.h"
 #include "url/gurl.h"
+
+#if BUILDFLAG(IS_WIN)
+#include "base/win/trust_util.h"
+#endif
 
 namespace krypton_agent {
 namespace {
@@ -58,7 +61,7 @@ constexpr net::NetworkTrafficAnnotationTag kTraffic =
 
 base::FilePath AgentRoot() {
   base::FilePath local;
-  if (!base::PathService::Get(base::DIR_LOCAL_APP_DATA, &local)) {
+  if (!GetLocalAppData(&local)) {
     return {};
   }
   return local.AppendASCII("Krypton").AppendASCII("Agent");
@@ -136,8 +139,12 @@ bool VerifyComponentFile(const base::FilePath& image,
            base::FilePath::CompareEqualIgnoreCase(directory.value(),
                                                   image.DirName().value());
   }
+#if BUILDFLAG(IS_WIN)
   return base::win::IsBinaryTrusted(image, /*verify_publisher=*/true,
                                     /*force_verify_in_dev_builds=*/true);
+#else
+  return false;  // No signed component exists for this system.
+#endif
 }
 
 }  // namespace
@@ -163,11 +170,15 @@ const ComponentPin* PinnedAgentComponent() {
 }
 
 bool IsProductionAgentEnabled() {
+#if BUILDFLAG(IS_WIN)
   using krypton::privacy::Id;
   const auto* prefs =
       g_browser_process ? g_browser_process->local_state() : nullptr;
   return prefs && krypton::privacy::IsStartupEnabled(Id::kAiAgent) &&
          krypton::privacy::IsEnabled(*prefs, Id::kAiAgent);
+#else
+  return false;  // See launch_authorization.h.
+#endif
 }
 
 bool VerifyAgentImage(const base::FilePath& image, const ComponentPin& pin) {
@@ -215,7 +226,7 @@ void AgentComponent::Ensure(
           [](const ComponentPin* pin,
              bool allow_download) -> std::unique_ptr<Paths> {
             base::FilePath local;
-            if (!base::PathService::Get(base::DIR_LOCAL_APP_DATA, &local) ||
+            if (!GetLocalAppData(&local) ||
                 !PrepareAgentPrivateDirectories(local)) {
               return nullptr;
             }
@@ -370,8 +381,7 @@ void RemoveAgentComponent() {
       base::BindOnce([] {
         const auto root = AgentRoot();
         base::FilePath local;
-        if (!root.empty() &&
-            base::PathService::Get(base::DIR_LOCAL_APP_DATA, &local) &&
+        if (!root.empty() && GetLocalAppData(&local) &&
             RemoveAllProviderSandboxes(local)) {
           base::DeletePathRecursively(root);
         }

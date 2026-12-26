@@ -6,7 +6,6 @@
 #include <utility>
 
 #include "base/base64.h"
-#include "base/base_paths_win.h"
 #include "base/files/file_util.h"
 #include "base/files/important_file_writer.h"
 #include "base/json/json_reader.h"
@@ -416,7 +415,7 @@ void DeleteProfileAgentData(const base::FilePath& profile_path) {
     return;
   }
   base::FilePath local;
-  if (!base::PathService::Get(base::DIR_LOCAL_APP_DATA, &local)) {
+  if (!GetLocalAppData(&local)) {
     return;
   }
   const auto root = local.AppendASCII("Krypton").AppendASCII("Agent");

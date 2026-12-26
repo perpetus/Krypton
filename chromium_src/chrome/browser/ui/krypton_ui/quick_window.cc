@@ -2,8 +2,6 @@
 // Use of this source code is governed by the GPL-3.0 license in LICENSE.
 #include "chrome/browser/ui/krypton_ui/quick_window.h"
 
-#include <windows.h>
-
 #include <algorithm>
 #include <optional>
 #include <tuple>
@@ -16,7 +14,6 @@
 #include "base/no_destructor.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/single_thread_task_runner.h"
-#include "base/win/message_window.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/profiles/profile.h"
@@ -31,9 +28,11 @@
 #include "chrome/browser/ui/krypton_ui/browser_adapter.h"
 #include "chrome/browser/ui/krypton_ui/layout_prefs.h"
 #include "chrome/browser/ui/krypton_ui/native_menus.h"
+#include "chrome/browser/ui/krypton_ui/native_window.h"
 #include "chrome/browser/ui/krypton_ui/shortcut_settings.h"
 #include "chrome/browser/ui/krypton_ui/sidebar_services.h"
 #include "chrome/browser/ui/krypton_ui/space_profiles.h"
+#include "chrome/browser/ui/krypton_ui/system_hotkey.h"
 #include "chrome/browser/ui/krypton_ui/workspace_session.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
@@ -64,7 +63,6 @@
 #include "ui/gfx/image/image_skia_rep.h"
 #include "ui/menus/simple_menu_model.h"
 #include "ui/views/widget/widget.h"
-#include "ui/views/win/hwnd_util.h"
 #include "url/gurl.h"
 
 namespace krypton_ui {
@@ -186,21 +184,11 @@ class QuickWindowHotkey {
     if (!binding_) {
       return;
     }
-    int modifiers = MOD_NOREPEAT;
-    modifiers |= binding_->IsAltDown() ? MOD_ALT : 0;
-    modifiers |= binding_->IsCtrlDown() ? MOD_CONTROL : 0;
-    modifiers |= binding_->IsShiftDown() ? MOD_SHIFT : 0;
-    modifiers |= binding_->IsCmdDown() ? MOD_WIN : 0;
-    if (!window_) {
-      auto window = std::make_unique<base::win::MessageWindow>();
-      if (window->Create(base::BindRepeating(&QuickWindowHotkey::OnMessage,
-                                             base::Unretained(this)))) {
-        window_ = std::move(window);
-      }
+    if (!hotkey_) {
+      hotkey_ = SystemHotkey::Create(base::BindRepeating(
+          &QuickWindowHotkey::OnPressed, base::Unretained(this)));
     }
-    registered_ = window_ && ::RegisterHotKey(window_->hwnd(), kId, modifiers,
-                                              binding_->key_code()) != FALSE;
-    if (!registered_ && !failure_logged_) {
+    if (!hotkey_->Register(*binding_) && !failure_logged_) {
       LOG(WARNING) << "The system-wide Quick window shortcut is unavailable.";
       failure_logged_ = true;
     }
@@ -214,20 +202,20 @@ class QuickWindowHotkey {
     binding_.reset();
     owner_.reset();
     profile_path_.clear();
-    window_.reset();
+    hotkey_.reset();
     return true;
   }
 
  private:
   void Unregister() {
-    if (std::exchange(registered_, false)) {
-      ::UnregisterHotKey(window_->hwnd(), kId);
+    if (hotkey_) {
+      hotkey_->Unregister();
     }
   }
 
-  bool OnMessage(UINT message, WPARAM id, LPARAM, LRESULT* result) {
-    if (message != WM_HOTKEY || id != kId || !registered_ || !owner_) {
-      return false;
+  void OnPressed() {
+    if (!owner_) {
+      return;
     }
     base::SingleThreadTaskRunner::GetCurrentDefault()->PostTask(
         FROM_HERE,
@@ -245,16 +233,12 @@ class QuickWindowHotkey {
               }
             },
             owner_, profile_path_));
-    *result = 0;
-    return true;
   }
 
-  static constexpr int kId = 1;
   base::WeakPtr<BrowserAdapter> owner_;
   base::FilePath profile_path_;
-  std::unique_ptr<base::win::MessageWindow> window_;
+  std::unique_ptr<SystemHotkey> hotkey_;
   std::optional<ui::Accelerator> binding_;
-  bool registered_ = false;
   bool failure_logged_ = false;
 };
 
@@ -615,11 +599,7 @@ void BrowserAdapter::UpdateQuickWindowActivation(bool active) {
           if (!browser_window || browser_window->IsActive()) {
             return;
           }
-          const auto window = views::HWNDForView(&*self->view_);
-          const auto foreground = ::GetForegroundWindow();
-          if (!foreground || !window ||
-              ::GetAncestor(foreground, GA_ROOTOWNER) !=
-                  ::GetAncestor(window, GA_ROOTOWNER)) {
+          if (!OwnsForegroundWindow(self->view_->GetWidget())) {
             browser_window->Close();
           } else {
             self->quick_window_activated_ = true;

@@ -4,6 +4,8 @@
 #ifndef CHROME_APP_KRYPTON_LAUNCH_LAUNCH_MARKERS_H_
 #define CHROME_APP_KRYPTON_LAUNCH_LAUNCH_MARKERS_H_
 
+#include "build/build_config.h"
+
 namespace krypton_launch {
 
 // Startup milestones for timing a launch from outside the browser. Set
@@ -16,6 +18,8 @@ namespace krypton_launch {
 // To compare launches in one build, these variables turn a step off when 0:
 // KRYPTON_GRAPHICS_WARMUP, KRYPTON_NETWORK_WARMUP, KRYPTON_EARLY_UI_START and
 // KRYPTON_START_WINDOW.
+//
+// Only Windows has markers and launch steps to turn off.
 inline constexpr char kMarkGraphicsBegin[] = "graphics-warmup-begin";
 inline constexpr char kMarkGraphicsEnd[] = "graphics-warmup-end";
 inline constexpr char kMarkNetworkBegin[] = "network-warmup-begin";
@@ -32,10 +36,21 @@ inline constexpr char kMarkWindowPresented[] = "window-presented";
 inline constexpr char kMarkControlsReady[] = "controls-ready";
 inline constexpr char kMarkPagePainted[] = "page-painted";
 
+#if BUILDFLAG(IS_WIN)
 [[nodiscard]] bool LaunchMarkersEnabled();
 void MarkLaunch(const char* name);
 
 [[nodiscard]] bool IsLaunchStepOff(const wchar_t* variable);
+#else
+[[nodiscard]] inline bool LaunchMarkersEnabled() {
+  return false;
+}
+inline void MarkLaunch(const char* name) {}
+
+[[nodiscard]] inline bool IsLaunchStepOff(const wchar_t* variable) {
+  return false;
+}
+#endif
 
 }  // namespace krypton_launch
 

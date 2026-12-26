@@ -13,10 +13,12 @@
 #include "base/path_service.h"
 #include "base/win/scoped_handle.h"
 #include "chrome/app/krypton_program_names/buildflags.h"
-#include "chrome/common/chrome_constants.h"
 
 namespace krypton_program_names {
 namespace {
+
+// krypton.exe on disk. See helper_program.h.
+constexpr wchar_t kHelperName[] = L"Krypton.exe";
 
 // Raw Win32 rather than base::File, whose checks forbid file access on the UI
 // thread. This reads two directory entries, once per launch.
@@ -43,13 +45,10 @@ bool IsSameFile(const base::FilePath& first, const base::FilePath& second) {
 
 base::FilePath FindHelperProgram() {
   base::FilePath browser;
-  base::FilePath directory;
-  if (!base::PathService::Get(base::FILE_EXE, &browser) ||
-      !base::PathService::Get(base::DIR_MODULE, &directory)) {
+  if (!base::PathService::Get(base::FILE_EXE, &browser)) {
     return base::FilePath();
   }
-  const base::FilePath helper =
-      directory.Append(chrome::kHelperProcessExecutableName);
+  const base::FilePath helper = browser.DirName().Append(kHelperName);
   return IsSameFile(browser, helper) ? helper : base::FilePath();
 }
 

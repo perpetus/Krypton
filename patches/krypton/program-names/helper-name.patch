@@ -1,12 +1,11 @@
-Let child processes run as krypton-helper.exe.
+Start child processes under their own spelling of krypton.exe.
 
 Pages fill the graphics driver's saved shader cache for the program that draws
-them. A name of their own keeps that out of the browser's cache, which has to
-load before the first window can show.
+them. A spelling of their own keeps that out of the browser's cache, which has
+to load before the first window can show. See helper_program.h.
 
 Follows the GN argument krypton_program_names, like browser-name.patch. Without
-it, or without a usable krypton-helper.exe, children keep the browser's name.
-Task Manager looks for both names, because it finds child processes by name.
+it, children keep the browser's name.
 
 --- a/chrome/browser/chrome_content_browser_client.cc
 +++ b/chrome/browser/chrome_content_browser_client.cc
@@ -42,14 +41,3 @@ Task Manager looks for both names, because it finds child processes by name.
        "//chrome/browser/krypton_agent",
        "//chrome/browser/krypton_speech:local_speech",
      ]
---- a/chrome/browser/task_manager/sampling/shared_sampler_win.cc
-+++ b/chrome/browser/task_manager/sampling/shared_sampler_win.cc
-@@ -332,6 +332,8 @@
- 
-   supported_names.push_back(
-       base::FilePath(chrome::kBrowserProcessExecutableName));
-+  supported_names.push_back(
-+      base::FilePath(chrome::kHelperProcessExecutableName));
- 
-   return supported_names;
- }

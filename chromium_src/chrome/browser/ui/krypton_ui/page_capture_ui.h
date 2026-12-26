@@ -21,8 +21,8 @@ namespace views {
 class Widget;
 }
 namespace krypton_ui {
-class CaptureKeyHandler;
 class CaptureOverlayView;
+class PageCaptureKeys;
 
 // Browser-owned, transient capture overlay above the page.
 // It dims the page and shows a face whose eyes follow the pointer, element
@@ -48,7 +48,7 @@ class PageCaptureUI {
  private:
   std::unique_ptr<views::Widget> widget_;
   raw_ptr<CaptureOverlayView> overlay_ = nullptr;
-  std::unique_ptr<CaptureKeyHandler> keys_;
+  std::unique_ptr<PageCaptureKeys> keys_;
 };
 }  // namespace krypton_ui
 #endif

@@ -3,8 +3,6 @@
 
 #include "chrome/browser/ui/krypton_ui/window_geometry.h"
 
-#include <windows.h>
-
 #include <cmath>
 
 namespace krypton_ui {
@@ -25,10 +23,19 @@ std::optional<KrWindowState> MakeWindowState(int pixel_width,
                                              int pixel_height,
                                              unsigned dpi,
                                              uint32_t flags) {
-  if (pixel_width < 0 || pixel_height < 0 || dpi == 0) {
+  constexpr float kUnscaledDpi = 96;
+  return MakeScaledWindowState(pixel_width, pixel_height, dpi / kUnscaledDpi,
+                               flags);
+}
+
+std::optional<KrWindowState> MakeScaledWindowState(int pixel_width,
+                                                   int pixel_height,
+                                                   float scale,
+                                                   uint32_t flags) {
+  if (pixel_width < 0 || pixel_height < 0 || !std::isfinite(scale) ||
+      scale <= 0) {
     return std::nullopt;
   }
-  const auto scale = static_cast<float>(dpi) / USER_DEFAULT_SCREEN_DPI;
   return KrWindowState{sizeof(KrWindowState),
                        flags,
                        scale,

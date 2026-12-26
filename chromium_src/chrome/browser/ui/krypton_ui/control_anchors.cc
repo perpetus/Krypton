@@ -3,18 +3,16 @@
 
 #include "chrome/browser/ui/krypton_ui/control_anchors.h"
 
-#include <windows.h>
-
 #include <utility>
 
 #include "base/check.h"
+#include "chrome/browser/ui/krypton_ui/native_client.h"
+#include "chrome/browser/ui/krypton_ui/native_window.h"
 #include "chrome/browser/ui/krypton_ui/window_geometry.h"
-#include "ui/display/win/screen_win.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/view.h"
 #include "ui/views/view_class_properties.h"
 #include "ui/views/view_tracker.h"
-#include "ui/views/win/hwnd_util.h"
 
 namespace krypton_ui {
 namespace {
@@ -111,25 +109,19 @@ std::optional<ControlAnchors::HostGeometry> ControlAnchors::ReadHostGeometry()
   if (!host_ || !host_->GetWidget()) {
     return std::nullopt;
   }
-  const HWND window = views::HWNDForView(host_);
-  RECT client{};
-  POINT origin{};
-  if (!window || !::GetClientRect(window, &client) ||
-      !::ClientToScreen(window, &origin)) {
+  const auto client = ReadNativeClient(NativeWindowFor(host_->GetWidget()));
+  const auto screen_origin = ReadNativeClientOrigin(host_->GetWidget());
+  if (!client || !screen_origin) {
     return std::nullopt;
   }
-  const auto state =
-      MakeWindowState(client.right - client.left, client.bottom - client.top,
-                      ::GetDpiForWindow(window), 0);
+  const auto state = MakeScaledWindowState(client->pixel_width,
+                                           client->pixel_height, client->scale,
+                                           /*flags=*/0);
   if (!state) {
     return std::nullopt;
   }
-  const auto screen_origin =
-      display::win::GetScreenWin()
-          ->ScreenToDIPRect(window, gfx::Rect(origin.x, origin.y, 0, 0))
-          .origin();
   const auto local_origin =
-      views::View::ConvertPointFromScreen(host_, screen_origin);
+      views::View::ConvertPointFromScreen(host_, *screen_origin);
   return HostGeometry{
       gfx::RectF(0, 0, state->client.width, state->client.height),
       gfx::PointF(local_origin)};

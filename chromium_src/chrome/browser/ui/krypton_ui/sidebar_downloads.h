@@ -16,8 +16,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_multi_source_observation.h"
 #include "base/scoped_observation.h"
-#include "base/task/cancelable_task_tracker.h"
-#include "base/task/single_thread_task_runner.h"
+#include "chrome/browser/ui/krypton_ui/download_files.h"
 #include "components/download/public/common/download_item.h"
 #include "content/public/browser/download_manager.h"
 #include "krypton_ui/abi.h"
@@ -66,7 +65,7 @@ class SidebarDownloads final : public content::DownloadManager::Observer,
   void Remove(download::DownloadItem& item);
   void PublishAll();
   void NotifyLibraryChanged();
-  using IconKey = std::pair<std::wstring, int>;
+  using IconKey = std::pair<base::FilePath::StringType, int>;
   struct IconGroup {
     base::flat_set<uint32_t> users;
     KrImageId image = 0;
@@ -77,12 +76,6 @@ class SidebarDownloads final : public content::DownloadManager::Observer,
                          std::optional<IconKey>& previous);
   void ReleaseIcon(uint32_t id, const IconKey& key);
   void ClearIcons();
-  void LoadShellIcon(IconKey key, uint64_t request, base::FilePath path);
-  void OnEmbeddedIcon(IconKey key,
-                      uint64_t request,
-                      base::FilePath path,
-                      float scale,
-                      gfx::Image image);
   void OnIconLoaded(IconKey key, uint64_t request, gfx::Image image);
   void Recycle(uint64_t id);
   const raw_ref<BrowserWindowInterface> browser_;
@@ -105,8 +98,7 @@ class SidebarDownloads final : public content::DownloadManager::Observer,
   bool library_dirty_ = false;
   uint64_t icon_request_ = 0;
   float image_scale_ = 1.0f;
-  base::CancelableTaskTracker icon_tasks_;
-  scoped_refptr<base::SingleThreadTaskRunner> icon_runner_;
+  DownloadIconLoader icon_loader_;
   base::WeakPtrFactory<SidebarDownloads> weak_factory_{this};
 };
 }  // namespace krypton_ui

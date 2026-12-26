@@ -3,13 +3,12 @@
 
 #include "chrome/browser/ui/krypton_ui/window_session.h"
 
-#include <windows.h>
-
 #include <utility>
 
 #include "base/task/sequenced_task_runner.h"
 #include "base/trace_event/trace_event.h"
 #include "chrome/browser/ui/krypton_ui/module.h"
+#include "chrome/browser/ui/krypton_ui/native_client.h"
 
 namespace krypton_ui {
 
@@ -23,7 +22,7 @@ WindowSession::~WindowSession() {
 }
 
 base::expected<void, std::string> WindowSession::Initialize(
-    HWND parent,
+    void* parent,
     const KrBrowser& browser,
     const KrTheme& initial_theme,
     bool hosted) {
@@ -73,13 +72,12 @@ base::expected<bool, std::string> WindowSession::UpdateWindowState(
   if (state_ != State::kActive) {
     return base::unexpected("KryptonUI window session is not active.");
   }
-  RECT client{};
-  if (!::GetClientRect(parent_, &client)) {
+  const auto client = ReadNativeClient(parent_);
+  if (!client) {
     return base::unexpected("Cannot read Krypton's native client bounds.");
   }
-  const auto state =
-      MakeWindowState(client.right - client.left, client.bottom - client.top,
-                      ::GetDpiForWindow(parent_), flags);
+  const auto state = MakeScaledWindowState(
+      client->pixel_width, client->pixel_height, client->scale, flags);
   if (!state) {
     return base::unexpected("Krypton's native window geometry is unavailable.");
   }

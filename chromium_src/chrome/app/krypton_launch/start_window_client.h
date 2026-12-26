@@ -4,11 +4,17 @@
 #ifndef CHROME_APP_KRYPTON_LAUNCH_START_WINDOW_CLIENT_H_
 #define CHROME_APP_KRYPTON_LAUNCH_START_WINDOW_CLIENT_H_
 
+#include "build/build_config.h"
+
+#if BUILDFLAG(IS_WIN)
 #include <windows.h>
 
 #include <cstdint>
+#endif
 
 namespace krypton_launch {
+
+#if BUILDFLAG(IS_WIN)
 
 // The browser's side of the start window (start_window.h). UI thread only.
 // Every call is a no-op when this process shows none.
@@ -36,6 +42,12 @@ void FinishStartup();
 
 // Whether this process may save its windows for the next launch.
 [[nodiscard]] bool MayRecordWindows();
+
+#else  // Only Windows has a start window.
+
+inline void FinishStartup() {}
+
+#endif  // BUILDFLAG(IS_WIN)
 
 }  // namespace krypton_launch
 

@@ -22,6 +22,7 @@
 #include "base/supports_user_data.h"
 #include "base/time/time.h"
 #include "base/timer/timer.h"
+#include "build/build_config.h"
 #include "chrome/browser/performance_manager/public/user_tuning/battery_saver_mode_manager.h"
 #include "chrome/browser/profiles/profile_observer.h"
 #include "chrome/browser/ui/krypton_ui/inbox_feed.h"
@@ -136,7 +137,9 @@ class InboxPreviews final
 
   void OnProfileWillBeDestroyed(Profile* profile) override;
   void OnBatterySaverModeManagerDestroyed() override;
+#if BUILDFLAG(IS_WIN)
   void OnWindowsEnergySaverChanged(bool active) override;
+#endif
   void OnConnectionCostChanged(NetworkCost::ConnectionCost cost) override;
 
   void OnPrefsChanged();

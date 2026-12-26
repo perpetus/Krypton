@@ -9,7 +9,7 @@
 #include "base/functional/callback.h"
 #include "base/memory/ref_counted.h"
 #include "base/values.h"
-#include "base/win/sid.h"
+#include "chrome/browser/krypton_agent/provider_identity.h"
 
 namespace krypton_agent {
 
@@ -39,8 +39,7 @@ class ToolPipe {
       Handler handler,
       const base::FilePath& relay,
       const ComponentPin& pin,
-
-      const std::optional<base::win::Sid>& app_container,
+      const std::optional<ProviderIdentity>& app_container,
       Ready ready,
       ReportDecision report_decision = {},
       bool job_only = false);

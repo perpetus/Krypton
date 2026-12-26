@@ -8,6 +8,7 @@
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/thread_pool.h"
 #include "base/version_info/version_info.h"
+#include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/download/download_prefs.h"
 #include "chrome/browser/importer/external_process_importer_host.h"
@@ -44,6 +45,16 @@
 
 namespace krypton_ui {
 namespace {
+
+// The CPU this copy was built for.
+#if defined(ARCH_CPU_ARM64)
+constexpr char kCpu[] = "ARM64";
+#elif defined(ARCH_CPU_X86_64)
+constexpr char kCpu[] = "x64";
+#else
+constexpr char kCpu[] = "x86";
+#endif
+
 constexpr uint64_t Bit(uint32_t value) {
   return uint64_t{1} << value;
 }
@@ -230,24 +241,17 @@ void BrowserServices::PublishSettings() {
   value.download_location = Borrow(location);
   value.product = Borrow("Krypton");
   value.version = Borrow(version_info::GetHeliumVersionNumber());
+  const std::string platform =
+      std::string(version_info::GetOSType()) + " " + kCpu;
   const std::string build =
       "Chromium " + std::string(version_info::GetVersionNumber()) + " · " +
-      std::string(version_info::GetOSType()) + " x64 · " +
-      std::string(version_info::GetLastChange());
+      platform + " · " + std::string(version_info::GetLastChange());
   value.build = Borrow(build);
   value.base_product = Borrow("Helium");
   value.base_version = Borrow(version_info::GetUpstreamVersionNumber());
   value.engine_product = Borrow("Chromium");
   value.engine_version = Borrow(version_info::GetVersionNumber());
-#if defined(ARCH_CPU_ARM64)
-  value.platform = Borrow("Windows ARM64");
-#elif defined(ARCH_CPU_X86_64)
-  value.platform = Borrow("Windows x64");
-#elif defined(ARCH_CPU_X86)
-  value.platform = Borrow("Windows x86");
-#else
-  value.platform = Borrow(version_info::GetOSType());
-#endif
+  value.platform = Borrow(platform);
   api->set_settings_snapshot(api->self, &value);
 }
 

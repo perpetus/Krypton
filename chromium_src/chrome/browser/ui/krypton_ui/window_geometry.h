@@ -10,12 +10,18 @@
 
 namespace krypton_ui {
 
-// Physical HWND client dimensions become module DIPs exactly once at the
+// Physical client dimensions become module DIPs exactly once at the
 // host boundary. These functions contain no browser layout or design values.
 [[nodiscard]] std::optional<KrWindowState> MakeWindowState(int pixel_width,
                                                            int pixel_height,
                                                            unsigned dpi,
                                                            uint32_t flags);
+// `scale` is physical pixels per DIP.
+[[nodiscard]] std::optional<KrWindowState> MakeScaledWindowState(
+    int pixel_width,
+    int pixel_height,
+    float scale,
+    uint32_t flags);
 [[nodiscard]] bool SameWindowState(const KrWindowState& first,
                                    const KrWindowState& second);
 

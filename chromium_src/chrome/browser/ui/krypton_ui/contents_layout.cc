@@ -3,11 +3,6 @@
 
 #include "chrome/browser/ui/krypton_ui/contents_layout.h"
 
-#include <windows.h>
-
-// winnt.h's macro must not rewrite Abseil's StoreFence helper.
-#undef StoreFence
-
 #include <algorithm>
 #include <utility>
 
@@ -16,6 +11,7 @@
 #include "base/trace_event/trace_event.h"
 #include "chrome/browser/ui/krypton_ui/browser_adapter.h"
 #include "chrome/browser/ui/krypton_ui/content_regions.h"
+#include "chrome/browser/ui/krypton_ui/native_window.h"
 #include "chrome/browser/ui/krypton_ui/window_session.h"
 #include "chrome/browser/ui/views/bookmarks/bookmark_bar_view.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
@@ -23,12 +19,10 @@
 #include "chrome/browser/ui/views/frame/multi_contents_view.h"
 #include "chrome/browser/ui/views/infobars/infobar_container_view.h"
 #include "chrome/browser/ui/views/side_panel/side_panel.h"
-#include "ui/display/win/screen_win.h"
 #include "ui/gfx/geometry/rect_conversions.h"
 #include "ui/gfx/geometry/rect_f.h"
 #include "ui/gfx/geometry/rounded_corners_f.h"
 #include "ui/views/view.h"
-#include "ui/views/win/hwnd_util.h"
 
 namespace krypton_ui {
 namespace {
@@ -92,23 +86,17 @@ void ContentsLayout::Layout(views::View* host) {
     failure_.Run(std::move(result.error()));
     return;
   }
-  const auto window = views::HWNDForView(host);
-  POINT origin{};
-  if (!window || !::ClientToScreen(window, &origin)) {
+  const auto screen_origin = ReadNativeClientOrigin(host->GetWidget());
+  if (!screen_origin) {
     failed_ = true;
     failure_.Run("Cannot convert Krypton's native client origin.");
     return;
   }
-  const auto screen_origin =
-      display::win::GetScreenWin()
-          ->ScreenToDIPRect(window, gfx::Rect(origin.x, origin.y, 0, 0))
-          .origin();
   const auto host_origin = host->GetBoundsInScreen().origin();
   const auto module_content = session_->geometry().content();
   gfx::RectF native_content(module_content.x, module_content.y,
                             module_content.width, module_content.height);
-  native_content.Offset(screen_origin.x() - host_origin.x(),
-                        screen_origin.y() - host_origin.y());
+  native_content.Offset(*screen_origin - host_origin);
   const auto& geometry = session_->geometry();
   const bool joined_top =
       geometry.corner_radius() == 0 && geometry.bottom_radius() > 0;

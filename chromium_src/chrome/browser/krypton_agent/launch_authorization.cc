@@ -570,6 +570,10 @@ bool PrepareAgentPrivateDirectories(const base::FilePath& local_app_data) {
   return true;
 }
 
+bool GetLocalAppData(base::FilePath* path) {
+  return base::PathService::Get(base::DIR_LOCAL_APP_DATA, path);
+}
+
 std::string_view IsolationName(ProviderIsolation isolation) {
   switch (isolation) {
     case ProviderIsolation::kAppContainer:

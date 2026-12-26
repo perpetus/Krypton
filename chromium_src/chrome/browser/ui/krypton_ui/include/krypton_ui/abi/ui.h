@@ -439,6 +439,10 @@ typedef struct KrShellUI {
    * answer is KR_FOLDER_CREATE with KR_LIVE_FOLDER_RSS; closing the editor
    * sends nothing. */
   KrResult (*request_feed_folder)(void* self, KrSpaceId space);
+  /* Optional. The stored look, sent before the first layout and whenever it
+   * changes. */
+  KrResult (*set_interface_theme)(void* self,
+                                  const struct KrInterfaceTheme* theme);
 } KrShellUI;
 
 typedef struct KrCreateParams {

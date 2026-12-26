@@ -3,10 +3,6 @@
 
 #include "chrome/browser/ui/krypton_ui/browser_adapter.h"
 
-#include <windows.h>
-
-#include <dwmapi.h>
-
 #include "chrome/browser/ui/krypton_ui/browser_containers.h"
 #include "chrome/browser/ui/krypton_ui/browser_inbox.h"
 #include "chrome/browser/ui/krypton_ui/dictation_controller.h"
@@ -25,8 +21,6 @@
 #include "ui/base/ime/input_method.h"
 #include "ui/base/ime/text_input_client.h"
 
-// winnt.h's macro must not rewrite Abseil's StoreFence helper.
-#undef StoreFence
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -79,15 +73,16 @@
 #include "chrome/browser/ui/krypton_ui/document_store.h"
 #include "chrome/browser/ui/krypton_ui/essential_prefs.h"
 #include "chrome/browser/ui/krypton_ui/interface_prefs.h"
+#include "chrome/browser/ui/krypton_ui/interface_theme.h"
 #include "chrome/browser/ui/krypton_ui/layout_menus.h"
 #include "chrome/browser/ui/krypton_ui/layout_prefs.h"
 #include "chrome/browser/ui/krypton_ui/module.h"
 #include "chrome/browser/ui/krypton_ui/native_backdrop.h"
 #include "chrome/browser/ui/krypton_ui/native_extensions.h"
-#include "chrome/browser/ui/krypton_ui/native_glass_backdrop.h"
 #include "chrome/browser/ui/krypton_ui/native_location_bar.h"
 #include "chrome/browser/ui/krypton_ui/native_menus.h"
 #include "chrome/browser/ui/krypton_ui/native_toolbar.h"
+#include "chrome/browser/ui/krypton_ui/native_window.h"
 #include "chrome/browser/ui/krypton_ui/page_capture.h"
 #include "chrome/browser/ui/krypton_ui/privacy_features_bridge.h"
 #include "chrome/browser/ui/krypton_ui/quick_window.h"
@@ -145,15 +140,18 @@
 #include "ui/color/color_provider.h"
 #include "ui/display/display.h"
 #include "ui/display/screen.h"
-#include "ui/display/win/screen_win.h"
+#include "ui/events/event.h"
 #include "ui/events/event_constants.h"
-#include "ui/events/win/events_win_utils.h"
+#include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/gfx/image/image_skia_operations.h"
 #include "ui/gfx/text_utils.h"
 #include "ui/native_theme/native_theme.h"
 #include "ui/native_theme/os_settings_provider.h"
 #include "ui/views/widget/widget.h"
-#include "ui/views/win/hwnd_util.h"
+
+#if BUILDFLAG(IS_WIN)
+#include "chrome/browser/ui/krypton_ui/native_glass_backdrop.h"
+#endif
 
 namespace krypton_ui {
 namespace {
@@ -553,8 +551,9 @@ struct BrowserAdapter::Action {
 };
 
 bool BrowserAdapter::IsEligible(const BrowserWindowInterface &browser) {
-  return browser.GetType() == BrowserWindowInterface::Type::TYPE_NORMAL ||
-         IsQuickWindow(browser);
+  return Module::Get().DrawsWindows() &&
+         (browser.GetType() == BrowserWindowInterface::Type::TYPE_NORMAL ||
+          IsQuickWindow(browser));
 }
 
 // Bounded, one-shot snapshots. Copy compressed background data into a detached
@@ -801,9 +800,9 @@ base::expected<void, std::string> BrowserAdapter::Attach() {
                         theme->forced_colors() !=
                             ui::ColorProviderKey::ForcedColors::kNone,
                         view_->GetColorProvider()->GetColor(ui::kColorAccent)};
-  // A hosted shell shares its frame's HWND and starts hidden.
-  result = session_.Initialize(views::HWNDForView(&*view_), MakeBrowser(),
-                               initial, hosted_);
+  // A hosted shell shares its frame's native window and starts hidden.
+  result = session_.Initialize(NativeWindowFor(view_->GetWidget()),
+                               MakeBrowser(), initial, hosted_);
   if (!result.has_value()) {
     // Settings can't open without a window, so the choice can't be undone
     // there. Fall back to the usual interface instead of failing every start.
@@ -859,6 +858,9 @@ base::expected<void, std::string> BrowserAdapter::Attach() {
         kInterfaceFontSizePref, kChromeOpacityPref}) {
     layout_prefs_.Add(name, publish_layout);
   }
+  layout_prefs_.Add(kInterfaceThemePref,
+                    base::BindRepeating(&BrowserAdapter::PublishInterfaceTheme,
+                                        weak_factory_.GetWeakPtr()));
   if (!hosted_) {
     frame_settings_changed_ =
         ui::OsSettingsProvider::RegisterOsSettingsChangedCallback(
@@ -888,6 +890,7 @@ base::expected<void, std::string> BrowserAdapter::Attach() {
         weak_factory_.GetWeakPtr()));
   }
   agent_panel_->SetDark(initial.dark);
+  PublishInterfaceTheme();
   PublishLayout();
   workspaces_ = ReadWorkspaces(WindowPrefs());
   if (hosted_ && frame_) {
@@ -1042,7 +1045,9 @@ void BrowserAdapter::Close() {
   switcher_previews_.clear();
   switcher_request_ = 0;
   tab_preview_.reset();
+#if BUILDFLAG(IS_WIN)
   glass_.reset();
+#endif
   multi_page_.reset();
   tabs_.clear();
   for (const auto &[id, action] : actions_) {
@@ -2017,18 +2022,11 @@ void BrowserAdapter::TakeKeyboardFocus() {
   if (closed_) {
     return;
   }
-  // KryptonUI islands are child windows that hold Win32 keyboard focus while
-  // in use. Chromium only moves focus inside this window, so a focused page
-  // would still leave keys with the island.
   auto *widget = view_->GetWidget();
   if (!widget || !widget->IsActive() || !widget->IsVisible()) {
     return;
   }
-  const HWND window = views::HWNDForWidget(widget);
-  const HWND focus = ::GetFocus();
-  if (window && focus && ::IsChild(window, focus)) {
-    ::SetFocus(window);
-  }
+  TakeFocusFromModule(widget);
 }
 
 bool BrowserAdapter::ExecuteNativeShortcut(int command) {
@@ -2118,27 +2116,17 @@ void BrowserAdapter::ShortcutsChanged() {
   }
 }
 
-bool BrowserAdapter::HandleUnhandledKey(const MSG &message) {
+bool BrowserAdapter::HandleUnhandledKey(const ui::KeyEvent& key) {
   auto* widget = view_->GetWidget();
   if (shortcuts_suspended_ || !GetLiveWindow() || !widget) {
     return false;
   }
-  if (message.message != WM_KEYDOWN && message.message != WM_SYSKEYDOWN) {
-    return false;
-  }
-  // Use Chromium's native conversion, including repeat state, AltGr and the
-  // original event timestamp, just as its Views keyboard path does.
-  const auto key = ui::KeyEventFromMSG({message.hwnd,
-                                        message.message,
-                                        message.wParam,
-                                        message.lParam,
-                                        message.time,
-                                        {message.pt.x, message.pt.y}});
   const int flags = key.flags();
   if (IsQuickWindow(*browser_) &&
       !(flags & (ui::EF_ALT_DOWN | ui::EF_SHIFT_DOWN | ui::EF_ALTGR_DOWN))) {
-    const bool promote = message.wParam == 'O' && (flags & ui::EF_CONTROL_DOWN);
-    const bool close = message.wParam == VK_ESCAPE &&
+    const bool promote =
+        key.key_code() == ui::VKEY_O && (flags & ui::EF_CONTROL_DOWN);
+    const bool close = key.key_code() == ui::VKEY_ESCAPE &&
                        !(flags & ui::EF_CONTROL_DOWN) &&
                        quick_window_address_only_;
     const auto* method = widget->GetInputMethod();
@@ -2160,7 +2148,7 @@ bool BrowserAdapter::HandleUnhandledKey(const MSG &message) {
         return false;
       }
     }
-    if (message.wParam == VK_ESCAPE) {
+    if (key.key_code() == ui::VKEY_ESCAPE) {
       const auto *method = widget->GetInputMethod();
       const auto *client = method ? method->GetTextInputClient() : nullptr;
       if (client && client->HasCompositionText()) {
@@ -2172,7 +2160,7 @@ bool BrowserAdapter::HandleUnhandledKey(const MSG &message) {
       }
     }
     if (multi_page_ &&
-        multi_page_->HandleKey(base::checked_cast<unsigned int>(message.wParam),
+        multi_page_->HandleKey(static_cast<unsigned int>(key.key_code()),
                                (flags & ui::EF_CONTROL_DOWN) != 0,
                                (flags & ui::EF_ALT_DOWN) != 0,
                                (flags & ui::EF_SHIFT_DOWN) != 0)) {
@@ -2321,23 +2309,18 @@ void BrowserAdapter::UpdateFrameCornerPreference(uint32_t window_flags,
     return;
   }
   const bool frameless = layout_flags & KR_LAYOUT_FRAMELESS_MODE;
-  if (!frameless && !frame_corner_preference_) {
+  if (!frameless && !frame_corners_) {
     return;
   }
   const bool square =
       window_flags &
       (KR_WINDOW_MAXIMIZED | KR_WINDOW_FULLSCREEN | KR_WINDOW_TAB_FULLSCREEN);
-  const DWM_WINDOW_CORNER_PREFERENCE preference = !frameless ? DWMWCP_DEFAULT
-                                                  : square   ? DWMWCP_DONOTROUND
-                                                             : DWMWCP_ROUND;
-  const auto value = static_cast<uint32_t>(preference);
-  if (frame_corner_preference_ == value) {
-    return;
-  }
-  if (const HWND window = views::HWNDForView(&*view_)) {
-    frame_corner_preference_ = value;
-    DwmSetWindowAttribute(window, DWMWA_WINDOW_CORNER_PREFERENCE, &preference,
-                          sizeof(preference));
+  const auto corners = !frameless ? FrameCorners::kSystem
+                       : square   ? FrameCorners::kSquare
+                                  : FrameCorners::kRound;
+  if (frame_corners_ != corners && view_->GetWidget()) {
+    frame_corners_ = corners;
+    SetFrameCorners(view_->GetWidget(), corners);
   }
 }
 
@@ -2390,12 +2373,8 @@ void BrowserAdapter::ApplyFrameMaterial(uint64_t generation) {
   if (!GetLiveWindow() || !widget || widget->IsClosed()) {
     return;
   }
-  const HWND window = views::HWNDForWidget(widget);
-  if (!window) {
-    return;
-  }
 
-  // A hosted Space paints its own client area and shares this HWND.
+  // A hosted Space paints its own client area and shares this window.
   auto* presenter = space_hosts_ ? space_hosts_->presented() : nullptr;
   if (!presenter) {
     presenter = this;
@@ -2428,15 +2407,13 @@ void BrowserAdapter::ApplyFrameMaterial(uint64_t generation) {
     material = FrameMaterial::kTransparent;
   }
   if (HasTransparentFrame(material)) {
-    // Use the presented Space's resolved base for DWM's dark mode.
+    // Use the presented Space's resolved base for the system's dark mode.
     const KrColor base = paint.base();
-    const BOOL dark = ((base >> 16) & 255) * 299 + ((base >> 8) & 255) * 587 +
+    const bool dark = ((base >> 16) & 255) * 299 + ((base >> 8) & 255) * 587 +
                           (base & 255) * 114 <
                       128000;
-    if (native_frame_dark_ != static_cast<bool>(dark) &&
-        SUCCEEDED(DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
-                                        &dark, sizeof(dark)))) {
-      native_frame_dark_ = static_cast<bool>(dark);
+    if (native_frame_dark_ != dark && SetFrameDark(widget, dark)) {
+      native_frame_dark_ = dark;
     }
   } else {
     native_frame_dark_.reset();
@@ -2444,16 +2421,7 @@ void BrowserAdapter::ApplyFrameMaterial(uint64_t generation) {
   bool frame_type_changed = false;
   if (current != material && !(current == FrameMaterial::kUnset &&
                                material == FrameMaterial::kOpaque)) {
-    // Mica also restores the stock fallback behind the opaque compositor.
-    auto type = DWMSBT_MAINWINDOW;
-    if (material == FrameMaterial::kMicaAlt) {
-      type = DWMSBT_TABBEDWINDOW;
-    } else if (material == FrameMaterial::kTransparent ||
-               material == FrameMaterial::kAcrylic) {
-      type = DWMSBT_TRANSIENTWINDOW;
-    }
-    if (FAILED(DwmSetWindowAttribute(window, DWMWA_SYSTEMBACKDROP_TYPE, &type,
-                                     sizeof(type)))) {
+    if (!SetFrameMaterial(widget, material)) {
       material = FrameMaterial::kOpaque;
     }
     if (current != material) {
@@ -2478,18 +2446,14 @@ void BrowserAdapter::UpdateAgentSurface() {
     return;
   }
   gfx::RectF hole;
-  const HWND window = views::HWNDForView(&*view_);
-  POINT origin{};
-  if (agent_surface_.width > 0 && agent_surface_.height > 0 && window &&
-      ::ClientToScreen(window, &origin)) {
+  const auto client = agent_surface_.width > 0 && agent_surface_.height > 0
+                          ? ReadNativeClientOrigin(view_->GetWidget())
+                          : std::nullopt;
+  if (client) {
     // Module coordinates are DIPs from the native client origin.
-    const auto client =
-        display::win::GetScreenWin()
-            ->ScreenToDIPRect(window, gfx::Rect(origin.x, origin.y, 0, 0))
-            .origin();
     const auto view = view_->GetBoundsInScreen().origin();
-    hole = gfx::RectF(agent_surface_.x + client.x() - view.x(),
-                      agent_surface_.y + client.y() - view.y(),
+    hole = gfx::RectF(agent_surface_.x + client->x() - view.x(),
+                      agent_surface_.y + client->y() - view.y(),
                       agent_surface_.width, agent_surface_.height);
   }
   const bool had_hole = backdrop_->has_hole();
@@ -2597,6 +2561,7 @@ KrBrowser BrowserAdapter::MakeBrowser() {
   containers_ = std::make_unique<BrowserContainers>(*this);
   BrowserContainers::Bind(host);
   BrowserInbox::Bind(host);
+  BindInterfaceTheme(host);
   if (!agent_panel_) {
     agent_panel_ = std::make_unique<AgentPanel>(*browser_, session_);
   }
@@ -3433,6 +3398,7 @@ KrBrowser BrowserAdapter::MakeBrowser() {
       }
     }
   };
+#if BUILDFLAG(IS_WIN)
   host.request_glass_backdrop =
       [](void *self, const KrGlassBackdropRequest *request) noexcept {
         auto &owner = *static_cast<BrowserAdapter *>(self);
@@ -3448,6 +3414,7 @@ KrBrowser BrowserAdapter::MakeBrowser() {
           owner.glass_->Request(*request);
         }
       };
+#endif
   if (CanFolders()) {
     host.folder_command = [](void *self,
                              const KrFolderCommand *command) noexcept {
@@ -3540,9 +3507,9 @@ KrBrowser BrowserAdapter::MakeBrowser() {
         },
         owner.weak_factory_.GetWeakPtr(), tab->GetWeakPtr()));
   };
-  host.unhandled_key = [](void *self, const void *message) noexcept {
-    return message && static_cast<BrowserAdapter *>(self)->HandleUnhandledKey(
-                          *static_cast<const MSG *>(message));
+  host.unhandled_key = [](void* self, const void* message) noexcept {
+    const auto key = message ? KeyPressFromModule(message) : std::nullopt;
+    return key && static_cast<BrowserAdapter*>(self)->HandleUnhandledKey(*key);
   };
   host.log = [](void *, uint32_t level, KrStr message) noexcept {
     if (level >= KR_LOG_WARNING) {

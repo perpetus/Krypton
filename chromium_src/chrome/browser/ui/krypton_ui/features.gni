@@ -2,13 +2,23 @@
 # Use of this source code is governed by the GPL-3.0 license in LICENSE.
 
 declare_args() {
-  # Enabling this makes KryptonUI mandatory in normal tabbed windows. Runtime
-  # failures never select Chromium's original browser chrome.
-  enable_krypton_ui = is_win && target_cpu == "x64"
+  # Builds Krypton's own browser features and the host side of its interface.
+  #
+  # On Windows x64 the interface is mandatory in normal tabbed windows: failures
+  # never select Chromium's original browser chrome. The other systems and
+  # Windows on ARM are being ported, and a window that the interface can't draw
+  # there keeps Chromium's (see Module::DrawsWindows()).
+  enable_krypton_ui = (is_win || is_linux || is_mac) &&
+                      (target_cpu == "x64" || target_cpu == "arm64")
 
   # Populated by build.py using KryptonUI's Runtime installation component.
   krypton_ui_runtime_dir = "//krypton_ui_runtime"
 }
 
-# Secondary host toolchains must not load or stage the x64 module as x86.
-krypton_ui_enabled = enable_krypton_ui && is_win && current_cpu == "x64"
+# Where that component and the engines beside it exist to ship.
+krypton_ui_has_runtime = is_win && target_cpu == "x64"
+
+# Other toolchains build for the PC that compiles or for x86. They must not load
+# or stage this module.
+krypton_ui_enabled =
+    enable_krypton_ui && current_os == target_os && current_cpu == target_cpu

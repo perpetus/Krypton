@@ -4,6 +4,8 @@
 #ifndef CHROME_BROWSER_UI_KRYPTON_UI_START_WINDOW_HANDOFF_H_
 #define CHROME_BROWSER_UI_KRYPTON_UI_START_WINDOW_HANDOFF_H_
 
+#include "build/build_config.h"
+
 class BrowserView;
 
 namespace krypton_ui {
@@ -14,7 +16,11 @@ namespace krypton_ui {
 // has set it up and before it shows; only the first one in a process counts.
 //
 // It never activates, focuses, moves or shows a window.
+#if BUILDFLAG(IS_WIN)
 void HandOffStartWindow(BrowserView& view);
+#else
+inline void HandOffStartWindow(BrowserView& view) {}
+#endif
 
 }  // namespace krypton_ui
 

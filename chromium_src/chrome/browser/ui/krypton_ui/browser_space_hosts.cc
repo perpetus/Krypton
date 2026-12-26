@@ -57,11 +57,14 @@
 #include "components/prefs/pref_service.h"
 #include "components/sessions/core/session_id.h"
 #include "components/tabs/public/tab_interface.h"
-#include "ui/aura/window.h"
 #include "ui/base/base_window.h"
 #include "ui/views/bubble/bubble_dialog_delegate_view.h"
 #include "ui/views/widget/widget.h"
 #include "ui/views/widget/widget_delegate.h"
+
+#if defined(USE_AURA)
+#include "ui/aura/window.h"
+#endif
 
 namespace krypton_ui {
 namespace {
@@ -264,8 +267,14 @@ gfx::NativeView BrowserAdapter::HostParent() const {
 }
 
 gfx::Rect BrowserAdapter::HostBounds() const {
+#if defined(USE_AURA)
   const auto parent = HostParent();
   return parent ? gfx::Rect(parent->bounds().size()) : gfx::Rect();
+#else
+  // Child widgets are windows here, placed in screen coordinates.
+  const auto* widget = FrameWidget();
+  return widget ? widget->GetClientAreaBoundsInScreen() : gfx::Rect();
+#endif
 }
 
 bool BrowserAdapter::HostPresented(const BrowserAdapter& host) const {
@@ -554,10 +563,14 @@ void BrowserAdapter::FitToFrame() {
       !widget || widget->IsClosed()) {
     return;
   }
+#if defined(USE_AURA)
   if (auto* window = widget->GetNativeView()) {
     // Parent coordinates: the host fills the frame's client area.
     window->SetBounds(frame_->HostBounds());
   }
+#else
+  widget->SetBounds(frame_->HostBounds());
+#endif
 }
 
 void BrowserAdapter::CloseHostedWindow() {

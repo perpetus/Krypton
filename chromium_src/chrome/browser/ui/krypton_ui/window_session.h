@@ -7,9 +7,9 @@
 #include <optional>
 #include <string>
 
+#include "base/memory/raw_ptr_exclusion.h"
 #include "base/memory/raw_ref.h"
 #include "base/types/expected.h"
-#include "base/win/windows_types.h"
 #include "chrome/browser/ui/krypton_ui/deferred_commands.h"
 #include "chrome/browser/ui/krypton_ui/window_geometry.h"
 #include "krypton_ui/abi/core/window.h"
@@ -20,7 +20,7 @@ namespace krypton_ui {
 class Module;
 
 // One browser window's native UI lifetime. Its browser callback context must
-// outlive this object. Close before destroying the parent HWND or observers.
+// outlive this object. Close before destroying the parent window or observers.
 class WindowSession {
  public:
   WindowSession(Module& module,
@@ -30,7 +30,7 @@ class WindowSession {
   WindowSession& operator=(const WindowSession&) = delete;
 
   [[nodiscard]] base::expected<void, std::string> Initialize(
-      HWND parent,
+      void* parent,
       const KrBrowser& browser,
       const KrTheme& initial_theme,
       bool hosted = false);
@@ -55,7 +55,8 @@ class WindowSession {
 
   const raw_ref<Module> module_;
   DeferredCommands commands_;
-  HWND parent_ = nullptr;
+  // A window handle rather than memory on Windows, so never a raw_ptr.
+  RAW_PTR_EXCLUSION void* parent_ = nullptr;
   KrShellUI ui_{};
   State state_ = State::kNew;
   WindowGeometry geometry_;

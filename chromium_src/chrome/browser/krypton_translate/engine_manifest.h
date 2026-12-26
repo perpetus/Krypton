@@ -2,7 +2,7 @@
 #pragma once
 #include <cstdint>
 namespace krypton::translation {
-inline constexpr uint64_t kEngineSize = 7382528;
+inline constexpr uint64_t kEngineSize = 7376896;
 inline constexpr char kEngineSha256[] =
-    "436c0f3749995eda979bbcf08934a8ec779929cb6d88ff417ee5ee04a78f27f4";
+    "417b32b370ff2fb882a0ff9c8847edab182dc2214a379be716f3b210166d222b";
 }  // namespace krypton::translation

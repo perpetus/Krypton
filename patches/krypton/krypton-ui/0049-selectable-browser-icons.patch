@@ -257,7 +257,7 @@
 +#if BUILDFLAG(IS_WIN)
 +#include "chrome/browser/win/app_icon.h"
 +#endif
- #if BUILDFLAG(IS_WIN)
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
  #include "chrome/browser/krypton_agent/history_prefs.h"
  #endif
 @@ -1792,6 +1795,9 @@

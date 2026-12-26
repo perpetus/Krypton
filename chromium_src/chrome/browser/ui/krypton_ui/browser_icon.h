@@ -10,6 +10,8 @@
 
 namespace krypton_ui {
 
+// The icon the user picked for the browser. Only Windows can change it: on the
+// other systems the choice stays the ordinary icon, number 0.
 base::CallbackListSubscription ObserveBrowserIcon(
     base::RepeatingClosure on_change);
 uint32_t SelectedBrowserIcon();

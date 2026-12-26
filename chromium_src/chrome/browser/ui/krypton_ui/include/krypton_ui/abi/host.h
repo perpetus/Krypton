@@ -367,6 +367,12 @@ typedef struct KrBrowser {
   KrResult (*run_inbox_command)(void* self, KrTabId tab,
                                 uint32_t command /* KrInboxCommand */,
                                 KrStr argument);
+  /* Optional. Store the look for the profile, then publish it to each of its
+   * windows through the UI table's set_interface_theme. Copy the record before
+   * returning. Reject themes that aren't UTF-8 or are larger than
+   * KR_INTERFACE_THEMES_MAX_BYTES, and keep what was stored. */
+  KrResult (*set_interface_theme)(void* self,
+                                  const struct KrInterfaceTheme* theme);
 } KrBrowser;
 
 #ifdef __cplusplus

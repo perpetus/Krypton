@@ -37,6 +37,21 @@ def call(cli, arguments, context):
     return json.loads(result.stdout)
 
 
+def native_debug_id(native_cli, path):
+    # The JavaScript CLI's scan leaves out files of 2 GiB and more, which
+    # includes the browser's PDB. The native one reads them, without signing in.
+    environment = os.environ | {'SENTRY_DISABLE_UPDATE_CHECK': '1'}
+    result = subprocess.run([str(native_cli), 'debug-files', 'check', '--json', str(path)],
+                            cwd=ROOT, env=environment, capture_output=True, text=True)
+    if result.returncode:
+        raise RuntimeError(f'Native Sentry check failed for {path.name}: '
+                           f'{result.stderr.strip()}')
+    info = json.loads(result.stdout)
+    if not info['is_usable'] or len(info['variants']) != 1:
+        raise RuntimeError(f'Unusable debug file: {path.name}')
+    return info['variants'][0]['debug_id']
+
+
 def upload_native(native_cli, cli, paths, context, log_path):
     # Obtain CLI-managed credentials only in memory. Never put them in command
     # arguments, reports, logs or a persistent legacy CLI configuration.
@@ -108,18 +123,22 @@ def main():
     # The CLI's scan can omit a large matching PDB after inspecting its PE.
     # Present symbols first so the complete pair reaches verification/upload.
     paths = [str(path.resolve()) for binary, pdb in pairs for path in (pdb, binary)]
-    scan = call(cli, ['debug-files', 'upload', '--no-upload', '--json', *paths], context)
-    files = {entry['name'].lower(): entry for entry in scan['files']}
+    if args.native_cli:
+        if not args.native_cli.is_file():
+            raise RuntimeError(f'There is no native CLI at {args.native_cli}')
+        ids = {path: native_debug_id(args.native_cli, path) for pair in pairs for path in pair}
+    else:
+        scan = call(cli, ['debug-files', 'upload', '--no-upload', '--json', *paths], context)
+        files = {entry['name'].lower(): entry['debugId'] for entry in scan['files']}
+        ids = {path: files.get(path.name.lower()) for pair in pairs for path in pair}
     checked = []
     for binary, pdb in pairs:
-        binary_info = files.get(binary.name.lower())
-        pdb_info = files.get(pdb.name.lower())
-        if not binary_info or not pdb_info:
+        if not ids[binary] or not ids[pdb]:
             raise RuntimeError(f'Sentry scan omitted a binary/PDB pair: {binary.name}')
-        if binary_info['debugId'] != pdb_info['debugId']:
+        if ids[binary] != ids[pdb]:
             raise RuntimeError(f'Binary/PDB debug identifiers do not match: {binary.name}')
         checked.append({'binary': str(binary), 'pdb': str(pdb),
-                        'debug_id': binary_info['debugId'],
+                        'debug_id': ids[binary],
                         'binary_sha256': digest(binary), 'pdb_sha256': digest(pdb)})
     report = {'uploaded': False, 'pairs': checked, 'omitted_optional_modules': omitted,
               'source_bundles_included': False, 'sentry': context}

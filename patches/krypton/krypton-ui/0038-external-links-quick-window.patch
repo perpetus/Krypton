@@ -61,7 +61,7 @@
    deps += [
      "//chrome/browser/ui/krypton_ui:buildflags",
    ]
-+  if (is_win) {
++  if (!is_android) {
 +    deps += [ "//chrome/browser/ui/krypton_ui:native_headers" ]
 +  }
  }

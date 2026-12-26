@@ -3,8 +3,6 @@
 
 #include "chrome/browser/ui/krypton_ui/module.h"
 
-#include <windows.h>
-
 #include <utility>
 
 #include "base/base_paths.h"
@@ -13,11 +11,57 @@
 #include "base/path_service.h"
 #include "base/strings/stringprintf.h"
 #include "base/trace_event/trace_event.h"
+#include "build/build_config.h"
 #include "chrome/app/krypton_launch/launch_markers.h"
+#include "chrome/browser/ui/krypton_ui/native_client.h"
 #include "chrome/browser/ui/krypton_ui/runtime_contract.h"
 #include "krypton_ui/abi.h"
 
+#if BUILDFLAG(IS_WIN)
+#include <windows.h>
+#endif
+
 namespace krypton_ui {
+namespace {
+
+// Where the module is, from the directory of the browser's own code.
+base::FilePath LibraryPath(const base::FilePath& directory, bool legacy) {
+#if BUILDFLAG(IS_WIN)
+  return directory.Append(legacy ? FILE_PATH_LITERAL("ui_legacy.dll")
+                                 : FILE_PATH_LITERAL("ui.dll"));
+#elif BUILDFLAG(IS_MAC)
+  return directory.Append("Libraries").Append("libkrypton_ui.dylib");
+#else
+  return directory.Append("libkrypton_ui.so");
+#endif
+}
+
+base::NativeLibrary OpenLibrary(const base::FilePath& path,
+                                std::string& error) {
+#if BUILDFLAG(IS_WIN)
+  // base::LoadNativeLibrary() retries with a wider search, which could load
+  // the module's dependencies from another program's directory.
+  const HMODULE library = ::LoadLibraryExW(
+      path.value().c_str(), nullptr,
+      LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+  if (!library) {
+    error = base::StringPrintf(
+        "Cannot load KryptonUI (Windows error %lu). Repair the installation "
+        "and verify the Windows App Runtime prerequisite.",
+        ::GetLastError());
+  }
+  return library;
+#else
+  base::NativeLibraryLoadError reason;
+  const base::NativeLibrary library = base::LoadNativeLibrary(path, &reason);
+  if (!library) {
+    error = "Cannot load KryptonUI: " + reason.ToString();
+  }
+  return library;
+#endif
+}
+
+}  // namespace
 
 Module::Module() = default;
 
@@ -33,26 +77,32 @@ void Module::PreferLegacy(bool legacy) {
   }
 }
 
+bool Module::DrawsWindows() {
+#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+  return true;
+#elif BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC)
+  return Initialize().has_value();
+#else
+  return false;  // native_client_linux.cc can't describe a window yet.
+#endif
+}
+
 std::string Module::Load(const base::FilePath& path) {
-  const HMODULE handle = ::LoadLibraryExW(
-      path.value().c_str(), nullptr,
-      LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+  std::string error;
+  const base::NativeLibrary handle = OpenLibrary(path, error);
   if (!handle) {
-    return base::StringPrintf(
-        "Cannot load KryptonUI (Windows error %lu). Repair the installation "
-        "and verify the Windows App Runtime prerequisite.",
-        ::GetLastError());
+    return error;
   }
-  const RuntimeExports exports{
-      reinterpret_cast<KrUiIsSupportedFn>(
-          ::GetProcAddress(handle, "kr_ui_is_supported")),
-      reinterpret_cast<KrUiCreateFn>(::GetProcAddress(handle, "kr_ui_create")),
-      reinterpret_cast<KrUiPlatformNameFn>(
-          ::GetProcAddress(handle, "kr_ui_platform_name")),
-      reinterpret_cast<KrUiShutdownFn>(
-          ::GetProcAddress(handle, "kr_ui_shutdown")),
+  const auto find = [handle](const char* name) {
+    return base::GetFunctionPointerFromNativeLibrary(handle, name);
   };
-  std::string error(ValidateExports(exports));
+  const RuntimeExports exports{
+      reinterpret_cast<KrUiIsSupportedFn>(find("kr_ui_is_supported")),
+      reinterpret_cast<KrUiCreateFn>(find("kr_ui_create")),
+      reinterpret_cast<KrUiPlatformNameFn>(find("kr_ui_platform_name")),
+      reinterpret_cast<KrUiShutdownFn>(find("kr_ui_shutdown")),
+  };
+  error = ValidateExports(exports);
   if (error.empty()) {
     module_ = handle;
     exports_ = exports;
@@ -75,16 +125,15 @@ base::expected<void, std::string> Module::Initialize() {
     if (!base::PathService::Get(base::DIR_MODULE, &directory)) {
       initialization_error_ = "Cannot locate Krypton's binary directory.";
     } else {
-      const auto path = [&directory](bool legacy) {
-        return directory.Append(legacy ? FILE_PATH_LITERAL("ui_legacy.dll")
-                                       : FILE_PATH_LITERAL("ui.dll"));
-      };
-      initialization_error_ = Load(path(legacy_));
+      initialization_error_ = Load(LibraryPath(directory, legacy_));
+#if BUILDFLAG(IS_WIN)
       // The other interface is better than a browser that can't open a window.
-      if (!initialization_error_.empty() && Load(path(!legacy_)).empty()) {
+      if (!initialization_error_.empty() &&
+          Load(LibraryPath(directory, !legacy_)).empty()) {
         legacy_ = !legacy_;
         initialization_error_.clear();
       }
+#endif
     }
     krypton_launch::MarkLaunch(krypton_launch::kMarkUiLoadEnd);
   }
@@ -95,7 +144,7 @@ base::expected<void, std::string> Module::Initialize() {
 }
 
 base::expected<KrShellUI, std::string> Module::Create(
-    HWND window,
+    void* window,
     const KrBrowser& browser,
     const KrTheme& initial_theme,
     bool hosted) {
@@ -104,8 +153,7 @@ base::expected<KrShellUI, std::string> Module::Create(
   if (auto result = Initialize(); !result.has_value()) {
     return base::unexpected(std::move(result.error()));
   }
-  if (!::IsWindow(window) ||
-      ::GetWindowThreadProcessId(window, nullptr) != ::GetCurrentThreadId()) {
+  if (!IsUsableNativeWindow(window)) {
     return base::unexpected(
         "KryptonUI requires the window's owning UI thread.");
   }

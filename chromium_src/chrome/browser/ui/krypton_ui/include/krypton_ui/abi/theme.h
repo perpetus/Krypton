@@ -165,6 +165,29 @@ typedef struct KrAppearancePrefs {
   uint32_t chrome_opacity;       /* 30-100%; zero keeps material tint. */
 } KrAppearancePrefs;
 
+/* Which look the interface has. Persistent values. Never renumber or reuse a
+ * value. */
+enum KrInterfaceLook {
+  KR_LOOK_SYSTEM = 0, /* the look of the system the browser runs on */
+  KR_LOOK_WINDOWS = 1,
+  KR_LOOK_MACOS = 2,
+  KR_LOOK_GNOME = 3,
+  KR_LOOK_PLASMA = 4,
+  KR_LOOK_CUSTOM = 5 /* the theme selected in KrInterfaceTheme.themes */
+};
+/* The largest KrInterfaceTheme.themes, in bytes. */
+#define KR_INTERFACE_THEMES_MAX_BYTES 262144u
+typedef struct KrInterfaceTheme {
+  size_t struct_size;
+  /* KrInterfaceLook. The host stores any value up to INT32_MAX, so a newer
+   * module can add looks. A module reads an unknown value as SYSTEM. */
+  uint32_t look;
+  uint32_t reserved; /* zero */
+  /* The themes the user made and which one is selected: a UTF-8 document that
+   * only the module writes and reads. The host stores it unchanged. */
+  KrStr themes;
+} KrInterfaceTheme;
+
 enum KrGradientKind {
   KR_GRADIENT_LINEAR = 0,
   KR_GRADIENT_RADIAL = 1,

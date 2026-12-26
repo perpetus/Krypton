@@ -63,7 +63,6 @@ source_set("krypton_agent") {
     "history_index.h",
     "history_maintenance.cc",
     "history_maintenance.h",
-    "launch_authorization.cc",
     "launch_authorization.h",
     "organization.cc",
     "organization.h",
@@ -73,11 +72,11 @@ source_set("krypton_agent") {
     "panel_connection.h",
     "privacy_filter.cc",
     "privacy_filter.h",
+    "provider_identity.h",
     "research_load.cc",
     "research_load.h",
     "saved_transcript_reader.cc",
     "saved_transcript_reader.h",
-    "sidecar_process.cc",
     "sidecar_process.h",
     "site_allowlist.cc",
     "site_allowlist.h",
@@ -85,7 +84,6 @@ source_set("krypton_agent") {
     "skill_import_picker.h",
     "source_records.cc",
     "source_records.h",
-    "tool_pipe.cc",
     "tool_pipe.h",
     "ui_state_manager.cc",
     "ui_state_manager.h",
@@ -137,7 +135,6 @@ source_set("krypton_agent") {
     "//mojo/public/cpp/bindings",
     "//net",
     "//pdf:buildflags",
-    "//sandbox/win:sandbox",
     "//services/network/public/cpp",
     "//services/network/public/mojom",
     "//skia",
@@ -154,10 +151,22 @@ source_set("krypton_agent") {
     "//url",
   ]
 
-  libs = [
-    "advapi32.lib",
-    "userenv.lib",
-  ]
+  # The assistant's programs exist only for Windows so far; elsewhere it stays
+  # unavailable.
+  if (is_win) {
+    sources += [
+      "launch_authorization.cc",
+      "sidecar_process.cc",
+      "tool_pipe.cc",
+    ]
+    deps += [ "//sandbox/win:sandbox" ]
+    libs = [
+      "advapi32.lib",
+      "userenv.lib",
+    ]
+  } else {
+    sources += [ "agent_start_unavailable.cc" ]
+  }
   if (enable_pdf) {
     deps += [
       "//components/pdf/browser",
@@ -166,24 +175,26 @@ source_set("krypton_agent") {
   }
 }
 
-executable("krypton_agent_launcher") {
-  output_name = "krypton-agent-launcher"
-  sources = [ "agent_launcher.cc" ]
-  deps = [
-    "//base",
-    "//chrome/common:non_code_constants",
-    "//sandbox/win:sandbox",
-  ]
-}
+if (is_win) {
+  executable("krypton_agent_launcher") {
+    output_name = "krypton-agent-launcher"
+    sources = [ "agent_launcher.cc" ]
+    deps = [
+      "//base",
+      "//chrome/common:non_code_constants",
+      "//sandbox/win:sandbox",
+    ]
+  }
 
-executable("krypton_agent_dev_launcher") {
-  output_dir = "$root_out_dir/krypton-agent-dev-component"
-  output_name = "krypton-agent-launcher"
-  defines = [ "KRYPTON_AGENT_DEVELOPMENT_LAUNCHER" ]
-  sources = [ "agent_launcher.cc" ]
-  deps = [
-    "//base",
-    "//chrome/common:non_code_constants",
-    "//sandbox/win:sandbox",
-  ]
+  executable("krypton_agent_dev_launcher") {
+    output_dir = "$root_out_dir/krypton-agent-dev-component"
+    output_name = "krypton-agent-launcher"
+    defines = [ "KRYPTON_AGENT_DEVELOPMENT_LAUNCHER" ]
+    sources = [ "agent_launcher.cc" ]
+    deps = [
+      "//base",
+      "//chrome/common:non_code_constants",
+      "//sandbox/win:sandbox",
+    ]
+  }
 }

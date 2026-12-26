@@ -15,26 +15,23 @@
 #include "base/functional/bind.h"
 #include "base/memory/raw_ptr.h"
 #include "base/notreached.h"
-#include "base/scoped_observation.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "cc/paint/paint_canvas.h"
 #include "cc/paint/paint_flags.h"
 #include "cc/paint/path_effect.h"
 #include "chrome/browser/ui/krypton_ui/page_capture_icons.h"
+#include "chrome/browser/ui/krypton_ui/page_capture_keys.h"
 #include "content/public/browser/web_contents.h"
 #include "third_party/skia/include/core/SkMatrix.h"
 #include "third_party/skia/include/core/SkPath.h"
 #include "third_party/skia/include/core/SkRect.h"
 #include "ui/accessibility/ax_enums.mojom.h"
-#include "ui/aura/window.h"
-#include "ui/aura/window_observer.h"
 #include "ui/base/cursor/cursor.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/compositor/layer.h"
 #include "ui/events/event.h"
-#include "ui/events/event_handler.h"
 #include "ui/events/keycodes/keyboard_codes.h"
 #include "ui/gfx/animation/linear_animation.h"
 #include "ui/gfx/animation/tween.h"
@@ -911,51 +908,6 @@ class CaptureOverlayView final : public views::View,
 BEGIN_METADATA(CaptureOverlayView)
 END_METADATA
 
-// Handles Esc and the selection shortcuts before the page sees them. Registered
-// on the page's window so keyboard focus never moves into the overlay.
-class CaptureKeyHandler final : public ui::EventHandler,
-                                public aura::WindowObserver {
- public:
-  CaptureKeyHandler(aura::Window* window, CaptureOverlayView* overlay)
-      : window_(window), overlay_(overlay) {
-    window_->AddPreTargetHandler(this);
-    observation_.Observe(window_);
-  }
-  ~CaptureKeyHandler() override {
-    if (window_)
-      window_->RemovePreTargetHandler(this);
-  }
-
-  void OnKeyEvent(ui::KeyEvent* event) override {
-    if (event->type() != ui::EventType::kKeyPressed)
-      return;
-    // The character event that follows a handled key must not reach the page.
-    if (event->is_char()) {
-      if (std::exchange(swallow_char_, false))
-        event->StopPropagation();
-      return;
-    }
-    swallow_char_ = false;
-    if (overlay_->HandleKey(*event)) {
-      swallow_char_ = true;
-      event->StopPropagation();
-    }
-  }
-
-  void OnWindowDestroying(aura::Window* window) override {
-    window_->RemovePreTargetHandler(this);
-    observation_.Reset();
-    window_ = nullptr;
-  }
-
- private:
-  raw_ptr<aura::Window> window_;
-  const raw_ptr<CaptureOverlayView> overlay_;
-  bool swallow_char_ = false;
-  base::ScopedObservation<aura::Window, aura::WindowObserver> observation_{
-      this};
-};
-
 PageCaptureUI::PageCaptureUI(
     content::WebContents& contents,
     PageCaptureOptions options,
@@ -980,8 +932,11 @@ PageCaptureUI::PageCaptureUI(
   widget_->SetContentsView(std::move(overlay));
   widget_->ShowInactive();
   widget_->StackAtTop();
-  keys_ =
-      std::make_unique<CaptureKeyHandler>(contents.GetNativeView(), overlay_);
+  // Esc and the selection shortcuts. The destructor drops `keys_` first.
+  keys_ = PageCaptureKeys::Create(
+      contents.GetNativeView(),
+      base::BindRepeating(&CaptureOverlayView::HandleKey,
+                          base::Unretained(overlay_.get())));
 }
 
 PageCaptureUI::~PageCaptureUI() {

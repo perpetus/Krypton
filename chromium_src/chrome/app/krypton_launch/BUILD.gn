@@ -8,95 +8,100 @@
 # chrome.exe is also every sandboxed child process. Nothing here runs unless the
 # launcher calls it, and nothing may add an import that a child would load.
 
-assert(is_win)
+# Windows only. The three targets that the browser itself uses exist everywhere,
+# with calls that do nothing on the other systems.
 
 # Launch milestones, written only when an environment variable names a file.
 source_set("markers") {
-  sources = [
-    "launch_markers.cc",
-    "launch_markers.h",
-  ]
+  sources = [ "launch_markers.h" ]
+  if (is_win) {
+    sources += [ "launch_markers.cc" ]
+  }
   public_deps = [ "//base" ]
 }
 
-source_set("running_browser") {
-  sources = [
-    "running_browser.cc",
-    "running_browser.h",
-  ]
-  public_deps = [ "//base" ]
-  deps = [
-    "//chrome/browser/policy:path_parser",
-    "//chrome/browser/win:chrome_process_finder",
-    "//chrome/common:constants",
-  ]
+if (is_win) {
+  source_set("running_browser") {
+    sources = [
+      "running_browser.cc",
+      "running_browser.h",
+    ]
+    public_deps = [ "//base" ]
+    deps = [
+      "//chrome/browser/policy:path_parser",
+      "//chrome/browser/win:chrome_process_finder",
+      "//chrome/common:constants",
+    ]
+  }
 }
 
 # Starts the graphics driver early. chrome.exe starts it; krypton.dll ends it.
 source_set("graphics_warmup") {
-  sources = [
-    "graphics_warmup.cc",
-    "graphics_warmup.h",
-  ]
+  sources = [ "graphics_warmup.h" ]
   public_deps = [ "//base" ]
-  deps = [
-    ":markers",
-    ":running_browser",
-  ]
+  if (is_win) {
+    sources += [ "graphics_warmup.cc" ]
+    deps = [
+      ":markers",
+      ":running_browser",
+    ]
+  }
 }
 
-# Makes the browser's first connection check quick. chrome.exe only.
-source_set("network_warmup") {
-  sources = [
-    "network_warmup.cc",
-    "network_warmup.h",
-  ]
-  public_deps = [ "//base" ]
-  deps = [
-    ":markers",
-    ":running_browser",
-  ]
-}
+if (is_win) {
+  # Makes the browser's first connection check quick. chrome.exe only.
+  source_set("network_warmup") {
+    sources = [
+      "network_warmup.cc",
+      "network_warmup.h",
+    ]
+    public_deps = [ "//base" ]
+    deps = [
+      ":markers",
+      ":running_browser",
+    ]
+  }
 
-# The start window: a drawing of the last browser window that chrome.exe shows
-# until the real one is ready. krypton.dll saves the record and drives it.
-source_set("start_window_record") {
-  sources = [
-    "start_window_messages.h",
-    "start_window_record.cc",
-    "start_window_record.h",
-  ]
-  public_deps = [ "//base" ]
-  deps = [ "//chrome/install_static:install_static_util" ]
-}
+  # The start window: a drawing of the last browser window that chrome.exe shows
+  # until the real one is ready. krypton.dll saves the record and drives it.
+  source_set("start_window_record") {
+    sources = [
+      "start_window_messages.h",
+      "start_window_record.cc",
+      "start_window_record.h",
+    ]
+    public_deps = [ "//base" ]
+    deps = [ "//chrome/install_static:install_static_util" ]
+  }
 
-# chrome.exe only.
-source_set("start_window") {
-  sources = [
-    "start_window.cc",
-    "start_window.h",
-    "start_window_painter.cc",
-    "start_window_painter.h",
-  ]
-  public_deps = [ "//base" ]
-  deps = [
-    ":markers",
-    ":running_browser",
-    ":start_window_record",
-    "//chrome/common:constants",
-  ]
-  libs = [ "dwmapi.lib" ]
+  # chrome.exe only.
+  source_set("start_window") {
+    sources = [
+      "start_window.cc",
+      "start_window.h",
+      "start_window_painter.cc",
+      "start_window_painter.h",
+    ]
+    public_deps = [ "//base" ]
+    deps = [
+      ":markers",
+      ":running_browser",
+      ":start_window_record",
+      "//chrome/common:constants",
+    ]
+    libs = [ "dwmapi.lib" ]
+  }
 }
 
 # krypton.dll only.
 source_set("start_window_client") {
-  sources = [
-    "start_window_client.cc",
-    "start_window_client.h",
-  ]
+  sources = [ "start_window_client.h" ]
   public_deps = [ "//base" ]
-  deps = [
-    ":start_window_record",
-    "//chrome/common:constants",
-  ]
+  if (is_win) {
+    sources += [ "start_window_client.cc" ]
+    deps = [
+      ":start_window_record",
+      "//chrome/common:constants",
+    ]
+  }
 }

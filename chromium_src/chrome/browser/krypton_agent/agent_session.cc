@@ -77,6 +77,7 @@
 #include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
+#include "chrome/browser/ui/krypton_ui/native_window.h"
 #include "chrome/browser/ui/krypton_ui/workspace_session.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
@@ -118,10 +119,8 @@
 #include "third_party/blink/public/common/storage_key/storage_key.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/base/page_transition_types.h"
-#include "ui/display/win/screen_win.h"
 #include "ui/gfx/codec/png_codec.h"
 #include "ui/gfx/geometry/rect.h"
-#include "ui/views/win/hwnd_util.h"
 #include "url/origin.h"
 
 #if BUILDFLAG(ENABLE_PDF)
@@ -4262,16 +4261,9 @@ bool PlaceAgentChatCard(ChatCard &card, BrowserWindowInterface &window,
   // The shell's bounds are relative to the native client area, like the page
   // card's. Map them the way the page is mapped and keep them in the view.
   gfx::Rect placed = bounds;
-  POINT origin{};
-  if (const auto hwnd = views::HWNDForView(browser_view);
-      hwnd && ::ClientToScreen(hwnd, &origin)) {
-    const auto screen_origin =
-        display::win::GetScreenWin()
-            ->ScreenToDIPRect(hwnd, gfx::Rect(origin.x, origin.y, 0, 0))
-            .origin();
-    const auto view_origin = browser_view->GetBoundsInScreen().origin();
-    placed.Offset(screen_origin.x() - view_origin.x(),
-                  screen_origin.y() - view_origin.y());
+  if (const auto origin =
+          krypton_ui::ReadNativeClientOrigin(browser_view->GetWidget())) {
+    placed.Offset(*origin - browser_view->GetBoundsInScreen().origin());
   }
   placed.Intersect(browser_view->GetLocalBounds());
   return !placed.IsEmpty() && card.SetPlacement(*browser_view, placed);

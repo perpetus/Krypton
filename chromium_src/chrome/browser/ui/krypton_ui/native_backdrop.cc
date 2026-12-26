@@ -23,7 +23,6 @@
 #include "third_party/skia/include/core/SkImage.h"
 #include "third_party/skia/include/core/SkPixmap.h"
 #include "third_party/skia/include/core/SkRRect.h"
-#include "ui/aura/window.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/compositor/compositor.h"
 #include "ui/compositor/layer.h"
@@ -35,6 +34,10 @@
 #include "ui/views/view.h"
 #include "ui/views/view_class_properties.h"
 #include "ui/views/view_tracker.h"
+
+#if defined(USE_AURA)
+#include "ui/aura/window.h"
+#endif
 
 namespace krypton_ui {
 
@@ -179,11 +182,13 @@ void PageCornerOverlays::Update(MultiContentsView& contents,
   const float scale =
       state_->browser->GetWidget()->GetCompositor()->device_scale_factor();
   auto card_origin = ViewOriginInRoot(contents);
+#if defined(USE_AURA)
   auto* page = contents.GetActiveContentsView();
   if (page && page->holder()->native_view() &&
       page->bounds().origin().IsOrigin() && page->width() == contents.width()) {
     card_origin = LayerPointInRoot(page->holder()->native_view()->layer(), {});
   }
+#endif
   auto card = gfx::ScaleRect(
       gfx::RectF(card_origin, gfx::SizeF(contents.size())), scale);
   card = gfx::RectF(gfx::ToEnclosingRectIgnoringError(card));

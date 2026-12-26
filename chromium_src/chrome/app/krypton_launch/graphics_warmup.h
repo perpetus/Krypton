@@ -4,6 +4,8 @@
 #ifndef CHROME_APP_KRYPTON_LAUNCH_GRAPHICS_WARMUP_H_
 #define CHROME_APP_KRYPTON_LAUNCH_GRAPHICS_WARMUP_H_
 
+#include "build/build_config.h"
+
 namespace base {
 class CommandLine;
 }
@@ -32,7 +34,11 @@ void StartGraphicsWarmup(const base::CommandLine& command_line);
 
 // Browser only. Startup is over: the first window has devices of its own, or
 // there is none. Lets the worker release its device and end.
+#if BUILDFLAG(IS_WIN)
 void ReleaseGraphicsWarmup();
+#else
+inline void ReleaseGraphicsWarmup() {}
+#endif
 
 }  // namespace krypton_launch
 

@@ -12,7 +12,7 @@
 #include "base/memory/ref_counted.h"
 #include "base/process/process.h"
 #include "base/values.h"
-#include "base/win/sid.h"
+#include "chrome/browser/krypton_agent/provider_identity.h"
 
 namespace krypton_agent {
 
@@ -47,12 +47,18 @@ struct ProviderSandbox {
   base::FilePath package_root;
   std::string provider_id;
   std::wstring name;
-  std::optional<base::win::Sid> sid;
+  std::optional<ProviderIdentity> sid;
   ProviderIsolation isolation;
   base::ScopedClosureRunner lifetime;
 };
 
+// The assistant's programs, and with them everything declared here, exist only
+// for Windows so far. agent_start_unavailable.cc answers for the other systems,
+// where IsProductionAgentEnabled() is false.
+
 std::string_view IsolationName(ProviderIsolation isolation);
+// The user's folder for data that stays on this computer.
+bool GetLocalAppData(base::FilePath* path);
 bool PrepareAgentPrivateDirectories(const base::FilePath& local_app_data);
 bool IsLocalProviderUsageDatabase(std::string_view path);
 

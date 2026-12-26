@@ -1,18 +1,8 @@
 #include "chrome/browser/ui/krypton_ui/sidebar_downloads.h"
 
-#include <shobjidl.h>
-#include <windows.h>
-
-#include <commctrl.h>
-#include <commoncontrols.h>
-#include <shellapi.h>
-#include <wrl/client.h>
-
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <limits>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -22,16 +12,14 @@
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/single_thread_task_runner.h"
-#include "base/task/thread_pool.h"
-#include "base/win/scoped_gdi_object.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/download/download_item_model.h"
 #include "chrome/browser/download/download_ui_context_menu.h"
-#include "chrome/browser/icon_manager.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/chrome_pages.h"
+#include "chrome/browser/ui/krypton_ui/download_files.h"
 #include "chrome/browser/ui/krypton_ui/native_images.h"
 #include "chrome/browser/ui/krypton_ui/quick_window.h"
 #include "chrome/browser/ui/krypton_ui/window_session.h"
@@ -42,13 +30,11 @@
 #include "content/public/browser/browser_context.h"
 #include "content/public/browser/download_item_utils.h"
 #include "content/public/browser/web_contents.h"
-#include "skia/ext/image_operations.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/base/base_window.h"
 #include "ui/base/l10n/l10n_util.h"
 #include "ui/base/models/image_model.h"
 #include "ui/gfx/image/image_skia_rep.h"
-#include "ui/gfx/win/icon_util.h"
 #include "ui/menus/simple_menu_model.h"
 
 namespace krypton_ui {
@@ -65,7 +51,7 @@ uint32_t FileGroup(const download::DownloadItem& item) {
        ".apk", ".jar"});
   const std::string mime = item.GetMimeType();
   const std::string extension = base::ToLowerASCII(
-      base::WideToUTF8(item.GetTargetFilePath().FinalExtension()));
+      base::FilePath(item.GetTargetFilePath().FinalExtension()).AsUTF8Unsafe());
   if (mime.starts_with("image/")) {
     return KR_DOWNLOAD_FILE_IMAGE;
   }
@@ -93,129 +79,6 @@ bool HasCompletedFile(const download::DownloadItem* item) {
   return item && item->GetState() == download::DownloadItem::COMPLETE &&
          !item->GetFileExternallyRemoved() &&
          !item->GetTargetFilePath().empty();
-}
-
-bool IsDownloadFile(const base::FilePath& path) {
-  const DWORD attributes = ::GetFileAttributesW(path.value().c_str());
-  return attributes != INVALID_FILE_ATTRIBUTES &&
-         !(attributes & FILE_ATTRIBUTE_DIRECTORY);
-}
-
-gfx::Image ResizeDownloadIcon(const SkBitmap& source, int pixels) {
-  if (source.drawsNothing()) {
-    return {};
-  }
-  const SkBitmap bitmap =
-      source.width() == pixels && source.height() == pixels
-          ? source
-          : skia::ImageOperations::Resize(
-                source, skia::ImageOperations::RESIZE_BEST, pixels, pixels);
-  if (bitmap.drawsNothing()) {
-    return {};
-  }
-  gfx::ImageSkia image(gfx::ImageSkiaRep(bitmap, 1.0f));
-  image.MakeThreadSafe();
-  return gfx::Image(image);
-}
-
-SkBitmap CachedFileIcon(const base::FilePath& path, int pixels) {
-  if (!IsDownloadFile(path)) {
-    return {};
-  }
-  Microsoft::WRL::ComPtr<IShellItemImageFactory> factory;
-  if (FAILED(::SHCreateItemFromParsingName(path.value().c_str(), nullptr,
-                                           IID_PPV_ARGS(&factory)))) {
-    return {};
-  }
-  // Extract embedded content only in the icon reader utility. The shell
-  // factory can supply an existing cache entry without extracting the icon.
-  HBITMAP handle = nullptr;
-  if (FAILED(factory->GetImage(
-          {pixels, pixels}, SIIGBF_ICONONLY | SIIGBF_INCACHEONLY, &handle))) {
-    return {};
-  }
-  base::win::ScopedGDIObject<HBITMAP> owned(handle);
-  DIBSECTION dib{};
-  constexpr int kDibSize = sizeof(DIBSECTION);
-  if (::GetObjectW(handle, kDibSize, &dib) != kDibSize ||
-      dib.dsBm.bmBitsPixel != 32 || !dib.dsBm.bmBits ||
-      dib.dsBm.bmWidth != pixels || dib.dsBm.bmHeight != pixels ||
-      dib.dsBm.bmWidthBytes < pixels * 4) {
-    return {};
-  }
-  SkBitmap bitmap;
-  if (!bitmap.tryAllocPixels(SkImageInfo::MakeN32Premul(pixels, pixels))) {
-    return {};
-  }
-  const auto* source = static_cast<const uint8_t*>(dib.dsBm.bmBits);
-  for (int y = 0; y < pixels; ++y) {
-    const int row = dib.dsBmih.biHeight < 0 ? y : pixels - 1 - y;
-    std::memcpy(bitmap.getAddr32(0, y), source + row * dib.dsBm.bmWidthBytes,
-                bitmap.rowBytes());
-  }
-  return bitmap;
-}
-
-gfx::Image LoadDownloadIcon(const base::FilePath& path, int pixels) {
-  if (auto cached = CachedFileIcon(path, pixels); !cached.drawsNothing()) {
-    return ResizeDownloadIcon(cached, pixels);
-  }
-  SHFILEINFOW lookup{};
-  if (!::SHGetFileInfoW(path.BaseName().value().c_str(), FILE_ATTRIBUTE_NORMAL,
-                        &lookup, sizeof(lookup),
-                        SHGFI_SYSICONINDEX | SHGFI_USEFILEATTRIBUTES)) {
-    return {};
-  }
-  for (const int size : {SHIL_JUMBO, SHIL_EXTRALARGE}) {
-    Microsoft::WRL::ComPtr<IImageList> images;
-    HICON handle = nullptr;
-    if (SUCCEEDED(::SHGetImageList(size, IID_PPV_ARGS(&images))) &&
-        SUCCEEDED(images->GetIcon(lookup.iIcon, ILD_TRANSPARENT, &handle))) {
-      base::win::ScopedGDIObject<HICON> owned(handle);
-      const auto bitmap = IconUtil::CreateSkBitmapFromHICON(owned.get());
-      // The jumbo list can contain a small icon padded to the full canvas.
-      // Try the extra-large list before shrinking that padding into the row.
-      if (size == SHIL_JUMBO && !bitmap.drawsNothing()) {
-        int left = bitmap.width();
-        int right = -1;
-        for (int y = 0; y < bitmap.height(); ++y) {
-          for (int x = 0; x < bitmap.width(); ++x) {
-            if (SkColorGetA(bitmap.getColor(x, y))) {
-              left = std::min(left, x);
-              right = std::max(right, x);
-            }
-          }
-        }
-        if ((right - left + 1) * 2 < bitmap.width()) {
-          continue;
-        }
-      }
-      if (auto result = ResizeDownloadIcon(bitmap, pixels); !result.IsEmpty()) {
-        return result;
-      }
-    }
-  }
-  return {};
-}
-
-void RecycleDownloadFile(const base::FilePath& path) {
-  if (!IsDownloadFile(path)) {
-    return;
-  }
-  Microsoft::WRL::ComPtr<IFileOperation> operation;
-  Microsoft::WRL::ComPtr<IShellItem> item;
-  if (FAILED(::CoCreateInstance(CLSID_FileOperation, nullptr,
-                                CLSCTX_INPROC_SERVER,
-                                IID_PPV_ARGS(&operation))) ||
-      FAILED(::SHCreateItemFromParsingName(path.value().c_str(), nullptr,
-                                           IID_PPV_ARGS(&item))) ||
-      FAILED(operation->SetOperationFlags(FOFX_RECYCLEONDELETE | FOF_ALLOWUNDO |
-                                          FOF_SILENT | FOF_NOERRORUI |
-                                          FOFX_EARLYFAILURE)) ||
-      FAILED(operation->DeleteItem(item.Get(), nullptr))) {
-    return;
-  }
-  std::ignore = operation->PerformOperations();
 }
 
 KrStr Borrow(std::string_view text) {
@@ -615,12 +478,11 @@ KrImageId SidebarDownloads::DownloadIcon(const download::DownloadItem& item,
     return 0;
   }
   auto extension = path.Extension();
-  std::ranges::transform(extension, extension.begin(),
-                         [](wchar_t ch) { return base::ToLowerASCII(ch); });
-  const bool embedded =
-      extension == L".exe" || extension == L".dll" || extension == L".ico";
+  std::ranges::transform(
+      extension, extension.begin(),
+      [](base::FilePath::CharType ch) { return base::ToLowerASCII(ch); });
   const bool use_path =
-      HasCompletedFile(&item) && (embedded || extension == L".lnk");
+      HasCompletedFile(&item) && HasOwnDownloadIcon(base::FilePath(extension));
   const int pixels =
       static_cast<int>(std::ceil(kDownloadIconDip * image_scale_));
   IconKey key{use_path ? path.value() : extension, pixels};
@@ -636,53 +498,11 @@ KrImageId SidebarDownloads::DownloadIcon(const download::DownloadItem& item,
   if (inserted) {
     const auto request = ++icon_request_;
     group->second.request = request;
-    if (use_path && embedded) {
-      g_browser_process->icon_manager()->LoadIcon(
-          path, IconLoader::LARGE, image_scale_,
-          base::BindOnce(&SidebarDownloads::OnEmbeddedIcon,
-                         weak_factory_.GetWeakPtr(), key, request, path,
-                         image_scale_),
-          &icon_tasks_);
-    } else {
-      LoadShellIcon(key, request, path);
-    }
+    icon_loader_.Load(path, use_path, pixels, image_scale_,
+                      base::BindOnce(&SidebarDownloads::OnIconLoaded,
+                                     weak_factory_.GetWeakPtr(), key, request));
   }
   return group->second.image;
-}
-
-void SidebarDownloads::LoadShellIcon(IconKey key,
-                                     uint64_t request,
-                                     base::FilePath path) {
-  if (!icon_runner_) {
-    icon_runner_ = base::ThreadPool::CreateCOMSTATaskRunner(
-        {base::MayBlock(), base::TaskPriority::USER_VISIBLE});
-  }
-  icon_runner_->PostTaskAndReplyWithResult(
-      FROM_HERE, base::BindOnce(&LoadDownloadIcon, std::move(path), key.second),
-      base::BindOnce(&SidebarDownloads::OnIconLoaded,
-                     weak_factory_.GetWeakPtr(), key, request));
-}
-
-void SidebarDownloads::OnEmbeddedIcon(IconKey key,
-                                      uint64_t request,
-                                      base::FilePath path,
-                                      float scale,
-                                      gfx::Image image) {
-  const auto group = icon_groups_.find(key);
-  if (group == icon_groups_.end() || group->second.request != request) {
-    return;
-  }
-  if (!image.IsEmpty()) {
-    const auto& bitmap =
-        image.AsImageSkia().GetRepresentation(scale).GetBitmap();
-    if (bitmap.width() >= key.second && bitmap.height() >= key.second) {
-      // This raster is already large enough. Retain its native resolution.
-      OnIconLoaded(key, request,
-                   gfx::Image(gfx::ImageSkia(gfx::ImageSkiaRep(bitmap, 1.0f))));
-      return;
-    }
-  }
-  LoadShellIcon(std::move(key), request, std::move(path));
 }
 
 void SidebarDownloads::OnIconLoaded(IconKey key,
@@ -714,7 +534,7 @@ void SidebarDownloads::ReleaseIcon(uint32_t id, const IconKey& key) {
 }
 
 void SidebarDownloads::ClearIcons() {
-  icon_tasks_.TryCancelAll();
+  icon_loader_.CancelAll();
   for (const auto& [key, icon] : icon_groups_) {
     images_->Release(icon.image);
   }
@@ -800,13 +620,9 @@ void SidebarDownloads::Recycle(uint64_t id) {
   if (!HasCompletedFile(item)) {
     return;
   }
-  base::ThreadPool::CreateCOMSTATaskRunner(
-      {base::MayBlock(), base::TaskPriority::USER_VISIBLE})
-      ->PostTaskAndReply(
-          FROM_HERE,
-          base::BindOnce(&RecycleDownloadFile, item->GetTargetFilePath()),
-          base::BindOnce(&SidebarDownloads::CheckForHistoryFilesRemoval,
-                         weak_factory_.GetWeakPtr()));
+  RecycleDownload(item->GetTargetFilePath(),
+                  base::BindOnce(&SidebarDownloads::CheckForHistoryFilesRemoval,
+                                 weak_factory_.GetWeakPtr()));
 }
 
 }  // namespace krypton_ui

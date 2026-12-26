@@ -13,6 +13,7 @@
 #include "brave/components/containers/content/browser/storage_partition_utils.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/krypton_ui/inbox_prefs.h"
+#include "chrome/browser/ui/krypton_ui/system_energy_saver.h"
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "content/public/browser/storage_partition.h"
@@ -137,9 +138,11 @@ void InboxPreviews::OnBatterySaverModeManagerDestroyed() {
   battery_saver_.Reset();
 }
 
+#if BUILDFLAG(IS_WIN)
 void InboxPreviews::OnWindowsEnergySaverChanged(bool) {
   Schedule(/*notify=*/false);
 }
+#endif
 
 void InboxPreviews::OnConnectionCostChanged(NetworkCost::ConnectionCost) {
   Schedule(/*notify=*/false);
@@ -233,11 +236,11 @@ void InboxPreviews::UpdateTimer() {
   const bool wanted =
       active_ && !shutdown_ && visible && !Inboxes().empty();
   ObserveCost(wanted);
-  const bool paused = wanted && (NetworkCost::GetConnectionCost() ==
-                                     NetworkCost::CONNECTION_COST_METERED ||
-                                 (battery_saver_.IsObserving() &&
-                                  battery_saver_.GetSource()
-                                      ->IsWindowsEnergySaverActive()));
+  const bool paused =
+      wanted && (NetworkCost::GetConnectionCost() ==
+                     NetworkCost::CONNECTION_COST_METERED ||
+                 (battery_saver_.IsObserving() &&
+                  IsSystemEnergySaverActive(*battery_saver_.GetSource())));
   if (!wanted || paused) {
     timer_.Stop();
   } else if (!timer_.IsRunning()) {

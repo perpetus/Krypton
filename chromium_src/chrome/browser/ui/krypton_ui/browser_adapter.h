@@ -21,6 +21,7 @@
 #include "base/memory/weak_ptr.h"
 #include "base/scoped_multi_source_observation.h"
 #include "base/types/expected.h"
+#include "build/build_config.h"
 #include "chrome/browser/profiles/profile_observer.h"
 #include "chrome/browser/ui/krypton_ui/control_anchors.h"
 #include "chrome/browser/ui/krypton_ui/folder_prefs.h"
@@ -52,6 +53,7 @@ namespace ui {
 class Accelerator;
 class BaseWindow;
 class ImageModel;
+class KeyEvent;
 class MenuModel;
 class OSExchangeData;
 }  // namespace ui
@@ -69,6 +71,7 @@ class Organization;
 
 namespace krypton_ui {
 class AgentPanel;
+enum class FrameCorners;
 class NativeLocationBar;
 class NativeBackdrop;
 class PageCornerOverlays;
@@ -283,6 +286,8 @@ class BrowserAdapter final : public TabStripModelObserver,
   void PublishProgress(tabs::TabInterface& tab);
   void PublishActions();
   void PublishLayout();
+  static void BindInterfaceTheme(KrBrowser& host);
+  void PublishInterfaceTheme();
   void PublishWorkspaces();
   [[nodiscard]] KrSpaceId PublishedSpace() const;
   void PublishFolders();
@@ -365,7 +370,7 @@ class BrowserAdapter final : public TabStripModelObserver,
   KrResult MoveLibrarySpace(KrSpaceId space, size_t index);
   KrResult MoveLibrarySpaceTab(KrTabId id, KrSpaceId space, size_t index);
   void SetTabFlags(KrTabId id, uint32_t mask, uint32_t values);
-  bool HandleUnhandledKey(const MSG& message);
+  bool HandleUnhandledKey(const ui::KeyEvent& key);
   void TakeKeyboardFocus();
   void WindowCommand(uint32_t command);
   [[nodiscard]] tabs::TabInterface* FindTab(KrTabId id) const;
@@ -447,8 +452,10 @@ class BrowserAdapter final : public TabStripModelObserver,
   KrRect agent_surface_{};
   float agent_surface_radius_ = 0;
   std::unique_ptr<PageCornerOverlays> page_corner_overlays_;
-  std::optional<uint32_t> frame_corner_preference_;
+  std::optional<FrameCorners> frame_corners_;
+#if BUILDFLAG(IS_WIN)
   std::unique_ptr<NativeGlassBackdrop> glass_;
+#endif
   std::unique_ptr<NativeLocationBar> location_;
   raw_ptr<NativeToolbar> toolbar_ = nullptr;  // Child of BrowserView.
   std::unique_ptr<NativeMenus> menus_;

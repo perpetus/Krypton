@@ -19,6 +19,7 @@
 #include "base/task/single_thread_task_runner.h"
 #include "base/task/thread_pool.h"
 #include "base/timer/timer.h"
+#include "build/build_config.h"
 #include "chrome/browser/performance_manager/public/user_tuning/battery_saver_mode_manager.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profile_observer.h"
@@ -32,6 +33,7 @@
 #include "chrome/browser/ui/krypton_ui/live_folder_model.h"
 #include "chrome/browser/ui/krypton_ui/live_folder_session.h"
 #include "chrome/browser/ui/krypton_ui/multi_page_session.h"
+#include "chrome/browser/ui/krypton_ui/system_energy_saver.h"
 #include "chrome/browser/ui/krypton_ui/workspace_session.h"
 #include "chrome/browser/ui/tabs/tab_enums.h"
 #include "components/prefs/pref_change_registrar.h"
@@ -133,7 +135,9 @@ class LiveFolderService final : public base::SupportsUserData::Data,
     Changed();
   }
   void OnBatterySaverModeManagerDestroyed() override { battery_saver_.Reset(); }
+#if BUILDFLAG(IS_WIN)
   void OnWindowsEnergySaverChanged(bool active) override { Changed(); }
+#endif
   void OnConnectionCostChanged(NetworkCost::ConnectionCost cost) override {
     Changed();
   }
@@ -361,7 +365,7 @@ class LiveFolderService final : public base::SupportsUserData::Data,
         NetworkCost::GetConnectionCost() ==
             NetworkCost::CONNECTION_COST_METERED ||
         (battery_saver_.IsObserving() &&
-         battery_saver_.GetSource()->IsWindowsEnergySaverActive());
+         IsSystemEnergySaverActive(*battery_saver_.GetSource()));
     const auto now = base::TimeTicks::Now();
     auto due = base::TimeTicks::Max();
     auto next = folders_.end();

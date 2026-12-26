@@ -7,6 +7,7 @@
 #include <tuple>
 
 #include "base/command_line.h"
+#include "build/build_config.h"
 #include "chrome/app/krypton_launch/launch_markers.h"
 #include "chrome/browser/ui/krypton_ui/interface_prefs.h"
 #include "chrome/browser/ui/krypton_ui/module.h"
@@ -21,10 +22,15 @@ void StartEarly(bool headless, const PrefService& local_state) {
   // Background starts, web apps and the installer's chores have no Krypton
   // window. If one opens later, it loads the module then.
   static constexpr const char* kNoWindow[] = {
-      switches::kApp,       switches::kAppId,
-      switches::kHideIcons, switches::kMakeDefaultBrowser,
-      switches::kShowIcons, switches::kNoStartupWindow,
+      switches::kApp,
+      switches::kAppId,
+      switches::kMakeDefaultBrowser,
+      switches::kNoStartupWindow,
+#if BUILDFLAG(IS_WIN)
+      switches::kHideIcons,
+      switches::kShowIcons,
       switches::kUninstall,
+#endif
   };
   const auto& command_line = *base::CommandLine::ForCurrentProcess();
   if (headless || krypton_launch::IsLaunchStepOff(L"KRYPTON_EARLY_UI_START") ||
