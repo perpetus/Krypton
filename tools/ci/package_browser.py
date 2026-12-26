@@ -15,6 +15,7 @@ import shutil
 import subprocess
 import sys
 
+import build_environment
 from targets import OUTPUT, SOURCE, WORK, layout, parse, set_outputs
 from krypton import ui_runtime
 
@@ -31,9 +32,11 @@ _WINDOWS_MODULES = (
 def _runtime_files(target):
     """Files the browser needs beside it, relative to the output folder."""
     listing = subprocess.run([target.gn, 'desc', str(OUTPUT), '//chrome:chrome', 'runtime_deps'],
-                             check=True, capture_output=True, text=True, encoding='utf-8',
-                             cwd=SOURCE).stdout
-    names = {line.strip().removeprefix('./') for line in listing.splitlines()}
+                             capture_output=True, text=True, encoding='utf-8', cwd=SOURCE,
+                             env=build_environment.variables(target))
+    if listing.returncode:
+        raise SystemExit(f"GN couldn't list the runtime files:\n{listing.stdout}{listing.stderr}")
+    names = {line.strip().removeprefix('./') for line in listing.stdout.splitlines()}
     names = {name for name in names if name and not name.startswith('../') and
              not any(fnmatch(name, pattern) for pattern in _SKIP)}
     if str(target) == 'windows-x64':

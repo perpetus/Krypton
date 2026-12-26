@@ -23,10 +23,11 @@ import subprocess
 import sys
 import time
 
+import build_environment
 import build_graph
 import owned_outputs
 from run_ninja import Result, run
-from targets import OUTPUT, SOURCE, WORK, layout, parse, set_outputs, summarize
+from targets import OUTPUT, SOURCE, WORK, parse, set_outputs, summarize
 
 # A hosted job ends after six hours. What is left after this many seconds packs
 # and uploads the progress.
@@ -36,21 +37,6 @@ _ERROR = re.compile(r'\berror\b', re.I)
 _WORTH_SPLITTING = 2500
 # What one compile needs, on average, among the largest files.
 _BYTES_PER_JOB = 2.3 * 1024 ** 3
-
-
-def _environment(target):
-    """Visual Studio's variables on Windows; elsewhere the build needs none."""
-    if target.system != 'windows':
-        return os.environ.copy()
-    sys.path.insert(0, str(layout.ROOT))
-    import build  # pylint: disable=import-outside-toplevel
-    script = build._get_vcvars_path()  # pylint: disable=protected-access
-    environment = build._build_environment()  # pylint: disable=protected-access
-    listing = subprocess.run(f'call "{script}" >nul && set', shell=True, check=True,
-                             capture_output=True, text=True, env=environment).stdout
-    environment = dict(line.split('=', 1) for line in listing.splitlines() if '=' in line)
-    environment['DEPOT_TOOLS_WIN_TOOLCHAIN'] = '0'
-    return environment
 
 
 def _job_limit(target):
@@ -82,7 +68,7 @@ class Compiler:
 
     def __init__(self, target, started):
         self._target = target
-        self._environment = _environment(target)
+        self._environment = build_environment.variables(target)
         self._deadline = started + _COMPILE_UNTIL[target.system]
         # Ninja keeps going after an error, and usually picks the number of jobs.
         self._ninja = [target.ninja, '-C', str(OUTPUT), '-k', '0', *_job_limit(target)]
