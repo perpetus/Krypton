@@ -251,7 +251,7 @@ runs:
 
     - name: Pack the browser
       id: package
-      if: steps.compile.outputs.finished == 'true' && inputs.scope == 'browser' && inputs.package == 'true'
+      if: inputs.part == '' && steps.compile.outputs.finished == 'true' && inputs.scope == 'browser' && inputs.package == 'true'
       shell: pwsh
       working-directory: ${{ inputs.root }}
       env:
