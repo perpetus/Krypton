@@ -6,6 +6,8 @@
 # Product and install identity, and no use of Helium's servers.
 krypton/identity/branding.patch
 krypton/identity/service-endpoints.patch
+krypton/identity/linux-identity.patch
+krypton/identity/mac-identity.patch
 krypton/windows/install-identity.patch
 krypton/windows/installer-archive-name.patch
 

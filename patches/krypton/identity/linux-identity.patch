@@ -1,0 +1,134 @@
+Give Krypton its own identity on Linux.
+
+The profile folder is ~/.config/krypton, so Krypton never opens another
+browser's profile. The password store entries, desktop file, icon, sound
+stream and package details carry Krypton's name for the same reason.
+
+--- a/base/version_info/nix/version_extra_utils.cc
++++ b/base/version_info/nix/version_extra_utils.cc
+@@ -40,7 +40,7 @@ std::string GetAppName(base::Environment& env) {
+ #if BUILDFLAG(GOOGLE_CHROME_BRANDING)
+   static constexpr std::string_view kAppName = "com.google.Chrome";
+ #else
+-  static constexpr std::string_view kAppName = "org.chromium.Chromium";
++  static constexpr std::string_view kAppName = "org.kryptonbrowser.Krypton";
+ #endif
+ 
+   std::string_view suffix;
+@@ -112,11 +112,11 @@ std::string GetDesktopName(base::Environment& env) {
+   // Allow $CHROME_DESKTOP to override the built-in value, so that development
+   // versions can set themselves as the default without interfering with
+   // non-official, packaged versions using the built-in value.
+-  std::string name = env.GetVar("HELIUM_DESKTOP").value_or(std::string());
++  std::string name = env.GetVar("KRYPTON_DESKTOP").value_or(std::string());
+   if (!name.empty()) {
+     return name;
+   }
+-  return "helium.desktop";
++  return "krypton.desktop";
+ #endif
+ }
+ 
+--- a/chrome/browser/shell_integration_linux.cc
++++ b/chrome/browser/shell_integration_linux.cc
+@@ -601,7 +601,7 @@ std::string GetProgramClassClass() {
+ }
+ 
+ std::string GetIconName() {
+-  return "helium";
++  return "krypton";
+ }
+ 
+ base::FilePath GetSnapRealHome(base::Environment* env) {
+--- a/chrome/common/chrome_paths_linux.cc
++++ b/chrome/common/chrome_paths_linux.cc
+@@ -81,7 +81,7 @@ bool GetDefaultUserDataDirectory(base::FilePath* result) {
+   std::unique_ptr<base::Environment> env(base::Environment::Create());
+   base::FilePath config_dir;
+   std::optional<std::string> chrome_config_home_str =
+-      env->GetVar("HELIUM_CONFIG_HOME");
++      env->GetVar("KRYPTON_CONFIG_HOME");
+   if (chrome_config_home_str.has_value() &&
+       base::IsStringUTF8(chrome_config_home_str.value())) {
+     config_dir = base::FilePath::FromUTF8Unsafe(chrome_config_home_str.value());
+@@ -90,7 +90,7 @@ bool GetDefaultUserDataDirectory(base::FilePath* result) {
+         GetXDGDirectory(env.get(), kXdgConfigHomeEnvVar, kDotConfigDir);
+   }
+ 
+-  std::string data_dir_basename = "net.imput.helium";
++  std::string data_dir_basename = "krypton";
+   *result = config_dir.Append(data_dir_basename + GetChannelSuffixForDataDir());
+   return true;
+ }
+--- a/chrome/installer/linux/common/chromium-browser.info
++++ b/chrome/installer/linux/common/chromium-browser.info
+@@ -6,7 +6,7 @@
+ # chromium-browser packages for various platforms.
+ 
+ # Base name of the package.
+-PACKAGE="helium"
++PACKAGE="krypton"
+ 
+ # Base name of the snap package
+ SNAPNAME="chromium"
+@@ -21,7 +21,7 @@ INSTALLDIR=/opt/chromium.org/chromium
+ ENROLLMENTDIR=/etc/chromium/policies/enrollment
+ 
+ # Display string for desktop menu/icon.
+-MENUNAME="Helium"
++MENUNAME="Krypton"
+ 
+ # Brief package description.
+ SHORTDESC="The web browser from the Chromium projects"
+@@ -30,16 +30,16 @@ SHORTDESC="The web browser from the Chromium projects"
+ FULLDESC="Chromium is a browser that combines a minimal design with sophisticated technology to make the web faster, safer, and easier."
+ 
+ # Package maintainer information.
+-MAINTNAME="imput"
+-MAINTMAIL="helium@imput.net"
+-PRODUCTURL="https://helium.computer"
++MAINTNAME="Krypton Authors"
++MAINTMAIL="217488708+perpetus@users.noreply.github.com"
++PRODUCTURL="https://krypton.run"
+ 
+ PROJECT_LICENSE="GPL-3.0 and BSD-3-Clause and LGPL-2.1+ and Apache-2.0 and IJG and MIT and GPL-2.0+ and ISC and OpenSSL and (MPL-1.1 or GPL-2.0 or LGPL-2.0)"
+ 
+-DEVELOPER_NAME="The Helium Authors"
++DEVELOPER_NAME="Krypton Authors"
+ 
+-BUGTRACKERURL="https://github.com/imputnet/helium-linux/issues"
++BUGTRACKERURL="https://github.com/perpetus/krypton-linux/issues"
+ 
+-HELPURL="https://helium.computer/"
++HELPURL="https://krypton.run"
+ 
+-RDN="net.imput.helium"
++RDN="org.kryptonbrowser.Krypton"
+--- a/components/os_crypt/async/browser/freedesktop_secret_key_provider.h
++++ b/components/os_crypt/async/browser/freedesktop_secret_key_provider.h
+@@ -172,9 +172,9 @@ class FreedesktopSecretKeyProvider : public KeyProvider {
+   static constexpr char kKeyName[] = "Chrome Safe Storage";
+   static constexpr char kAppName[] = "chrome";
+ #else
+-  static constexpr char kKWalletFolder[] = "Chromium Keys";
+-  static constexpr char kKeyName[] = "Chromium Safe Storage";
+-  static constexpr char kAppName[] = "chromium";
++  static constexpr char kKWalletFolder[] = "Krypton Keys";
++  static constexpr char kKeyName[] = "Krypton Safe Storage";
++  static constexpr char kAppName[] = "krypton";
+ #endif
+ 
+   void InitializeFreedesktopSecretService();
+--- a/media/audio/pulse/pulse_util.cc
++++ b/media/audio/pulse/pulse_util.cc
+@@ -37,8 +37,8 @@ namespace {
+ constexpr char kBrowserDisplayName[] = "google-chrome";
+ #define PRODUCT_STRING "Google Chrome"
+ #else
+-constexpr char kBrowserDisplayName[] = "helium";
+-#define PRODUCT_STRING "Helium"
++constexpr char kBrowserDisplayName[] = "krypton";
++#define PRODUCT_STRING "Krypton"
+ #endif
+ 
+ #if defined(DLOPEN_PULSEAUDIO)

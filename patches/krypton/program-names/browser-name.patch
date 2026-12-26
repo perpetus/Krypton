@@ -14,7 +14,7 @@ applies when the two match.
 
 --- a/chrome/BUILD.gn
 +++ b/chrome/BUILD.gn
-@@ -17,6 +17,7 @@
+@@ -17,6 +17,7 @@ import("//build/private_code_test/private_code_test.gni")
  import("//build/toolchain/concurrent_links.gni")
  import("//build/toolchain/toolchain.gni")
  import("//build/util/compatible_versions.gni")
@@ -22,26 +22,24 @@ applies when the two match.
  import("//chrome/browser/buildflags.gni")
  import("//chrome/chrome_paks.gni")
  import("//chrome/common/features.gni")
-@@ -116,9 +117,15 @@
+@@ -116,9 +117,15 @@ if (!is_android && !is_mac) {
        ":packed_resources",
      ]
      data_deps = [ ":chrome_initial" ]
--  }
--
--  if (is_win) {
 +
 +    if (is_win && krypton_program_names) {
 +      public_deps += [ "//chrome/app/krypton_program_names:links" ]
 +    }
-+  }
-+
+   }
+ 
+-  if (is_win) {
 +  if (krypton_program_names) {
 +    _chrome_output_name = "krypton"
 +  } else if (is_win) {
      _chrome_output_name = "chrome"
    } else {
      _chrome_output_name = "helium"
-@@ -195,6 +202,7 @@
+@@ -195,6 +202,7 @@ if (!is_android && !is_mac) {
          "//chrome/app/krypton_launch:graphics_warmup",
          "//chrome/app/krypton_launch:network_warmup",
          "//chrome/app/krypton_launch:start_window",
@@ -49,7 +47,7 @@ applies when the two match.
          "//chrome/app/version_assembly:chrome_exe_manifest",
          "//chrome/browser:active_use_util",
          "//chrome/browser/policy:path_parser",
-@@ -2001,7 +2009,11 @@
+@@ -2001,7 +2009,11 @@ group("dependencies") {
  
  if (is_win) {
    process_version_rc_template("chrome_exe_version") {
@@ -62,6 +60,31 @@ applies when the two match.
      output = "$target_gen_dir/chrome_exe_version.rc"
    }
  
+@@ -2210,20 +2222,20 @@ if (is_linux || is_chromeos) {
+     }
+ 
+     extract_symbols("chrome_symbols") {
+-      binary = "$root_out_dir/helium"
++      binary = "$root_out_dir/$_chrome_output_name"
+ 
+       if (current_cpu == "x86") {
+         # GYP used "ia32" so keep that naming for back-compat.
+-        symbol_file = "$root_out_dir/helium.breakpad.ia32"
++        symbol_file = "$root_out_dir/$_chrome_output_name.breakpad.ia32"
+       } else {
+-        symbol_file = "$root_out_dir/helium.breakpad.$current_cpu"
++        symbol_file = "$root_out_dir/$_chrome_output_name.breakpad.$current_cpu"
+       }
+ 
+       deps = [ ":chrome" ]
+     }
+ 
+     extract_symbols("chrome_crashpad_symbols") {
+-      binary = "$root_out_dir/helium_crashpad_handler"
++      binary = "$root_out_dir/krypton_crashpad_handler"
+ 
+       if (current_cpu == "x86") {
+         # GYP used "ia32" so keep that naming for back-compat.
 --- a/chrome/app/chrome_exe_main_win.cc
 +++ b/chrome/app/chrome_exe_main_win.cc
 @@ -42,6 +42,7 @@
@@ -72,7 +95,7 @@ applies when the two match.
  #include "chrome/app/main_dll_loader_win.h"
  #include "chrome/browser/policy/policy_path_parser.h"
  #include "chrome/browser/win/chrome_process_finder.h"
-@@ -267,6 +268,13 @@
+@@ -267,6 +268,13 @@ int main() {
    // If we are already a fiber then continue normal execution.
  #endif  // defined(ARCH_CPU_32_BITS)
  
@@ -86,9 +109,21 @@ applies when the two match.
    SetCwdForBrowserProcess();
    install_static::InitializeFromPrimaryModule();
    SignalInitializeCrashReporting();
+--- a/chrome/browser/memory_details_linux.cc
++++ b/chrome/browser/memory_details_linux.cc
+@@ -117,7 +117,8 @@ void MemoryDetails::CollectProcessData(
+   ProcessData current_browser =
+       GetProcessDataMemoryInformation(GetAllChildren(process_map, getpid()));
+   current_browser.name = base::ASCIIToUTF16(version_info::GetProductName());
+-  current_browser.process_name = u"helium";
++  current_browser.process_name =
++      base::ASCIIToUTF16(chrome::kBrowserProcessExecutableName);
+ 
+   for (auto i = current_browser.processes.begin();
+        i != current_browser.processes.end(); ++i) {
 --- a/chrome/chrome_proxy/chrome_proxy_main_win.cc
 +++ b/chrome/chrome_proxy/chrome_proxy_main_win.cc
-@@ -10,12 +10,10 @@
+@@ -10,13 +10,11 @@
  #include "base/logging/logging_settings.h"
  #include "base/path_service.h"
  #include "base/process/launch.h"
@@ -96,13 +131,14 @@ applies when the two match.
  #include "chrome/common/chrome_switches.h"
  
  namespace {
--
+ 
 -constexpr base::FilePath::CharType kChromeExecutable[] =
 -    FILE_PATH_LITERAL("chrome.exe");
- 
+-
  constexpr base::FilePath::CharType kChromeProxyExecutable[] =
      FILE_PATH_LITERAL("chrome_proxy.exe");
-@@ -50,7 +48,7 @@
+ 
+@@ -50,7 +48,7 @@ int WINAPI wWinMain(HINSTANCE instance,
  
    base::FilePath chrome_dir;
    CHECK(base::PathService::Get(base::DIR_EXE, &chrome_dir));
@@ -113,7 +149,7 @@ applies when the two match.
    const std::vector<std::wstring>& argv =
 --- a/chrome/common/BUILD.gn
 +++ b/chrome/common/BUILD.gn
-@@ -478,6 +478,7 @@
+@@ -478,6 +478,7 @@ static_library("non_code_constants") {
    if (is_win) {
      sources += [ "chrome_icon_resources_win.h" ]
    }
@@ -131,7 +167,7 @@ applies when the two match.
  #include "chrome/common/chrome_version.h"
  
  #define FPL FILE_PATH_LITERAL
-@@ -32,7 +33,12 @@
+@@ -32,7 +33,12 @@ const char kHeliumVersion[] = KRYPTON_RELEASE_VERSION;
  // in the UITest class we support switching to that version when told to
  // do so.
  
@@ -145,7 +181,7 @@ applies when the two match.
  const base::FilePath::CharType kBrowserProcessExecutableName[] =
      FPL("chrome.exe");
  const base::FilePath::CharType kHelperProcessExecutableName[] =
-@@ -48,13 +54,22 @@
+@@ -48,13 +54,22 @@ const base::FilePath::CharType kBrowserProcessExecutableName[] = FPL("chrome");
  const base::FilePath::CharType kHelperProcessExecutableName[] =
      FPL("sandboxed_process");
  #elif BUILDFLAG(IS_POSIX)
@@ -169,7 +205,7 @@ applies when the two match.
  const base::FilePath::CharType kBrowserProcessExecutablePath[] =
      FPL("chrome.exe");
  const base::FilePath::CharType kHelperProcessExecutablePath[] =
-@@ -77,7 +92,11 @@
+@@ -77,7 +92,11 @@ const base::FilePath::CharType kHelperProcessExecutablePath[] =
  const base::FilePath::CharType kBrowserProcessExecutablePath[] = FPL("chrome");
  const base::FilePath::CharType kHelperProcessExecutablePath[] = FPL("chrome");
  #elif BUILDFLAG(IS_POSIX)
@@ -183,7 +219,7 @@ applies when the two match.
  
 --- a/chrome/installer/linux/BUILD.gn
 +++ b/chrome/installer/linux/BUILD.gn
-@@ -10,6 +10,7 @@
+@@ -10,6 +10,7 @@ import("//build/linux/strip_binary.gni")
  import("//build/timestamp.gni")
  import("//build/util/lastchange.gni")
  import("//build/util/process_version.gni")
@@ -191,7 +227,7 @@ applies when the two match.
  import("//chrome/installer/installers.gni")
  import("//chrome/version.gni")
  import("//components/optimization_guide/features.gni")
-@@ -73,8 +74,14 @@
+@@ -73,9 +74,15 @@ if (current_cpu == "x86") {
    assert(false, "Linux installer not configured for this architecture.")
  }
  
@@ -203,11 +239,13 @@ applies when the two match.
 +
  packaging_files_executables = [
 -  "$root_out_dir/helium",
+-  "$root_out_dir/helium_crashpad_handler",
 +  "$root_out_dir/$_program_name",
-   "$root_out_dir/helium_crashpad_handler",
++  "$root_out_dir/krypton_crashpad_handler",
  ]
  
-@@ -209,7 +216,7 @@
+ packaging_files_shlibs = []
+@@ -209,12 +216,12 @@ action("merge_rpm_dependencies") {
  }
  
  strip_binary("strip_chrome_binary") {
@@ -216,3 +254,31 @@ applies when the two match.
    deps = [ "//chrome" ]
  }
  
+ strip_binary("strip_chrome_crashpad_handler") {
+-  binary_input = "$root_out_dir/helium_crashpad_handler"
++  binary_input = "$root_out_dir/krypton_crashpad_handler"
+   deps = [ "//components/crash/core/app:chrome_crashpad_handler" ]
+ }
+ 
+--- a/components/crash/core/app/BUILD.gn
++++ b/components/crash/core/app/BUILD.gn
+@@ -305,7 +305,7 @@ if (is_mac || is_android || is_linux || is_chromeos) {
+   # define custom UserStreamDataSources.
+   executable("chrome_crashpad_handler") {
+     if (is_linux) {
+-      output_name = "helium_crashpad_handler"
++      output_name = "krypton_crashpad_handler"
+     }
+     sources = [ "chrome_crashpad_handler.cc" ]
+ 
+--- a/components/crash/core/app/crashpad_linux.cc
++++ b/components/crash/core/app/crashpad_linux.cc
+@@ -179,7 +179,7 @@ bool PlatformCrashpadInitialization(
+     if (!base::PathService::Get(base::DIR_EXE, &handler_path)) {
+       return false;
+     }
+-    handler_path = handler_path.Append("helium_crashpad_handler");
++    handler_path = handler_path.Append("krypton_crashpad_handler");
+ 
+     // When --use-cros-crash-reporter is set (below), the handler passes dumps
+     // to ChromeOS's /sbin/crash_reporter which in turn passes the dump to
