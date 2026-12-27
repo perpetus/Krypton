@@ -16,6 +16,35 @@ if (target_cpu == "x64") {
 # IR-only and CS-generate links use LLVM's default splitting threshold.
 krypton_chrome_dll_hot_cold_split_threshold = -1
 
+# --- Speed on x64 ----------------------------------------------------------------
+# What the published x64 browser is built with. Windows on ARM keeps the
+# defaults until these can be tried on such a PC.
+if (target_cpu == "x64") {
+  # The rest of x86-64-v3 beside flags.krypton.x64.gn, also for Rust. Gather and
+  # scatter instructions are slow on processors with the fix for GDS.
+  krypton_x64_v3 = true
+  krypton_x64_no_gather = true
+  krypton_x64_no_scatter = true
+  krypton_rust_x64_v3 = true
+  krypton_rust_prefer_no_gather = true
+  krypton_rust_prefer_no_scatter = true
+
+  # The ThinLTO levels in flags.krypton.gn for every program and library.
+  krypton_thinlto_optimize_default = true
+
+  # The link of krypton.dll: move code that rarely runs out of the way, and
+  # inline, import and simplify more of the code that often does.
+  krypton_chrome_dll_hot_cold_split = true
+  krypton_chrome_dll_partial_inlining = true
+  krypton_chrome_dll_speculative_devirt = true
+  krypton_chrome_dll_import_hot_multiplier = 15
+  krypton_chrome_dll_phi_node_folding_threshold = 4
+  krypton_chrome_dll_sink_insts_to_avoid_spills = true
+
+  # The newer Windows memory manager.
+  enable_segment_heap = true
+}
+
 # --- DRM -------------------------------------------------------------------------
 # Permit the Windows CDM. Krypton's DRM choice gates registration.
 enable_playready = true
