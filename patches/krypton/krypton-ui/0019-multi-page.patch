@@ -18,18 +18,19 @@
  #include "components/krypton_privacy_features/privacy_features.h"
  
  #include <algorithm>
-@@ -3127,6 +3132,11 @@
- void ChromeContentBrowserClient::AppendExtraCommandLineSwitches(
-     base::CommandLine* command_line,
-     int child_process_id) {
+@@ -3185,6 +3190,12 @@
+ #endif
+ 
+   if (process_type == switches::kRendererProcess) {
 +#if BUILDFLAG(ENABLE_KRYPTON_UI)
-+  if (base::FeatureList::IsEnabled(krypton_ui::kKryptonMultiPage))
-+    command_line->AppendSwitch("krypton-glance");
++    // Only renderers read this. The Linux zygote starts before FeatureList.
++    if (base::FeatureList::IsEnabled(krypton_ui::kKryptonMultiPage)) {
++      command_line->AppendSwitch("krypton-glance");
++    }
 +#endif
-+
-   crash_keys::AppendStringAnnotationsCommandLineSwitch(command_line);
- #if BUILDFLAG(IS_MAC)
-   std::unique_ptr<metrics::ClientInfo> client_info =
+     content::RenderProcessHost* process =
+         content::RenderProcessHost::FromID(child_process_id);
+     if (process) {
 --- a/chrome/browser/renderer_context_menu/BUILD.gn
 +++ b/chrome/browser/renderer_context_menu/BUILD.gn
 @@ -84,6 +84,7 @@

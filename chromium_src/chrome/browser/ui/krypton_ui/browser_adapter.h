@@ -37,6 +37,7 @@
 #include "krypton_ui/abi/tabs.h"
 #include "ui/actions/action_id.h"
 #include "ui/gfx/geometry/rect.h"
+#include "ui/gfx/geometry/rect_f.h"
 #include "ui/gfx/native_ui_types.h"
 
 class BrowserView;
@@ -177,6 +178,8 @@ class BrowserAdapter final : public TabStripModelObserver,
   // How round the presented Space makes the window's corners while it is
   // neither maximized, full screen nor tiled. In DIPs.
   [[nodiscard]] float WindowCornerRadius() const;
+  // Whether dragging the browser's own surface there moves the window.
+  [[nodiscard]] bool MovesWindowAt(const gfx::PointF& client_point) const;
 #endif
   static void NotifyBackgroundTabOpened(BrowserWindowInterface& browser);
   void PublishTheme();
@@ -468,6 +471,8 @@ class BrowserAdapter final : public TabStripModelObserver,
 #if BUILDFLAG(IS_LINUX)
   std::unique_ptr<InterfaceKeyboard> interface_keyboard_;
   float window_corner_radius_ = 0;  // As the frame last drew it.
+  // Where the module lets the window be moved, in browser-client DIPs.
+  std::vector<gfx::RectF> drag_regions_;
 #endif
   std::unique_ptr<NativeLocationBar> location_;
   raw_ptr<NativeToolbar> toolbar_ = nullptr;  // Child of BrowserView.

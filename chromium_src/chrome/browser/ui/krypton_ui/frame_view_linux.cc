@@ -15,6 +15,7 @@
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/gfx/geometry/insets.h"
 #include "ui/gfx/geometry/insets_f.h"
+#include "ui/gfx/geometry/point_f.h"
 #include "ui/gfx/geometry/rect_f.h"
 #include "ui/gfx/geometry/rounded_corners_f.h"
 #include "ui/gfx/shadow_value.h"
@@ -96,8 +97,13 @@ int FrameViewLinux::NonClientHitTest(const gfx::Point& point) {
     return HTNOWHERE;
   }
   // The module handles captions inside its own surfaces.
-  if (GetBoundsForClientView().Contains(point)) {
-    return HTCLIENT;
+  if (const auto client = GetBoundsForClientView(); client.Contains(point)) {
+    const auto* view = GetBrowserView();
+    const auto* adapter = view ? view->krypton_ui() : nullptr;
+    return adapter && adapter->MovesWindowAt(
+                          gfx::PointF(point - client.OffsetFromOrigin()))
+               ? HTCAPTION
+               : HTCLIENT;
   }
   const auto* delegate = browser_widget()->widget_delegate();
   const auto border = RestoredMirroredFrameBorderInsets();
