@@ -95,6 +95,9 @@ typedef struct KrBrowser {
                                const struct KrAppearancePrefs* prefs);
   /* Optional synchronous shortcut fallback while the module owns focus.
    * Windows: native_message points to a const MSG, borrowed for this call.
+   * Linux with KR_CREATE_LINUX_WINDOW: native_message points to a const
+   * KrLinuxKeyPress. Offer an unconsumed chrome key press here once. The
+   * host matches its shortcuts only and suppresses its native duplicate.
    * Return true only when consumed. Do not call pre_translate_message again;
    * defer browser mutations to the next task to avoid observer reentrancy. */
   bool (*unhandled_key)(void* self, const void* native_message);
@@ -373,6 +376,23 @@ typedef struct KrBrowser {
    * KR_INTERFACE_THEMES_MAX_BYTES, and keep what was stored. */
   KrResult (*set_interface_theme)(void* self,
                                   const struct KrInterfaceTheme* theme);
+  /* Required for KR_LINUX_WINDOW_WAYLAND. The module calls this after queuing
+   * subsurface placement. Schedule a coalesced parent commit for this
+   * generation through the host's normal frame path, even if the page has no
+   * damage. Do not commit or call the module reentrantly from this callback. */
+  void (*request_linux_parent_commit)(void* self, uint64_t generation);
+  /* Required for KR_LINUX_WINDOW_WAYLAND. The module publishes effective
+   * keyboard ownership for the presented shell and parent generation.
+   * Apply before returning, without reentering the module or changing native
+   * focus. While CHROME is set, suppress the host's native key path, including
+   * shortcuts, and keep page text input disabled. On receipt of zero, restore
+   * the page only if this shell and generation still own the handoff.
+   * Deliver releases only for presses delivered to that same owner.
+   * Release page IME before the module enables its text input. When returning
+   * ownership, the module disables its text input first. */
+  void (*linux_keyboard_changed)(void* self,
+                                 uint64_t generation,
+                                 uint32_t flags /* KrLinuxKeyboardFlags */);
 } KrBrowser;
 
 #ifdef __cplusplus

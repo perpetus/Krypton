@@ -3,6 +3,8 @@
 
 #include "chrome/browser/ui/krypton_ui/runtime_contract.h"
 
+#include "build/build_config.h"
+
 namespace krypton_ui {
 
 std::string_view ValidateExports(const RuntimeExports& exports) {
@@ -11,8 +13,12 @@ std::string_view ValidateExports(const RuntimeExports& exports) {
     return "KryptonUI is missing a required runtime export.";
   }
   if (!exports.is_supported(KR_UI_ABI_VERSION)) {
+#if BUILDFLAG(IS_WIN)
     return "KryptonUI is incompatible or its Windows App Runtime prerequisite "
            "is unavailable. Repair the installation.";
+#else
+    return "KryptonUI is incompatible or can't draw on this computer.";
+#endif
   }
   return {};
 }
@@ -67,6 +73,10 @@ std::string_view ValidateShell(const KrShellUI& shell) {
   KR_REQUIRE_SHELL_SLOT(dismiss_permission_prompt)
   KR_REQUIRE_SHELL_SLOT(set_address_edit)
   KR_REQUIRE_SHELL_SLOT(focus_native)
+#if BUILDFLAG(IS_LINUX)
+  KR_REQUIRE_SHELL_SLOT(set_linux_window)
+  KR_REQUIRE_SHELL_SLOT(linux_keyboard_taken)
+#endif
 #undef KR_REQUIRE_SHELL_SLOT
   return {};
 }

@@ -4,12 +4,14 @@
 #ifndef CHROME_BROWSER_UI_KRYPTON_UI_WINDOW_SESSION_H_
 #define CHROME_BROWSER_UI_KRYPTON_UI_WINDOW_SESSION_H_
 
+#include <memory>
 #include <optional>
 #include <string>
 
 #include "base/memory/raw_ptr_exclusion.h"
 #include "base/memory/raw_ref.h"
 #include "base/types/expected.h"
+#include "build/build_config.h"
 #include "chrome/browser/ui/krypton_ui/deferred_commands.h"
 #include "chrome/browser/ui/krypton_ui/window_geometry.h"
 #include "krypton_ui/abi/core/window.h"
@@ -17,6 +19,7 @@
 
 namespace krypton_ui {
 
+class LinuxParent;
 class Module;
 
 // One browser window's native UI lifetime. Its browser callback context must
@@ -44,6 +47,13 @@ class WindowSession {
   [[nodiscard]] const KrShellUI* api() const {
     return state_ == State::kActive ? &ui_ : nullptr;
   }
+#if BUILDFLAG(IS_LINUX)
+  // The window as the module's borrowed parent. Null before Initialize() and
+  // after Close().
+  [[nodiscard]] LinuxParent* linux_parent() const {
+    return linux_parent_.get();
+  }
+#endif
   [[nodiscard]] WindowGeometry& geometry() { return geometry_; }
   [[nodiscard]] const WindowGeometry& geometry() const { return geometry_; }
   [[nodiscard]] base::WeakPtr<WindowSession> GetWeakPtr() {
@@ -58,6 +68,9 @@ class WindowSession {
   // A window handle rather than memory on Windows, so never a raw_ptr.
   RAW_PTR_EXCLUSION void* parent_ = nullptr;
   KrShellUI ui_{};
+#if BUILDFLAG(IS_LINUX)
+  std::unique_ptr<LinuxParent> linux_parent_;  // Reads `ui_`.
+#endif
   State state_ = State::kNew;
   WindowGeometry geometry_;
   std::optional<KrWindowState> previous_state_;

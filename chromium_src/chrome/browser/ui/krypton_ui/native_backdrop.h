@@ -39,6 +39,10 @@ class NativeBackdrop final : public views::Background {
   }
   [[nodiscard]] bool SetNativeMaterialActive(bool active);
   [[nodiscard]] KrColor base() const { return base_; }
+  // The restored window's own corners in DIPs, where the browser draws them.
+  [[nodiscard]] float window_corner_radius() const {
+    return window_corner_radius_;
+  }
   // The module's Agent panel, in BrowserView coordinates: this rounded area
   // stays transparent so the panel's backdrop behind the browser's content
   // shows through. An empty rectangle paints the whole frame. Returns
@@ -77,6 +81,7 @@ class NativeBackdrop final : public views::Background {
   bool wants_native_material_ = false;
   bool native_material_active_ = false;
   KrColor window_material_tint_ = 0;
+  float window_corner_radius_ = 0;
   SkRRect hole_ = SkRRect::MakeEmpty();
 };
 

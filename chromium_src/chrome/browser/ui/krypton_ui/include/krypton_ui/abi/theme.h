@@ -233,6 +233,12 @@ typedef struct KrWindowBackdrop {
       reserved_window_material; /* zero; preserves the legacy tail padding */
   KrColor
       window_material_tint; /* optional straight ARGB; zero means untinted */
+  uint32_t reserved_window_corner; /* zero; preserves the legacy tail padding */
+  /* Appended. Radius in DIPs of the window's own corners, for a host that
+   * draws the window's frame itself. The module rounds its surfaces in those
+   * corners alike. Both leave them square while KrWindowState says MAXIMIZED,
+   * FULLSCREEN, TAB_FULLSCREEN or TILED. Zero or absent means square. */
+  float window_corner_radius;
 } KrWindowBackdrop;
 enum KrWindowBackdropFlags {
   KR_WINDOW_BACKDROP_TRANSPARENT = 1u << 0,

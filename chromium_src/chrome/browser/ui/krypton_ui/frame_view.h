@@ -15,7 +15,7 @@ class WindowSession;
 // A transparent Views frame. KryptonUI owns the native caption configuration
 // and HWND hit-test subclass; this frame adds no duplicate controls or drag
 // hit testing. Web apps and auxiliary windows continue using their own frame.
-class FrameView final : public BrowserFrameView {
+class FrameView : public BrowserFrameView {
   METADATA_HEADER(FrameView, BrowserFrameView)
 
  public:

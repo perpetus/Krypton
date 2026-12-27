@@ -170,6 +170,9 @@ enum KrWindowFlags {
       << 4, /* quick window: slim bar only; fixed for the window's lifetime */
   /* The host shows native rows between the top bar and the page. */
   KR_WINDOW_CONTENT_ROWS = 1u << 5,
+  /* An edge of the window lies against another window or the screen's edge.
+   * Its corners are square then, as when it is maximized. */
+  KR_WINDOW_TILED = 1u << 6,
 };
 
 typedef struct KrWindowState {
@@ -718,6 +721,12 @@ typedef struct KrWindowBackdrop {
       reserved_window_material; /* zero; preserves the legacy tail padding */
   KrColor
       window_material_tint; /* optional straight ARGB; zero means untinted */
+  uint32_t reserved_window_corner; /* zero; preserves the legacy tail padding */
+  /* Appended. Radius in DIPs of the window's own corners, for a host that
+   * draws the window's frame itself. The module rounds its surfaces in those
+   * corners alike. Both leave them square while KrWindowState says MAXIMIZED,
+   * FULLSCREEN, TAB_FULLSCREEN or TILED. Zero or absent means square. */
+  float window_corner_radius;
 } KrWindowBackdrop;
 enum KrWindowBackdropFlags {
   KR_WINDOW_BACKDROP_TRANSPARENT = 1u << 0,
@@ -2587,6 +2596,99 @@ typedef enum KrInboxCommand {
 
 #endif /* KRYPTON_UI_ABI_INBOX_H_ */
 
+/* abi/linux.h */
+#ifndef KRYPTON_UI_ABI_LINUX_H_
+#define KRYPTON_UI_ABI_LINUX_H_
+
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum KrLinuxWindowKind {
+  KR_LINUX_WINDOW_WAYLAND = 1,
+  KR_LINUX_WINDOW_X11 = 2
+} KrLinuxWindowKind;
+
+/* A host native parent on the creating UI thread's default GLib context.
+ * Copy the record during the call. The handles inside it are borrowed from
+ * the host under the lifetime rules below. Initialize unused fields to zero.
+ */
+typedef struct KrLinuxWindow {
+  size_t struct_size;
+  uint32_t kind; /* KrLinuxWindowKind, fixed for this shell */
+  uint32_t flags; /* reserved, zero */
+  /* Nonzero native-parent lifetime id. Use the same value for shells sharing
+   * one live parent. Increase it on replacement even if addresses are reused.
+   * At Wayland creation only, zero permits creating the shell model before
+   * its first configure. Supply wayland_display and zero the role handles,
+   * geometry, sibling and flags. Publish the first live parent afterwards.
+   * X11 requires the prefix through x11_window; Wayland requires the whole
+   * prefix through wayland_units_per_dip. Check with KR_HAS_FIELD. */
+  uint64_t generation;
+  /* Live parent XID on the X server selected by DISPLAY. X11 creation
+   * returns KR_ERR_UNSUPPORTED until the X11 keyboard contract is added. */
+  uint32_t x11_window;
+  /* One system libwayland-client instance and connection shared by the host
+   * and module. The host reads on a separate thread and dispatches its own
+   * queue. Keep the display alive through kr_ui_shutdown (or module
+   * teardown if it has no shutdown export). If kr_ui_shutdown fails, a thread
+   * of the module may still use the display, for example because the
+   * compositor stopped answering. The host then never disconnects it and lets
+   * the end of the process close it. */
+  void* wayland_display;      /* wl_display* */
+  void* wayland_surface;      /* wl_surface* */
+  void* wayland_xdg_surface;  /* xdg_surface* */
+  void* wayland_xdg_toplevel; /* xdg_toplevel* */
+  /* Current effective xdg window geometry in wl_surface-local logical pixels,
+   * including its origin relative to the surface. Use a positive size. */
+  KrRect wayland_window_geometry;
+  /* wl_surface-local units per DIP of KrWindowState, positive.
+   * 1 unless desktop text scaling applies. */
+  float wayland_units_per_dip;
+  /* Optional stable stacking marker. Supply a permanent empty host
+   * subsurface of this parent once per generation, outside frame playback.
+   * The host queues page layers below it; the module places chrome directly
+   * above it or its own lower sibling. Host bubbles can stay above chrome.
+   * NULL means the host has supplied no marker. */
+  void* wayland_topmost_sibling; /* wl_surface* */
+} KrLinuxWindow;
+
+enum KrLinuxKeyboardFlags {
+  /* Zero leaves keys, shortcuts and text input with the page. */
+  KR_LINUX_KEYBOARD_CHROME = 1u << 0,
+  /* Chrome needs text-input-v3 for its active editor. Requires CHROME. */
+  KR_LINUX_KEYBOARD_TEXT_INPUT = 1u << 1
+};
+
+enum KrLinuxKeyFlags {
+  KR_LINUX_KEY_SHIFT = 1u << 0,
+  KR_LINUX_KEY_CONTROL = 1u << 1,
+  KR_LINUX_KEY_ALT = 1u << 2,
+  KR_LINUX_KEY_SUPER = 1u << 3,
+  KR_LINUX_KEY_ALT_GRAPH = 1u << 4,
+  KR_LINUX_KEY_REPEAT = 1u << 5
+};
+
+/* Linux payload for KrBrowser.unhandled_key. A resolved key press for host
+ * shortcut matching. Never use it for text insertion, IME or a synthetic
+ * native event. Use KR_HAS_FIELD before reading any optional tail. */
+typedef struct KrLinuxKeyPress {
+  size_t struct_size;
+  /* Physical evdev code. The host resolves it with its own layout engine,
+   * independent of the arrival order on the two Wayland queues. Zero only
+   * when the event has no physical code, such as for some virtual keyboards. */
+  uint32_t evdev_code;
+  uint32_t flags; /* KrLinuxKeyFlags */
+  uint32_t keysym; /* XKB fallback when evdev_code is zero */
+} KrLinuxKeyPress;
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
+
+#endif /* KRYPTON_UI_ABI_LINUX_H_ */
+
 /* abi/host.h */
 #ifndef KRYPTON_UI_ABI_HOST_H_
 #define KRYPTON_UI_ABI_HOST_H_
@@ -2682,6 +2784,9 @@ typedef struct KrBrowser {
                                const struct KrAppearancePrefs* prefs);
   /* Optional synchronous shortcut fallback while the module owns focus.
    * Windows: native_message points to a const MSG, borrowed for this call.
+   * Linux with KR_CREATE_LINUX_WINDOW: native_message points to a const
+   * KrLinuxKeyPress. Offer an unconsumed chrome key press here once. The
+   * host matches its shortcuts only and suppresses its native duplicate.
    * Return true only when consumed. Do not call pre_translate_message again;
    * defer browser mutations to the next task to avoid observer reentrancy. */
   bool (*unhandled_key)(void* self, const void* native_message);
@@ -2960,6 +3065,23 @@ typedef struct KrBrowser {
    * KR_INTERFACE_THEMES_MAX_BYTES, and keep what was stored. */
   KrResult (*set_interface_theme)(void* self,
                                   const struct KrInterfaceTheme* theme);
+  /* Required for KR_LINUX_WINDOW_WAYLAND. The module calls this after queuing
+   * subsurface placement. Schedule a coalesced parent commit for this
+   * generation through the host's normal frame path, even if the page has no
+   * damage. Do not commit or call the module reentrantly from this callback. */
+  void (*request_linux_parent_commit)(void* self, uint64_t generation);
+  /* Required for KR_LINUX_WINDOW_WAYLAND. The module publishes effective
+   * keyboard ownership for the presented shell and parent generation.
+   * Apply before returning, without reentering the module or changing native
+   * focus. While CHROME is set, suppress the host's native key path, including
+   * shortcuts, and keep page text input disabled. On receipt of zero, restore
+   * the page only if this shell and generation still own the handoff.
+   * Deliver releases only for presses delivered to that same owner.
+   * Release page IME before the module enables its text input. When returning
+   * ownership, the module disables its text input first. */
+  void (*linux_keyboard_changed)(void* self,
+                                 uint64_t generation,
+                                 uint32_t flags /* KrLinuxKeyboardFlags */);
 } KrBrowser;
 
 #ifdef __cplusplus
@@ -3000,6 +3122,7 @@ struct KrImportSource;
 struct KrInboxPreview;
 struct KrInboxTab;
 struct KrLayoutPrefs;
+struct KrLinuxWindow;
 struct KrLibraryItem;
 struct KrLibrarySectionState;
 struct KrLibraryHistoryState;
@@ -3411,6 +3534,28 @@ typedef struct KrShellUI {
    * changes. */
   KrResult (*set_interface_theme)(void* self,
                                   const struct KrInterfaceTheme* theme);
+  /* Required for KR_LINUX_WINDOW_WAYLAND. Call on the creating UI thread.
+   * NULL is allowed inside a module callback, always detaches and returns
+   * KR_OK. Call it before invalidating a parent or either xdg role. On
+   * return the module has destroyed native popups leaf first, dropped input,
+   * IME and frame requests, and ceased using borrowed parent handles. Chrome
+   * subsurfaces may remain until the next loop turn for the closing animation.
+   * Detaching preserves the model and presentation preference.
+   * Outside module callbacks, publish at first configure before the first
+   * buffer, and on replacement use a newer generation and the original
+   * display. A same-generation record updates geometry and scale. A failed
+   * non-NULL update leaves the previous binding in force. Apply updates to
+   * every live shell sharing the affected native parent. */
+  KrResult (*set_linux_window)(void* self, const struct KrLinuxWindow* window);
+  /* Required for KR_LINUX_WINDOW_WAYLAND. The host took the keyboard back for
+   * one of its own views, such as the page or its find bar. The compositor
+   * sends no event for this, because the parent surface keeps its native focus.
+   * Keys and text input already belong to the host when this is called. Treat
+   * it as a native focus loss: drop CHROME and TEXT_INPUT, disable text input
+   * and end what a focus loss ends. No linux_keyboard_changed(0) is needed in
+   * answer. Ignore an older generation, and a call while the page has the
+   * keyboard. Called outside module callbacks. */
+  void (*linux_keyboard_taken)(void* self, uint64_t generation);
 } KrShellUI;
 
 typedef struct KrCreateParams {
@@ -3424,6 +3569,15 @@ typedef struct KrCreateParams {
   /* Optional KR_CREATE_* flags. */
   uint32_t flags;
 } KrCreateParams;
+
+/* On Linux, set this in the size-checked flags field and point parent_window
+ * at a const KrLinuxWindow, borrowed for kr_ui_create. Its native parent
+ * objects remain valid until a successful set_linux_window(NULL) or
+ * destroy. Wayland requires the two Linux host callbacks and an out_ui
+ * extent that includes set_linux_window. Without the flag, Linux creation
+ * returns KR_ERR_UNSUPPORTED without dereferencing parent_window.
+ * Windows and macOS retain their existing parent_window types. */
+#define KR_CREATE_LINUX_WINDOW (1u << 1)
 
 /* The shell shares a window whose frame, caption and backdrop belong to
  * another shell. It starts hidden; the host presents it with set_presented. */

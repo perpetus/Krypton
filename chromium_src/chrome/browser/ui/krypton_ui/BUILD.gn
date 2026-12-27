@@ -155,6 +155,7 @@ source_set("runtime_contract") {
     "runtime_contract.h",
   ]
   public_deps = [ ":abi" ]
+  deps = [ "//build:buildflag_header_h" ]
 }
 
 source_set("runtime") {
@@ -183,7 +184,17 @@ source_set("runtime") {
     if (is_win) {
       sources += [ "native_client_win.cc" ]
     } else if (is_linux) {
-      sources += [ "native_client_linux.cc" ]
+      sources += [
+        "linux_window.cc",
+        "linux_window.h",
+        "native_client_linux.cc",
+      ]
+      public_deps += [ "//ui/gfx/geometry" ]
+      deps += [
+        "//ui/aura",
+        "//ui/ozone",
+        "//ui/platform_window",
+      ]
     } else if (is_mac) {
       sources += [ "native_client_mac.mm" ]
       frameworks = [ "AppKit.framework" ]
@@ -224,6 +235,13 @@ source_set("window_core") {
       "window_session.h",
     ]
     public_deps += [ "//ui/gfx/geometry" ]
+    if (is_linux) {
+      sources += [
+        "linux_parent.cc",
+        "linux_parent.h",
+      ]
+      public_deps += [ "//ui/platform_window" ]
+    }
   }
 }
 
@@ -575,6 +593,9 @@ source_set("native_headers") {
     ]
     if (is_win) {
       public += [ "native_glass_backdrop.h" ]
+    }
+    if (is_linux) {
+      public += [ "frame_view_linux.h" ]
     }
     public_deps += [
       ":abi",
@@ -1067,8 +1088,17 @@ source_set("native_windows") {
     }
     if (is_linux) {
       sources += [
+        "browser_adapter_linux.cc",
         "download_files_linux.cc",
+        "frame_view_linux.cc",
+        "interface_keyboard.cc",
+        "interface_keyboard.h",
         "native_window_linux.cc",
+      ]
+      deps += [
+        "//ui/base:buildflags",
+        "//ui/events/ozone/layout",
+        "//ui/platform_window",
       ]
       configs += [ "//build/linux:gio_config" ]
     }

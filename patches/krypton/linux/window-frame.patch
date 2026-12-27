@@ -1,0 +1,97 @@
+Draw Krypton's own window frame on Linux.
+
+A window with Krypton's interface has no system title bar: the interface draws
+the buttons, and FrameViewLinux the shadow, the outline and the resize edges. A
+Space of another profile shares its window as a child widget, as on Windows.
+
+--- a/chrome/browser/ui/views/frame/BUILD.gn
++++ b/chrome/browser/ui/views/frame/BUILD.gn
+@@ -2647,6 +2647,8 @@
+       "//chrome/browser/profiles:profile",
+       "//chrome/browser/ui:browser_init_state",
+       "//chrome/browser/ui/browser_window",
++      "//chrome/browser/ui/krypton_ui:buildflags",
++      "//chrome/browser/ui/krypton_ui:native_headers",
+       "//chrome/browser/web_applications",
+       "//chrome/common:constants",
+       "//ui/ozone",
+--- a/chrome/browser/ui/views/frame/browser_frame_view_factory_views.cc
++++ b/chrome/browser/ui/views/frame/browser_frame_view_factory_views.cc
+@@ -11,6 +11,9 @@
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
+ #include "chrome/browser/ui/krypton_ui/browser_adapter.h"
+ #include "chrome/browser/ui/krypton_ui/frame_view.h"
++#if BUILDFLAG(IS_LINUX)
++#include "chrome/browser/ui/krypton_ui/frame_view_linux.h"
++#endif
+ #endif
+ #include "chrome/browser/ui/views/frame/opaque_browser_frame_view.h"
+ #include "chrome/browser/ui/views/frame/opaque_browser_frame_view_layout.h"
+@@ -83,6 +86,19 @@
+ std::unique_ptr<BrowserFrameView> CreateBrowserFrameViewLinux(
+     BrowserWidget* widget,
+     BrowserView* browser_view) {
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  if (auto* adapter = browser_view->krypton_ui()) {
++    // A Space of another profile fills the window's client area; the window's
++    // own frame draws the shadow and the edges.
++    if (adapter->hosted()) {
++      return std::make_unique<krypton_ui::FrameView>(
++          widget, browser_view, adapter->session().GetWeakPtr());
++    }
++    return std::make_unique<krypton_ui::FrameViewLinux>(
++        widget, browser_view, adapter->session().GetWeakPtr());
++  }
++#endif
++
+   if (browser_view->browser()->GetType() ==
+       BrowserWindowInterface::Type::TYPE_FLOATING) {
+     return std::make_unique<PictureInPictureBrowserFrameViewLinux>(
+--- a/chrome/browser/ui/views/frame/browser_native_widget_aura_linux.cc
++++ b/chrome/browser/ui/views/frame/browser_native_widget_aura_linux.cc
+@@ -13,6 +13,7 @@
+ #include "chrome/browser/shell_integration_linux.h"
+ #include "chrome/browser/ui/browser_init_state.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/krypton_ui/buildflags.h"
+ #include "chrome/browser/ui/views/frame/browser_desktop_window_tree_host_linux.h"
+ #include "chrome/browser/ui/views/frame/browser_native_widget_factory.h"
+ #include "chrome/browser/ui/views/frame/browser_view.h"
+@@ -23,6 +24,10 @@
+ #include "ui/platform_window/platform_window.h"
+ #include "ui/views/widget/widget.h"
+ 
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++#include "chrome/browser/ui/krypton_ui/hosted_browser_widget.h"
++#endif
++
+ BrowserNativeWidgetAuraLinux::BrowserNativeWidgetAuraLinux(
+     BrowserWidget* browser_widget,
+     BrowserView* browser_view)
+@@ -139,6 +144,13 @@
+     return false;
+   }
+ 
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  // Krypton's interface draws the window's title bar and buttons itself.
++  if (browser_view()->krypton_ui()) {
++    return true;
++  }
++#endif
++
+   // If the platform does not support server side decorations, ignore the user
+   // preference and return true.
+   if (!ui::OzonePlatform::GetInstance()
+@@ -188,5 +200,12 @@
+ BrowserNativeWidget* BrowserNativeWidgetFactory::Create(
+     BrowserWidget* browser_widget,
+     BrowserView* browser_view) {
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  // A Space of another profile shares its frame's window as a child widget.
++  if (auto* hosted = krypton_ui::CreateHostedBrowserNativeWidget(
++          browser_widget, browser_view)) {
++    return hosted;
++  }
++#endif
+   return new BrowserNativeWidgetAuraLinux(browser_widget, browser_view);
+ }

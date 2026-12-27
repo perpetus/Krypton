@@ -10,6 +10,10 @@
 #include "chrome/browser/ui/krypton_ui/module.h"
 #include "chrome/browser/ui/krypton_ui/native_client.h"
 
+#if BUILDFLAG(IS_LINUX)
+#include "chrome/browser/ui/krypton_ui/linux_parent.h"
+#endif
+
 namespace krypton_ui {
 
 WindowSession::WindowSession(
@@ -32,8 +36,16 @@ base::expected<void, std::string> WindowSession::Initialize(
   }
   // A failed creation is terminal for this window, not a retry or fallback.
   state_ = State::kClosed;
+#if BUILDFLAG(IS_LINUX)
+  // Before the module, so that what it is lent is complete. A window that can't
+  // hold the module has none, which Create() reports.
+  linux_parent_ = LinuxParent::Create(parent, ui_);
+#endif
   auto created = module_->Create(parent, browser, initial_theme, hosted);
   if (!created.has_value()) {
+#if BUILDFLAG(IS_LINUX)
+    linux_parent_.reset();
+#endif
     return base::unexpected(std::move(created.error()));
   }
   parent_ = parent;
@@ -50,6 +62,9 @@ void WindowSession::Close() {
   previous_state_.reset();
   parent_ = nullptr;
   module_->Destroy(ui_);
+#if BUILDFLAG(IS_LINUX)
+  linux_parent_.reset();
+#endif
 }
 
 void WindowSession::SetPresented(bool presented) {

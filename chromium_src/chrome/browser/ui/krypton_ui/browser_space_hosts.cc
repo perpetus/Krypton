@@ -24,6 +24,7 @@
 #include "base/functional/bind.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/uuid.h"
+#include "build/build_config.h"
 #include "chrome/browser/lifetime/browser_shutdown.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/sessions/session_restore.h"
@@ -41,6 +42,7 @@
 #include "chrome/browser/ui/krypton_ui/hosted_browser_widget.h"
 #include "chrome/browser/ui/krypton_ui/native_menus.h"
 #include "chrome/browser/ui/krypton_ui/native_toolbar.h"
+#include "chrome/browser/ui/krypton_ui/native_window.h"
 #include "chrome/browser/ui/krypton_ui/quick_window.h"
 #include "chrome/browser/ui/krypton_ui/space_hosts.h"
 #include "chrome/browser/ui/krypton_ui/space_profiles.h"
@@ -64,6 +66,10 @@
 
 #if defined(USE_AURA)
 #include "ui/aura/window.h"
+#endif
+
+#if BUILDFLAG(IS_LINUX)
+#include "chrome/browser/ui/krypton_ui/linux_window.h"
 #endif
 
 namespace krypton_ui {
@@ -269,7 +275,12 @@ gfx::NativeView BrowserAdapter::HostParent() const {
 gfx::Rect BrowserAdapter::HostBounds() const {
 #if defined(USE_AURA)
   const auto parent = HostParent();
-  return parent ? gfx::Rect(parent->bounds().size()) : gfx::Rect();
+  auto bounds = parent ? gfx::Rect(parent->bounds().size()) : gfx::Rect();
+#if BUILDFLAG(IS_LINUX)
+  // Leave the window's own shadow and resize edges to the frame.
+  bounds.Inset(FrameInsetsOf(NativeWindowFor(FrameWidget())));
+#endif
+  return bounds;
 #else
   // Child widgets are windows here, placed in screen coordinates.
   const auto* widget = FrameWidget();

@@ -75,6 +75,7 @@ enum class FrameCorners;
 class NativeLocationBar;
 class NativeBackdrop;
 class PageCornerOverlays;
+class InterfaceKeyboard;
 class NativeGlassBackdrop;
 class NativeToolbar;
 class NativeMenus;
@@ -172,6 +173,11 @@ class BrowserAdapter final : public TabStripModelObserver,
   void RefreshPageMenu(const ui::MenuModel& model);
   [[nodiscard]] uint32_t WindowFlags(
       std::optional<bool> active = std::nullopt) const;
+#if BUILDFLAG(IS_LINUX)
+  // How round the presented Space makes the window's corners while it is
+  // neither maximized, full screen nor tiled. In DIPs.
+  [[nodiscard]] float WindowCornerRadius() const;
+#endif
   static void NotifyBackgroundTabOpened(BrowserWindowInterface& browser);
   void PublishTheme();
   // Schedules the frame and backdrop update outside theme propagation.
@@ -274,6 +280,9 @@ class BrowserAdapter final : public TabStripModelObserver,
   KrBrowser MakeBrowser();
   void BindBrowserServices(KrBrowser& host);
   void BindLibrary(KrBrowser& host);
+#if BUILDFLAG(IS_LINUX)
+  void BindLinuxWindow(KrBrowser& host);
+#endif
   void OnArchiveTabChanged();
   void Insert(tabs::TabInterface& tab, size_t index);
   void PublishTab(tabs::TabInterface& tab);
@@ -455,6 +464,10 @@ class BrowserAdapter final : public TabStripModelObserver,
   std::optional<FrameCorners> frame_corners_;
 #if BUILDFLAG(IS_WIN)
   std::unique_ptr<NativeGlassBackdrop> glass_;
+#endif
+#if BUILDFLAG(IS_LINUX)
+  std::unique_ptr<InterfaceKeyboard> interface_keyboard_;
+  float window_corner_radius_ = 0;  // As the frame last drew it.
 #endif
   std::unique_ptr<NativeLocationBar> location_;
   raw_ptr<NativeToolbar> toolbar_ = nullptr;  // Child of BrowserView.

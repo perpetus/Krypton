@@ -173,3 +173,7 @@ krypton/program-names/setup-names.patch
 krypton/services/preserve-web-push-default.patch
 krypton/services/preserve-connectivity-settings.patch
 krypton/containers/preserve-menu-icons.patch
+krypton/linux/system-wayland-client.patch
+krypton/linux/lend-window-to-interface.patch
+krypton/linux/interface-input.patch
+krypton/linux/window-frame.patch

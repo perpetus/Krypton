@@ -1,0 +1,172 @@
+Leave input on Krypton's interface to the interface.
+
+The compositor reports pointer and touch events on the module's surfaces to every
+client of the seat, the browser included. The browser ignores them, except that a
+press there closes its own menus and bubbles, as a press elsewhere in the window
+does, and is the newest press for a move or a menu.
+
+--- a/ui/ozone/platform/wayland/host/wayland_event_source.cc
++++ b/ui/ozone/platform/wayland/host/wayland_event_source.cc
+@@ -42,6 +42,7 @@
+ #include "ui/ozone/platform/wayland/host/wayland_connection.h"
+ #include "ui/ozone/platform/wayland/host/wayland_cursor_position.h"
+ #include "ui/ozone/platform/wayland/host/wayland_keyboard.h"
++#include "ui/ozone/platform/wayland/host/wayland_native_interface.h"
+ #include "ui/ozone/platform/wayland/host/wayland_tablet_tool.h"
+ #include "ui/ozone/platform/wayland/host/wayland_window.h"
+ #include "ui/ozone/platform/wayland/host/wayland_window_drag_controller.h"
+@@ -279,6 +280,15 @@
+     return POST_DISPATCH_STOP_PROPAGATION;
+   }
+ 
++  // Krypton: the compositor sends the window's keys to the browser even while
++  // the interface module has the keyboard.
++  if (auto* native_interface = focus->GetRootParentWindow()->native_interface();
++      native_interface &&
++      !native_interface->AcceptsPageKey(
++          dom_code, type == EventType::kKeyPressed, repeat)) {
++    return POST_DISPATCH_STOP_PROPAGATION;
++  }
++
+   Event::DispatcherApi(&event).set_target(focus);
+ 
+   Event::Properties properties;
+--- a/ui/ozone/platform/wayland/host/wayland_pointer.cc
++++ b/ui/ozone/platform/wayland/host/wayland_pointer.cc
+@@ -8,6 +8,7 @@
+ #include <wayland-util.h>
+ 
+ #include <optional>
++#include <utility>
+ 
+ #include "base/logging.h"
+ #include "base/notimplemented.h"
+@@ -19,6 +20,7 @@
+ #include "ui/ozone/common/features.h"
+ #include "ui/ozone/platform/wayland/common/wayland_util.h"
+ #include "ui/ozone/platform/wayland/host/wayland_connection.h"
++#include "ui/ozone/platform/wayland/host/wayland_native_interface.h"
+ #include "ui/ozone/platform/wayland/host/wayland_serial_tracker.h"
+ #include "ui/ozone/platform/wayland/host/wayland_window.h"
+ #include "ui/ozone/platform/wayland/host/wayland_window_drag_controller.h"
+@@ -79,6 +81,13 @@
+   const auto timestamp = EventTimeForNow();
+   auto* self = static_cast<WaylandPointer*>(data);
+ 
++  // Krypton: over the interface module's surfaces the pointer and its cursor
++  // are the module's. The browser saw the pointer leave its own surface.
++  self->over_interface_ = wl::IsInterfaceSurface(surface);
++  if (self->over_interface_) {
++    return;
++  }
++
+   self->connection_->serial_tracker().UpdateSerial(wl::SerialType::kMouseEnter,
+                                                    serial);
+   WaylandWindow* window = wl::RootWindowFromWlSurface(surface);
+@@ -103,6 +112,10 @@
+   const auto timestamp = EventTimeForNow();
+   auto* self = static_cast<WaylandPointer*>(data);
+ 
++  if (std::exchange(self->over_interface_, false)) {
++    return;
++  }
++
+   WaylandWindow* window = wl::RootWindowFromWlSurface(surface);
+   TRACE_EVENT_INSTANT("wayland.debug", "WaylandPointer::OnLeave", "window",
+                       window ? window->GetBoundsInDIP().ToString() : "null");
+@@ -122,6 +135,9 @@
+   auto* self = static_cast<WaylandPointer*>(data);
+   TRACE_EVENT_INSTANT("wayland.debug", "WaylandPointer::OnMotion", "x",
+                       surface_x, "y", surface_y);
++  if (self->over_interface_) {
++    return;
++  }
+ 
+   self->delegate_->OnPointerMotionEvent(
+       gfx::PointF(wl_fixed_to_double(surface_x), wl_fixed_to_double(surface_y)),
+@@ -169,6 +185,12 @@
+     self->connection_->serial_tracker().UpdateSerial(
+         wl::SerialType::kMousePress, serial);
+   }
++  if (self->over_interface_) {
++    if (type == EventType::kMousePressed) {
++      WaylandNativeInterface::OnInterfacePressed(self->connection_);
++    }
++    return;
++  }
+   self->delegate_->OnPointerButtonEvent(
+       type, changed_button, wl::EventMillisecondsToTimeTicks(time),
+       /*window=*/nullptr, GetEventDispatchPolicy(),
+@@ -181,6 +203,10 @@
+                             uint32_t time,
+                             uint32_t axis,
+                             wl_fixed_t value) {
++  auto* self = static_cast<WaylandPointer*>(data);
++  if (self->over_interface_) {
++    return;
++  }
+   double delta = -wl_fixed_to_double(value);
+   if (!IsWaylandUnscaledTouchpadScrollingEnabled()) {
+     // Wayland compositors send axis events with values in the surface
+@@ -193,7 +219,6 @@
+     delta = delta / kAxisValueScale * MouseWheelEvent::kWheelDelta;
+   }
+   const auto timestamp = wl::EventMillisecondsToTimeTicks(time);
+-  auto* self = static_cast<WaylandPointer*>(data);
+   self->OnAxisImpl(delta, axis, timestamp, /*is_high_resolution=*/false);
+ }
+ 
+@@ -213,6 +238,9 @@
+                                   wl_pointer* pointer,
+                                   uint32_t axis_source) {
+   auto* self = static_cast<WaylandPointer*>(data);
++  if (self->over_interface_) {
++    return;
++  }
+   self->axis_source_received_ = true;
+   self->delegate_->OnPointerAxisSourceEvent(axis_source);
+ }
+@@ -223,6 +251,9 @@
+                                 uint32_t time,
+                                 uint32_t axis) {
+   auto* self = static_cast<WaylandPointer*>(data);
++  if (self->over_interface_) {
++    return;
++  }
+   self->delegate_->OnPointerAxisStopEvent(
+       axis, wl::EventMillisecondsToTimeTicks(time));
+ }
+@@ -245,6 +276,9 @@
+                                     int32_t value120) {
+   const double delta = -value120;
+   auto* self = static_cast<WaylandPointer*>(data);
++  if (self->over_interface_) {
++    return;
++  }
+   self->OnAxisImpl(delta, axis, /*timestamp=*/std::nullopt,
+                    /*is_high_resolution=*/true);
+ }
+--- a/ui/ozone/platform/wayland/host/wayland_pointer.h
++++ b/ui/ozone/platform/wayland/host/wayland_pointer.h
+@@ -106,6 +106,9 @@
+   const raw_ptr<WaylandConnection> connection_;
+   const raw_ptr<Delegate> delegate_;
+ 
++  // Krypton: whether the pointer is over a surface of the interface module.
++  bool over_interface_ = false;
++
+   // Whether the axis source event has been received for the current frame.
+   //
+   // The axis source event is optional, and the frame event can be sent with no
+--- a/ui/ozone/platform/wayland/host/wayland_touch.cc
++++ b/ui/ozone/platform/wayland/host/wayland_touch.cc
+@@ -103,7 +103,8 @@
+ 
+   const WaylandWindow* target = self->delegate_->GetTouchTarget(id);
+   if (!target) {
+-    LOG(WARNING) << "Touch event fired with wrong id";
++    // Krypton: also a touch that started on the interface module's surfaces.
++    DVLOG(1) << "Touch event fired with wrong id";
+     return;
+   }
+   self->delegate_->OnTouchMotionEvent(

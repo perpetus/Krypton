@@ -1,0 +1,367 @@
+Lend a Wayland window to Krypton's interface module.
+
+A toplevel window offers NativeInterfaceExtension: its surface and role objects,
+an empty surface above every layer of the page, commits on request, and the
+keyboard. Surfaces that the browser didn't make carry no tag, so it never
+mistakes them for its own windows. Events are always read on a separate thread,
+because the module reads from the same connection.
+
+--- a/ui/ozone/platform/wayland/BUILD.gn
++++ b/ui/ozone/platform/wayland/BUILD.gn
+@@ -135,6 +135,8 @@
+     "host/wayland_keyboard.h",
+     "host/wayland_menu_utils.cc",
+     "host/wayland_menu_utils.h",
++    "host/wayland_native_interface.cc",
++    "host/wayland_native_interface.h",
+     "host/wayland_output.cc",
+     "host/wayland_output.h",
+     "host/wayland_output_manager.cc",
+--- a/ui/ozone/platform/wayland/common/wayland_util.cc
++++ b/ui/ozone/platform/wayland/common/wayland_util.cc
+@@ -31,6 +31,9 @@
+ 
+ const SkColorType kColorType = kBGRA_8888_SkColorType;
+ 
++// Krypton: identifies Chromium's own surfaces by its address.
++const char* const kBrowserSurfaceTag = "krypton-browser";
++
+ }  // namespace
+ 
+ uint32_t IdentifyDirection(int hittest) {
+@@ -271,9 +274,19 @@
+   return result;
+ }
+ 
++void MarkBrowserSurface(wl_surface* surface) {
++  wl_proxy_set_tag(reinterpret_cast<wl_proxy*>(surface), &kBrowserSurfaceTag);
++}
++
++bool IsInterfaceSurface(wl_surface* surface) {
++  return surface && wl_proxy_get_tag(reinterpret_cast<wl_proxy*>(surface)) !=
++                        &kBrowserSurfaceTag;
++}
++
+ ui::WaylandWindow* RootWindowFromWlSurface(wl_surface* surface) {
+-  if (!surface)
++  if (!surface || IsInterfaceSurface(surface)) {
+     return nullptr;
++  }
+   auto* wayland_surface = static_cast<ui::WaylandSurface*>(
+       wl_proxy_get_user_data(reinterpret_cast<wl_proxy*>(surface)));
+   if (!wayland_surface)
+--- a/ui/ozone/platform/wayland/common/wayland_util.h
++++ b/ui/ozone/platform/wayland/common/wayland_util.h
+@@ -97,6 +97,14 @@
+ // Returns the root WaylandWindow for the given wl_surface.
+ ui::WaylandWindow* RootWindowFromWlSurface(wl_surface* surface);
+ 
++// Krypton: the interface module creates surfaces on the same connection, and
++// the compositor reports input on them to the browser's input objects too.
++// Their user data belongs to the module and must never be read as Chromium's.
++void MarkBrowserSurface(wl_surface* surface);
++// Whether `surface` is one of those. False for null, which stands for a surface
++// that is already destroyed.
++bool IsInterfaceSurface(wl_surface* surface);
++
+ // Returns bounds of the given window, adjusted to its subsurface. We need to
+ // adjust bounds because WaylandWindow::GetBounds() returns absolute bounds in
+ // pixels, but wl_subsurface works with bounds relative to the parent surface
+--- a/ui/ozone/platform/wayland/host/wayland_connection.cc
++++ b/ui/ozone/platform/wayland/host/wayland_connection.cc
+@@ -10,6 +10,7 @@
+ #include <xdg-shell-client-protocol.h>
+ 
+ #include <cstdint>
++#include <tuple>
+ 
+ #include "base/command_line.h"
+ #include "base/compiler_specific.h"
+@@ -73,6 +74,7 @@
+ #include "ui/ozone/platform/wayland/host/zwp_text_input_v3.h"
+ #include "ui/ozone/public/ozone_switches.h"
+ #include "ui/platform_window/common/platform_window_defaults.h"
++#include "ui/platform_window/extensions/native_interface_extension.h"
+ 
+ namespace ui {
+ 
+@@ -147,6 +149,10 @@
+   if (wayland_output_manager() && wayland_output_manager()->wayland_screen()) {
+     wayland_output_manager()->wayland_screen()->ResetConnection();
+   }
++  if (KeepsNativeInterfaceConnection()) {
++    // Closing it would free it under the interface library's own thread.
++    std::ignore = display_.release();
++  }
+ }
+ 
+ bool WaylandConnection::Initialize(bool use_threaded_polling) {
+--- a/ui/ozone/platform/wayland/host/wayland_connection.h
++++ b/ui/ozone/platform/wayland/host/wayland_connection.h
+@@ -331,6 +331,7 @@
+   friend class ToplevelIconManager;
+   friend class WaylandCursorFactory;
+   friend class WaylandDataDeviceManager;
++  friend class WaylandNativeInterface;
+   friend class WaylandOutput;
+   friend class WaylandSeat;
+   friend class WaylandTabletManager;
+--- a/ui/ozone/platform/wayland/host/wayland_subsurface.cc
++++ b/ui/ozone/platform/wayland/host/wayland_subsurface.cc
+@@ -13,6 +13,7 @@
+ #include "ui/ozone/platform/wayland/common/wayland_util.h"
+ #include "ui/ozone/platform/wayland/host/wayland_buffer_manager_host.h"
+ #include "ui/ozone/platform/wayland/host/wayland_connection.h"
++#include "ui/ozone/platform/wayland/host/wayland_native_interface.h"
+ #include "ui/ozone/platform/wayland/host/wayland_window.h"
+ 
+ namespace {
+@@ -97,6 +98,13 @@
+   parent_->subsurface_stack_committed()->Append(this);
+ 
+   CHECK(subsurface_, base::NotFatalUntil::M163);
++  // Krypton: the page's layers stay below the interface module's surfaces.
++  // Chromium orders its layers relative to each other, so this holds for good.
++  if (auto* native_interface = parent_->native_interface();
++      native_interface && native_interface->page_ceiling()) {
++    wl_subsurface_place_below(subsurface_.get(),
++                              native_interface->page_ceiling());
++  }
+   wl_subsurface_set_sync(subsurface_.get());
+ 
+   // Subsurfaces don't need to trap input events. Its display rect is fully
+--- a/ui/ozone/platform/wayland/host/wayland_surface.cc
++++ b/ui/ozone/platform/wayland/host/wayland_surface.cc
+@@ -117,6 +117,8 @@
+   if (!surface_)
+     return false;
+ 
++  wl::MarkBrowserSurface(surface_.get());
++
+   static constexpr wl_surface_listener kSurfaceListener = {
+       .enter = &OnEnter,
+       .leave = &OnLeave,
+--- a/ui/ozone/platform/wayland/host/wayland_toplevel_window.cc
++++ b/ui/ozone/platform/wayland/host/wayland_toplevel_window.cc
+@@ -30,6 +30,7 @@
+ #include "ui/ozone/platform/wayland/host/wayland_data_drag_controller.h"
+ #include "ui/ozone/platform/wayland/host/wayland_event_source.h"
+ #include "ui/ozone/platform/wayland/host/wayland_frame_manager.h"
++#include "ui/ozone/platform/wayland/host/wayland_native_interface.h"
+ #include "ui/ozone/platform/wayland/host/wayland_output.h"
+ #include "ui/ozone/platform/wayland/host/wayland_output_manager.h"
+ #include "ui/ozone/platform/wayland/host/wayland_popup.h"
+@@ -58,13 +59,17 @@
+ 
+ WaylandToplevelWindow::WaylandToplevelWindow(PlatformWindowDelegate* delegate,
+                                              WaylandConnection* connection)
+-    : WaylandWindow(delegate, connection) {
++    : WaylandWindow(delegate, connection),
++      native_interface_(
++          std::make_unique<WaylandNativeInterface>(this, connection)) {
+   // Set a class property key, which allows |this| to be used for interactive
+   // events, e.g. move or resize.
+   SetWmMoveResizeHandler(this, AsWmMoveResizeHandler());
+ }
+ 
+ WaylandToplevelWindow::~WaylandToplevelWindow() {
++  // Krypton: the interface module's popups are children too.
++  native_interface_->Withdraw();
+   // Child popups must be unmapped before `xdg_toplevel_` is destroyed.
+   HideChildPopups();
+ }
+@@ -221,6 +226,10 @@
+   // buffer to the root surface. However, compositors often get it wrong, and it
+   // makes sense only if the xdg_toplevel object is going to be reused, which is
+   // not the case here.
++  //
++  // Krypton: the interface module destroys its popups inside this call and lets
++  // go of the window's objects.
++  native_interface_->Withdraw();
+   xdg_toplevel_.reset();
+   minimize_sync_callback_.reset();
+   fullscreen_sync_callback_.reset();
+@@ -529,6 +538,10 @@
+   return this;
+ }
+ 
++WaylandNativeInterface* WaylandToplevelWindow::native_interface() {
++  return native_interface_.get();
++}
++
+ void WaylandToplevelWindow::UpdateActivationState() {
+   bool prev_is_active = is_active_;
+ 
+@@ -792,7 +805,11 @@
+ }
+ 
+ void WaylandToplevelWindow::HandleSurfaceConfigure(uint32_t serial) {
++  auto weak_this = AsWeakPtr();
+   ProcessPendingConfigureState(serial);
++  if (weak_this) {
++    native_interface_->OnConfigured();
++  }
+ }
+ 
+ void WaylandToplevelWindow::OnSequencePoint(int64_t seq) {
+@@ -811,6 +828,7 @@
+ }
+ 
+ void WaylandToplevelWindow::OnFrameCommitted(int64_t seq) {
++  native_interface_->OnParentCommitted();
+   if (pending_bounds_viz_seq_.has_value() &&
+       (seq == -1 || seq >= *pending_bounds_viz_seq_)) {
+     pending_bounds_viz_seq_.reset();
+@@ -897,8 +915,10 @@
+   // insets, and is never empty. The insets are in UI DIP, so the origin must be
+   // scaled by `ui_scale`.
+   last_sent_geometry_size_dip_ = state.geometry_size_dip;
+-  xdg_toplevel_->SetWindowGeometry(gfx::Rect(
+-      GetWindowGeometryOriginInWaylandDIP(state), state.geometry_size_dip));
++  const gfx::Rect geometry(GetWindowGeometryOriginInWaylandDIP(state),
++                           state.geometry_size_dip);
++  xdg_toplevel_->SetWindowGeometry(geometry);
++  native_interface_->OnGeometrySent(geometry, state.ui_scale);
+ }
+ 
+ void WaylandToplevelWindow::AckConfigure(uint32_t serial) {
+--- a/ui/ozone/platform/wayland/host/wayland_toplevel_window.h
++++ b/ui/ozone/platform/wayland/host/wayland_toplevel_window.h
+@@ -35,6 +35,7 @@
+ namespace ui {
+ 
+ class OrgKdeKwinAppmenu;
++class WaylandNativeInterface;
+ class XdgToplevel;
+ 
+ class WaylandToplevelWindow : public WaylandWindow,
+@@ -62,6 +63,7 @@
+   // WaylandWindow overrides:
+   void UpdateWindowScale(bool update_bounds) override;
+   WaylandToplevelWindow* AsWaylandToplevelWindow() override;
++  WaylandNativeInterface* native_interface() override;
+ 
+   // Configure related:
+   void HandleToplevelConfigure(int32_t width,
+@@ -262,6 +264,9 @@
+ 
+   std::unique_ptr<XdgToplevel> xdg_toplevel_;
+ 
++  // Krypton: lends this window to the interface module.
++  const std::unique_ptr<WaylandNativeInterface> native_interface_;
++
+   // True if it's maximized before requesting the window state change from the
+   // client.
+   bool previously_maximized_ = false;
+--- a/ui/ozone/platform/wayland/host/wayland_window.cc
++++ b/ui/ozone/platform/wayland/host/wayland_window.cc
+@@ -52,6 +52,7 @@
+ #include "ui/ozone/platform/wayland/host/wayland_data_drag_controller.h"
+ #include "ui/ozone/platform/wayland/host/wayland_event_source.h"
+ #include "ui/ozone/platform/wayland/host/wayland_frame_manager.h"
++#include "ui/ozone/platform/wayland/host/wayland_native_interface.h"
+ #include "ui/ozone/platform/wayland/host/wayland_output.h"
+ #include "ui/ozone/platform/wayland/host/wayland_output_manager.h"
+ #include "ui/ozone/platform/wayland/host/wayland_popup.h"
+@@ -246,6 +247,12 @@
+     return;
+   }
+ 
++  // An active bubble gets the window's keys, so an interface library can't.
++  if (auto* native_interface =
++          window ? GetRootParentWindow()->native_interface() : nullptr) {
++    native_interface->TakeNativeInterfaceKeyboard();
++  }
++
+   base::WeakPtr<WaylandWindow> weak_window =
+       window ? window->AsWeakPtr() : nullptr;
+ 
+@@ -385,6 +392,10 @@
+   }
+ }
+ 
++WaylandNativeInterface* WaylandWindow::native_interface() {
++  return nullptr;
++}
++
+ void WaylandWindow::OnKeyboardFocusChanged(bool focused) {
+   if (focus_client_) {
+     focus_client_->OnKeyboardFocusChanged(focused);
+@@ -392,6 +403,12 @@
+ }
+ 
+ void WaylandWindow::OnTextInputFocusChanged(bool focused) {
++  // Krypton: the interface module enables its own text input while it has the
++  // keyboard. The page's focus is reported again when it gives that back.
++  if (auto* native_interface = GetRootParentWindow()->native_interface();
++      focused && native_interface && native_interface->has_keyboard()) {
++    return;
++  }
+   if (focus_client_) {
+     focus_client_->OnTextInputFocusChanged(focused);
+   }
+--- a/ui/ozone/platform/wayland/host/wayland_window.h
++++ b/ui/ozone/platform/wayland/host/wayland_window.h
+@@ -57,6 +57,7 @@
+ class WaylandDataDragController;
+ class WaylandWindowDragController;
+ class WaylandFrameManager;
++class WaylandNativeInterface;
+ class WaylandPopup;
+ class WaylandToplevelWindow;
+ 
+@@ -103,6 +104,10 @@
+   // Returns a WeakPtr to the implementation instance.
+   virtual base::WeakPtr<WaylandWindow> AsWeakPtr() = 0;
+ 
++  // Krypton: what an interface library uses to draw in this window. Null for
++  // windows other than toplevels.
++  virtual WaylandNativeInterface* native_interface();
++
+   WaylandSurface* root_surface() const { return root_surface_.get(); }
+   WaylandSubsurface* primary_subsurface() const {
+     return primary_subsurface_.get();
+--- a/ui/ozone/platform/wayland/ozone_platform_wayland.cc
++++ b/ui/ozone/platform/wayland/ozone_platform_wayland.cc
+@@ -286,6 +286,9 @@
+       use_threaded_polling = drm_node_path.empty();
+     }
+ #endif
++    // Krypton: the interface module reads the same connection from a queue of
++    // its own, which is the case described above.
++    use_threaded_polling = true;
+     if (!connection_->Initialize(use_threaded_polling)) {
+       LOG(ERROR) << "Failed to initialize Wayland platform";
+       return false;
+@@ -402,6 +405,8 @@
+            override_supports_ssd_for_test == SupportsForTest::kNotSet) ||
+           override_supports_ssd_for_test == SupportsForTest::kYes;
+       properties.supports_server_window_menus = connection_->shell();
++      properties.supports_native_interface =
++          connection_->shell() && connection_->subcompositor();
+       properties.supports_overlays =
+           connection_->ShouldUseOverlayDelegation() &&
+           connection_->viewporter();
+--- a/ui/ozone/public/ozone_platform.h
++++ b/ui/ozone/public/ozone_platform.h
+@@ -242,6 +242,9 @@
+     // Linux only, but see a TODO in BrowserDesktopWindowTreeHostLinux.
+     // Determines whether the platform supports the global application menu.
+     bool supports_global_application_menus = false;
++
++    // Krypton: whether toplevel windows have a NativeInterfaceExtension.
++    bool supports_native_interface = false;
+   };
+ 
+   // Corresponds to chrome_browser_main_extra_parts.h.
+--- a/ui/platform_window/BUILD.gn
++++ b/ui/platform_window/BUILD.gn
+@@ -46,6 +46,8 @@
+ 
+   if (is_linux || is_chromeos) {
+     sources += [
++      "extensions/native_interface_extension.cc",
++      "extensions/native_interface_extension.h",
+       "extensions/system_modal_extension.cc",
+       "extensions/system_modal_extension.h",
+       "extensions/wayland_extension.cc",

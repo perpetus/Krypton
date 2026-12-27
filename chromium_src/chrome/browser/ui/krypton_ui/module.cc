@@ -8,6 +8,7 @@
 #include "base/base_paths.h"
 #include "base/check.h"
 #include "base/files/file_path.h"
+#include "base/logging.h"
 #include "base/path_service.h"
 #include "base/strings/stringprintf.h"
 #include "base/trace_event/trace_event.h"
@@ -19,6 +20,12 @@
 
 #if BUILDFLAG(IS_WIN)
 #include <windows.h>
+#endif
+
+#if BUILDFLAG(IS_LINUX)
+#include "chrome/browser/ui/krypton_ui/linux_window.h"
+#include "ui/ozone/public/ozone_platform.h"
+#include "ui/platform_window/extensions/native_interface_extension.h"
 #endif
 
 namespace krypton_ui {
@@ -61,6 +68,14 @@ base::NativeLibrary OpenLibrary(const base::FilePath& path,
 #endif
 }
 
+// A module that is still running may use the browser's connection to the window
+// system from its own threads, so the browser must not close it.
+void KeepWindowSystemConnection() {
+#if BUILDFLAG(IS_LINUX)
+  ui::KeepNativeInterfaceConnection();
+#endif
+}
+
 }  // namespace
 
 Module::Module() = default;
@@ -83,7 +98,11 @@ bool Module::DrawsWindows() {
 #elif BUILDFLAG(IS_WIN) || BUILDFLAG(IS_MAC)
   return Initialize().has_value();
 #else
-  return false;  // native_client_linux.cc can't describe a window yet.
+  // The module draws in Wayland windows only.
+  return ui::OzonePlatform::GetInstance()
+             ->GetPlatformRuntimeProperties()
+             .supports_native_interface &&
+         Initialize().has_value();
 #endif
 }
 
@@ -136,6 +155,7 @@ base::expected<void, std::string> Module::Initialize() {
 #endif
     }
     krypton_launch::MarkLaunch(krypton_launch::kMarkUiLoadEnd);
+    LOG_IF(ERROR, !initialization_error_.empty()) << initialization_error_;
   }
   if (!initialization_error_.empty()) {
     return base::unexpected(initialization_error_);
@@ -157,12 +177,20 @@ base::expected<KrShellUI, std::string> Module::Create(
     return base::unexpected(
         "KryptonUI requires the window's owning UI thread.");
   }
+  uint32_t flags = hosted ? KR_CREATE_HOSTED_SHELL : 0u;
+#if BUILDFLAG(IS_LINUX)
+  // The module copies this description and borrows the objects it names.
+  KrLinuxWindow description =
+      DescribeLinuxWindow(InterfaceOf(window)->GetNativeInterfaceParent());
+  window = &description;
+  flags |= KR_CREATE_LINUX_WINDOW;
+#endif
   const KrCreateParams params{sizeof(KrCreateParams),
                               KR_UI_ABI_VERSION,
                               window,
                               &browser,
                               &initial_theme,
-                              hosted ? KR_CREATE_HOSTED_SHELL : 0u};
+                              flags};
   KrShellUI shell{};
   shell.struct_size = sizeof(shell);
   krypton_launch::MarkLaunch(krypton_launch::kMarkUiCreateBegin);
@@ -211,11 +239,13 @@ base::expected<void, std::string> Module::Shutdown() {
     return base::ok();
   }
   if (shell_count_ != 0) {
+    KeepWindowSystemConnection();
     return base::unexpected("KryptonUI still has live browser windows.");
   }
   shutdown_ = true;
   if (module_ && initialization_error_.empty() &&
       exports_.shutdown() != KR_OK) {
+    KeepWindowSystemConnection();
     return base::unexpected("KryptonUI could not shut down its UI runtime.");
   }
   return base::ok();

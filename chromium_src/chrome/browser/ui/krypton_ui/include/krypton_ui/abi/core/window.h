@@ -16,6 +16,9 @@ enum KrWindowFlags {
       << 4, /* quick window: slim bar only; fixed for the window's lifetime */
   /* The host shows native rows between the top bar and the page. */
   KR_WINDOW_CONTENT_ROWS = 1u << 5,
+  /* An edge of the window lies against another window or the screen's edge.
+   * Its corners are square then, as when it is maximized. */
+  KR_WINDOW_TILED = 1u << 6,
 };
 
 typedef struct KrWindowState {

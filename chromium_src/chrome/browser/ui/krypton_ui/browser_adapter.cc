@@ -153,6 +153,11 @@
 #include "chrome/browser/ui/krypton_ui/native_glass_backdrop.h"
 #endif
 
+#if BUILDFLAG(IS_LINUX)
+#include "chrome/browser/ui/krypton_ui/interface_keyboard.h"
+#include "chrome/browser/ui/views/frame/browser_widget.h"
+#endif
+
 namespace krypton_ui {
 namespace {
 constexpr KrActionId kZoomResetAction = uint64_t{9} << 56;
@@ -812,6 +817,9 @@ base::expected<void, std::string> BrowserAdapter::Attach() {
     }
     return result;
   }
+#if BUILDFLAG(IS_LINUX)
+  interface_keyboard_ = std::make_unique<InterfaceKeyboard>(*view_, session_);
+#endif
   // The layout precedes the tabs, so the first render already uses it.
   multi_page_capable_ = base::FeatureList::IsEnabled(kKryptonMultiPage) &&
                         MultiPageController::HasCompleteModule(session_.api());
@@ -1047,6 +1055,9 @@ void BrowserAdapter::Close() {
   tab_preview_.reset();
 #if BUILDFLAG(IS_WIN)
   glass_.reset();
+#endif
+#if BUILDFLAG(IS_LINUX)
+  interface_keyboard_.reset();
 #endif
   multi_page_.reset();
   tabs_.clear();
@@ -2229,6 +2240,12 @@ uint32_t BrowserAdapter::WindowFlags(std::optional<bool> active) const {
       access && access->fullscreen_controller()->IsTabFullscreen()) {
     flags |= KR_WINDOW_TAB_FULLSCREEN;
   }
+#if BUILDFLAG(IS_LINUX)
+  const auto* frame = hosted_ ? (frame_ ? &*frame_->view_ : nullptr) : &*view_;
+  if (frame && frame->browser_widget() && frame->browser_widget()->tiled()) {
+    flags |= KR_WINDOW_TILED;
+  }
+#endif
   return flags;
 }
 void BrowserAdapter::WindowCommand(uint32_t command) {
@@ -2432,6 +2449,15 @@ void BrowserAdapter::ApplyFrameMaterial(uint64_t generation) {
           HasTransparentFrame(current) != HasTransparentFrame(material);
     }
   }
+#if BUILDFLAG(IS_LINUX)
+  // The frame's outline, and what the window declares opaque, follow the
+  // corners.
+  if (const float radius = WindowCornerRadius();
+      window_corner_radius_ != radius) {
+    window_corner_radius_ = radius;
+    frame_type_changed = true;
+  }
+#endif
   if (paint.SetNativeMaterialActive(HasNativeFrameMaterial(material))) {
     presenter->UpdatePageCornerOverlays();
     presenter->view_->SchedulePaint();
@@ -3518,6 +3544,9 @@ KrBrowser BrowserAdapter::MakeBrowser() {
   };
   BindBrowserServices(host);
   BindLibrary(host);
+#if BUILDFLAG(IS_LINUX)
+  BindLinuxWindow(host);
+#endif
   BindSpaceDraft(host);
   host.multi_page_capabilities = [](void *) noexcept -> uint32_t {
     return base::FeatureList::IsEnabled(kKryptonMultiPage)

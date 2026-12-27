@@ -1,0 +1,31 @@
+# Copyright 2026 The Krypton Authors
+# Use of this source code is governed by the GPL-3.0 license in LICENSE.
+
+assert(is_linux)
+
+# Stands in for libwayland-client's own sources in //third_party/wayland's
+# wayland_client target. Headers, protocol code and wayland-util.c stay
+# Chromium's; only the functions that own the connection come from the system.
+source_set("client_loader") {
+  visibility = [
+    "//third_party/wayland:wayland_client",
+    "//ui/linux:*",
+  ]
+
+  sources = [
+    "client_functions.inc",
+    "client_loader.c",
+    "client_loader.h",
+    "client_thunks.S",
+  ]
+
+  libs = [ "dl" ]
+
+  configs += [
+    "//third_party/wayland:wayland_build_workaround_hide_symbols",
+    "//third_party/wayland:wayland_config",
+  ]
+
+  # For the generated version header that wayland-client-core.h includes.
+  deps = [ "//third_party/wayland:wayland_version_header" ]
+}

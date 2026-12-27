@@ -39,9 +39,27 @@
 #include "ui/aura/window.h"
 #endif
 
+#if BUILDFLAG(IS_LINUX)
+#include "chrome/browser/ui/views/frame/browser_frame_view.h"
+#include "ui/gfx/geometry/rounded_corners_f.h"
+#include "ui/gfx/geometry/skia_conversions.h"
+#include "ui/gfx/scoped_canvas.h"
+#include "ui/views/widget/widget.h"
+#include "ui/views/window/non_client_view.h"
+#endif
+
 namespace krypton_ui {
 
 namespace {
+
+#if BUILDFLAG(IS_LINUX)
+// `view` is a BrowserView. A profile's own one is a child of the window's.
+gfx::RoundedCornersF WindowCornersAround(const views::View& view) {
+  const auto* window = view.GetWidget()->GetTopLevelWidget();
+  const auto* frame = window->non_client_view()->frame_view();
+  return static_cast<const BrowserFrameView*>(frame)->GetWindowRoundedCorners();
+}
+#endif
 
 // Layer's public coordinate conversion omits pixel-canvas subpixel offsets.
 // Include them so the ears use the same device edges as the native page.
@@ -327,6 +345,14 @@ bool NativeBackdrop::Set(const KrWindowBackdrop& backdrop) {
       KR_HAS_FIELD(&backdrop, KrWindowBackdrop, window_material_tint)
           ? backdrop.window_material_tint
           : 0;
+  const float window_corner_radius =
+      KR_HAS_FIELD(&backdrop, KrWindowBackdrop, window_corner_radius)
+          ? backdrop.window_corner_radius
+          : 0;
+  window_corner_radius_ =
+      std::isfinite(window_corner_radius) && window_corner_radius > 0
+          ? window_corner_radius
+          : 0;
   layers_ = std::move(layers);
   grain_ = std::move(grain);
   dirty_ = true;
@@ -385,6 +411,15 @@ void NativeBackdrop::Rebuild(gfx::Size size) const {
 void NativeBackdrop::Paint(gfx::Canvas* canvas, views::View* view) const {
   if (view->size().IsEmpty())
     return;
+#if BUILDFLAG(IS_LINUX)
+  // No system rounds the window's corners here.
+  gfx::ScopedCanvas scoped_canvas(canvas);
+  if (const auto corners = WindowCornersAround(*view); !corners.IsEmpty()) {
+    canvas->sk_canvas()->clipRRect(
+        gfx::RoundedRectFToSkRRect(gfx::RectF(view->GetLocalBounds()), corners),
+        SkClipOp::kIntersect, true);
+  }
+#endif
   if (native_material_active_) {
     canvas->DrawColor(window_material_tint_, SkBlendMode::kSrc);
     return;

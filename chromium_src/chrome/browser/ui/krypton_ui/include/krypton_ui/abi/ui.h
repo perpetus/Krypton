@@ -32,6 +32,7 @@ struct KrImportSource;
 struct KrInboxPreview;
 struct KrInboxTab;
 struct KrLayoutPrefs;
+struct KrLinuxWindow;
 struct KrLibraryItem;
 struct KrLibrarySectionState;
 struct KrLibraryHistoryState;
@@ -443,6 +444,28 @@ typedef struct KrShellUI {
    * changes. */
   KrResult (*set_interface_theme)(void* self,
                                   const struct KrInterfaceTheme* theme);
+  /* Required for KR_LINUX_WINDOW_WAYLAND. Call on the creating UI thread.
+   * NULL is allowed inside a module callback, always detaches and returns
+   * KR_OK. Call it before invalidating a parent or either xdg role. On
+   * return the module has destroyed native popups leaf first, dropped input,
+   * IME and frame requests, and ceased using borrowed parent handles. Chrome
+   * subsurfaces may remain until the next loop turn for the closing animation.
+   * Detaching preserves the model and presentation preference.
+   * Outside module callbacks, publish at first configure before the first
+   * buffer, and on replacement use a newer generation and the original
+   * display. A same-generation record updates geometry and scale. A failed
+   * non-NULL update leaves the previous binding in force. Apply updates to
+   * every live shell sharing the affected native parent. */
+  KrResult (*set_linux_window)(void* self, const struct KrLinuxWindow* window);
+  /* Required for KR_LINUX_WINDOW_WAYLAND. The host took the keyboard back for
+   * one of its own views, such as the page or its find bar. The compositor
+   * sends no event for this, because the parent surface keeps its native focus.
+   * Keys and text input already belong to the host when this is called. Treat
+   * it as a native focus loss: drop CHROME and TEXT_INPUT, disable text input
+   * and end what a focus loss ends. No linux_keyboard_changed(0) is needed in
+   * answer. Ignore an older generation, and a call while the page has the
+   * keyboard. Called outside module callbacks. */
+  void (*linux_keyboard_taken)(void* self, uint64_t generation);
 } KrShellUI;
 
 typedef struct KrCreateParams {
@@ -456,6 +479,15 @@ typedef struct KrCreateParams {
   /* Optional KR_CREATE_* flags. */
   uint32_t flags;
 } KrCreateParams;
+
+/* On Linux, set this in the size-checked flags field and point parent_window
+ * at a const KrLinuxWindow, borrowed for kr_ui_create. Its native parent
+ * objects remain valid until a successful set_linux_window(NULL) or
+ * destroy. Wayland requires the two Linux host callbacks and an out_ui
+ * extent that includes set_linux_window. Without the flag, Linux creation
+ * returns KR_ERR_UNSUPPORTED without dereferencing parent_window.
+ * Windows and macOS retain their existing parent_window types. */
+#define KR_CREATE_LINUX_WINDOW (1u << 1)
 
 /* The shell shares a window whose frame, caption and backdrop belong to
  * another shell. It starts hidden; the host presents it with set_presented. */
