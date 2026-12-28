@@ -177,3 +177,4 @@ krypton/linux/system-wayland-client.patch
 krypton/linux/lend-window-to-interface.patch
 krypton/linux/interface-input.patch
 krypton/linux/window-frame.patch
+krypton/linux/end-wayland-reader.patch

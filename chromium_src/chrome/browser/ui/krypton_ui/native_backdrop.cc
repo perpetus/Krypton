@@ -186,6 +186,11 @@ void PageCornerOverlays::Update(MultiContentsView& contents,
                                 float top_radius,
                                 float bottom_radius) {
   enabled = enabled && !contents.size().IsEmpty();
+#if BUILDFLAG(IS_LINUX)
+  // An overlay can't clear the page where the window's own corner cuts it, so
+  // the page rounds itself there.
+  enabled = enabled && WindowCornersAround(*state_->browser).IsEmpty();
+#endif
   contents.SetKryptonPageCornersOverlaid(enabled);
   if (!enabled) {
     for (auto& tracker : state_->corners) {

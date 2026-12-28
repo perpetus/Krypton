@@ -5,6 +5,7 @@
 
 #include <utility>
 
+#include "base/logging.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/trace_event/trace_event.h"
 #include "chrome/browser/ui/krypton_ui/module.h"
@@ -43,6 +44,7 @@ base::expected<void, std::string> WindowSession::Initialize(
 #endif
   auto created = module_->Create(parent, browser, initial_theme, hosted);
   if (!created.has_value()) {
+    LOG(ERROR) << created.error();
 #if BUILDFLAG(IS_LINUX)
     linux_parent_.reset();
 #endif

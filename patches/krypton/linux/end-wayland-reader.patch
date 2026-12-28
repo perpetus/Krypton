@@ -1,0 +1,106 @@
+End the thread that reads Wayland events while events are still arriving.
+
+The thread waits for the UI thread to dispatch what it read. At exit the UI
+thread joins it and dispatches nothing more, so an event that arrived in between,
+such as the answer to the interface freeing its surfaces, kept both waiting and
+the process never ended. The join also comes before the object is half destroyed.
+
+--- a/ui/events/platform/wayland/wayland_event_watcher.cc
++++ b/ui/events/platform/wayland/wayland_event_watcher.cc
+@@ -6,6 +6,7 @@
+ 
+ #include <wayland-client-core.h>
+ 
++#include <array>
+ #include <cstring>
+ 
+ #include "base/check.h"
+@@ -118,6 +119,15 @@ WaylandEventWatcher::~WaylandEventWatcher() {
+   CHECK(!watching_, base::NotFatalUntil::M163);
+ }
+ 
++void WaylandEventWatcher::StopAndJoin() {
++  // The thread may be waiting for the UI thread, which is here, to dispatch.
++  ui_thread_stopped_.Signal();
++  StopProcessingEvents();
++  if (thread_) {
++    thread_->Stop();
++  }
++}
++
+ void WaylandEventWatcher::SetShutdownCb(
+     base::OnceCallback<void()> shutdown_cb) {
+   CHECK(shutdown_cb_.is_null(), base::NotFatalUntil::M163);
+@@ -281,7 +291,10 @@ void WaylandEventWatcher::WlDisplayDispatchPendingQueue() {
+         &WaylandEventWatcher::WlDisplayDispatchPendingQueueInternal, weak_this_,
+         &event);
+     ui_thread_task_runner_->PostTask(FROM_HERE, std::move(cb));
+-    event.Wait();
++    // A UI thread that is stopping joins this thread and runs no more tasks.
++    std::array<base::WaitableEvent*, 2> dispatched_or_stopped = {
++        &event, &ui_thread_stopped_};
++    base::WaitableEvent::WaitMany(dispatched_or_stopped);
+   } else {
+     WlDisplayDispatchPendingQueueInternal(nullptr);
+   }
+--- a/ui/events/platform/wayland/wayland_event_watcher.h
++++ b/ui/events/platform/wayland/wayland_event_watcher.h
+@@ -11,6 +11,7 @@
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/weak_ptr.h"
+ #include "base/message_loop/message_pump_for_ui.h"
++#include "base/synchronization/waitable_event.h"
+ #include "base/threading/thread_checker.h"
+ 
+ struct wl_display;
+@@ -19,7 +20,6 @@ struct wl_event_queue;
+ namespace base {
+ class Thread;
+ class SingleThreadTaskRunner;
+-class WaitableEvent;
+ }  // namespace base
+ 
+ namespace ui {
+@@ -73,6 +73,10 @@ class WaylandEventWatcher {
+                       wl_event_queue* event_queue,
+                       bool use_threaded_polling);
+ 
++  // Stops polling and joins the polling thread. Every implementation calls it
++  // from its destructor, while the thread can still use all of the object.
++  void StopAndJoin();
++
+   // Starts watching the fd. Returns true on success
+   virtual bool StartWatchingFD(int fd) = 0;
+   // Stops watching the previously passed fd.
+@@ -120,6 +124,9 @@ class WaylandEventWatcher {
+   // Used to verify watching the fd happens on a valid thread.
+   THREAD_CHECKER(thread_checker_);
+ 
++  // Signaled once the UI thread won't dispatch for the polling thread again.
++  base::WaitableEvent ui_thread_stopped_;
++
+   // See the |use_threaded_polling_| and also the comment in the source
+   // file for this header.
+   std::unique_ptr<base::Thread> thread_;
+--- a/ui/events/platform/wayland/wayland_event_watcher_fdwatch.cc
++++ b/ui/events/platform/wayland/wayland_event_watcher_fdwatch.cc
+@@ -17,7 +17,7 @@ WaylandEventWatcherFdWatch::WaylandEventWatcherFdWatch(
+       controller_(FROM_HERE) {}
+ 
+ WaylandEventWatcherFdWatch::~WaylandEventWatcherFdWatch() {
+-  StopProcessingEvents();
++  StopAndJoin();
+ }
+ 
+ bool WaylandEventWatcherFdWatch::StartWatchingFD(int fd) {
+--- a/ui/events/platform/wayland/wayland_event_watcher_glib.cc
++++ b/ui/events/platform/wayland/wayland_event_watcher_glib.cc
+@@ -78,7 +78,7 @@ WaylandEventWatcherGlib::WaylandEventWatcherGlib(wl_display* display,
+     : WaylandEventWatcher(display, event_queue, use_threaded_polling) {}
+ 
+ WaylandEventWatcherGlib::~WaylandEventWatcherGlib() {
+-  StopProcessingEvents();
++  StopAndJoin();
+ }
+ 
+ bool WaylandEventWatcherGlib::StartWatchingFD(int fd) {
