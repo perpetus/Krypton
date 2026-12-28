@@ -1,0 +1,50 @@
+Skip outputs that the interface bound when a surface enters or leaves one.
+
+The compositor reports every output object of the connection. Reading the
+interface's objects as Chromium's own is a read of unrelated memory, wrote a
+crash report at each start and could pick the wrong screen's scale.
+
+--- a/ui/ozone/platform/wayland/host/wayland_surface.cc
++++ b/ui/ozone/platform/wayland/host/wayland_surface.cc
+@@ -868,17 +868,17 @@ void WaylandSurface::OnEnter(void* data,
+     return;
+   }
+ 
+-  auto* wayland_output =
+-      static_cast<WaylandOutput*>(wl_output_get_user_data(output));
+-
+-  CHECK_NE(self->connection_->wayland_output_manager()->GetOutput(
+-               wayland_output->output_id()),
+-           nullptr, base::NotFatalUntil::M163);
++  // The interface binds the outputs for itself on this connection. The
++  // compositor names those objects too, and their user data isn't ours.
++  const WaylandOutput::Id output_id =
++      self->connection_->wayland_output_manager()->GetOutputId(output);
++  if (output_id == 0) {
++    return;
++  }
+ 
+-  if (auto it = std::ranges::find(self->entered_outputs_,
+-                                  wayland_output->output_id());
++  if (auto it = std::ranges::find(self->entered_outputs_, output_id);
+       it == self->entered_outputs_.end()) {
+-    self->entered_outputs_.emplace_back(wayland_output->output_id());
++    self->entered_outputs_.emplace_back(output_id);
+   }
+ 
+   if (self->root_window_) {
+@@ -899,9 +899,11 @@ void WaylandSurface::OnLeave(void* data,
+     return;
+   }
+ 
+-  auto* wayland_output =
+-      static_cast<WaylandOutput*>(wl_output_get_user_data(output));
+-  self->RemoveEnteredOutput(wayland_output->output_id());
++  const WaylandOutput::Id output_id =
++      self->connection_->wayland_output_manager()->GetOutputId(output);
++  if (output_id != 0) {
++    self->RemoveEnteredOutput(output_id);
++  }
+ }
+ 
+ // static
