@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include "build/build_config.h"
 #include "chrome/browser/ui/krypton_ui/essential_prefs.h"
 #include "chrome/browser/ui/krypton_ui/interface_theme.h"
 #include "chrome/browser/ui/krypton_ui/workspace_prefs.h"
@@ -19,6 +20,12 @@ constexpr char kWorkspaceSwipeDefaultsVersionPref[] =
     "krypton_ui.workspace_swipe_defaults_version";
 constexpr int kWorkspaceSwipeDefaultsVersion = 1;
 constexpr char kFramelessMigratedPref[] = "krypton_ui.frameless_migrated";
+// Linux desktops ask the user before a program gets a system-wide shortcut.
+// That question should come from turning the shortcut on, not from the first
+// start.
+constexpr int kDefaultLayoutFlags =
+    KR_LAYOUT_WORKSPACE_SWIPE | KR_LAYOUT_MINIMAL_MARGINS |
+    (BUILDFLAG(IS_LINUX) ? KR_LAYOUT_QUICK_WINDOW_GLOBAL_SHORTCUT_OFF : 0);
 }  // namespace
 
 void RegisterShortcutLocalState(PrefRegistrySimple* registry) {
@@ -36,8 +43,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterBooleanPref(kGlancePromptAnsweredPref, false);
   registry->RegisterIntegerPref(kQuickWindowWidthPref, 1200);
   registry->RegisterIntegerPref(kQuickWindowHeightPref, 800);
-  registry->RegisterIntegerPref(
-      kLayoutFlagsPref, KR_LAYOUT_WORKSPACE_SWIPE | KR_LAYOUT_MINIMAL_MARGINS);
+  registry->RegisterIntegerPref(kLayoutFlagsPref, kDefaultLayoutFlags);
   registry->RegisterIntegerPref(kWorkspaceSwipeDefaultsVersionPref, 0);
   registry->RegisterBooleanPref(kFramelessMigratedPref, false);
   // Zero leaves the width to KryptonUI's default.

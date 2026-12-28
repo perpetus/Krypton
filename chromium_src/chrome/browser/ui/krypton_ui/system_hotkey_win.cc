@@ -20,7 +20,7 @@ class SystemHotkeyWin final : public SystemHotkey {
       : pressed_(std::move(pressed)) {}
   ~SystemHotkeyWin() override { Unregister(); }
 
-  bool Register(const ui::Accelerator& shortcut) override {
+  bool Register(const ui::Accelerator& shortcut, gfx::NativeWindow) override {
     int modifiers = MOD_NOREPEAT;
     modifiers |= shortcut.IsAltDown() ? MOD_ALT : 0;
     modifiers |= shortcut.IsCtrlDown() ? MOD_CONTROL : 0;

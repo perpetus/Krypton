@@ -169,6 +169,7 @@ class QuickWindowHotkey {
   void Update(BrowserAdapter& owner,
               Profile& profile,
               std::optional<ui::Accelerator> binding,
+              gfx::NativeWindow window,
               bool active) {
     if (active || !owner_) {
       owner_ = owner.GetWeakPtr();
@@ -189,7 +190,7 @@ class QuickWindowHotkey {
       hotkey_ = SystemHotkey::Create(base::BindRepeating(
           &QuickWindowHotkey::OnPressed, base::Unretained(this)));
     }
-    if (!hotkey_->Register(*binding_) && !failure_logged_) {
+    if (!hotkey_->Register(*binding_, window) && !failure_logged_) {
       LOG(WARNING) << "The system-wide Quick window shortcut is unavailable.";
       failure_logged_ = true;
     }
@@ -199,7 +200,6 @@ class QuickWindowHotkey {
     if (owner_.get() != &owner) {
       return false;
     }
-    Unregister();
     binding_.reset();
     owner_.reset();
     profile_path_.clear();
@@ -559,7 +559,7 @@ void BrowserAdapter::UpdateQuickWindowShortcut(std::optional<bool> active) {
       view_->GetAcceleratorForCommandId(kShortcutQuickWindow, &accelerator);
   Hotkey().Update(*this, profile,
                   enabled ? std::make_optional(accelerator) : std::nullopt,
-                  *active);
+                  view_->GetNativeWindow(), *active);
 }
 
 void BrowserAdapter::ReleaseQuickWindowShortcut() {

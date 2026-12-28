@@ -13,8 +13,7 @@
 namespace krypton_ui {
 namespace {
 
-// macOS and X11 let a program take a shortcut. On Wayland the user assigns keys
-// to a program's commands in the desktop's own settings, so registering fails.
+// macOS lets a program take a shortcut without asking the user.
 class SystemHotkeyOther final : public SystemHotkey,
                                 public ui::GlobalAcceleratorListener::Observer {
  public:
@@ -23,10 +22,9 @@ class SystemHotkeyOther final : public SystemHotkey,
   ~SystemHotkeyOther() override { Unregister(); }
 
   // SystemHotkey:
-  bool Register(const ui::Accelerator& shortcut) override {
+  bool Register(const ui::Accelerator& shortcut, gfx::NativeWindow) override {
     auto* listener = ui::GlobalAcceleratorListener::GetInstance();
-    if (!listener || listener->IsRegistrationHandledExternally() ||
-        !listener->RegisterAccelerator(shortcut, this)) {
+    if (!listener || !listener->RegisterAccelerator(shortcut, this)) {
       return false;
     }
     registered_ = shortcut;

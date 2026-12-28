@@ -1114,7 +1114,6 @@ source_set("native_windows") {
     } else {
       sources += [
         "browser_icon_other.cc",
-        "system_hotkey_other.cc",
       ]
       deps += [ "//ui/base/accelerators/global_accelerator_listener" ]
     }
@@ -1126,8 +1125,10 @@ source_set("native_windows") {
         "interface_keyboard.cc",
         "interface_keyboard.h",
         "native_window_linux.cc",
+        "system_hotkey_linux.cc",
       ]
       deps += [
+        "//extensions/browser",
         "//ui/base:buildflags",
         "//ui/events/ozone/layout",
         "//ui/platform_window",
@@ -1138,6 +1139,7 @@ source_set("native_windows") {
       sources += [
         "download_files_mac.mm",
         "native_window_mac.mm",
+        "system_hotkey_other.cc",
       ]
       frameworks = [
         "AppKit.framework",

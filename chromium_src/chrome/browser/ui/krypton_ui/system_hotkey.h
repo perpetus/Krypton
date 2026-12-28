@@ -7,6 +7,7 @@
 #include <memory>
 
 #include "base/functional/callback_forward.h"
+#include "ui/gfx/native_ui_types.h"
 
 namespace ui {
 class Accelerator;
@@ -22,8 +23,10 @@ class SystemHotkey {
   virtual ~SystemHotkey() = default;
 
   // Returns false if the system refused it, usually because another program
-  // has it. Unregister the previous shortcut first.
-  [[nodiscard]] virtual bool Register(const ui::Accelerator& shortcut) = 0;
+  // has it. Unregister the previous shortcut first. A desktop that asks the
+  // user does so over `window`, which may be null.
+  [[nodiscard]] virtual bool Register(const ui::Accelerator& shortcut,
+                                      gfx::NativeWindow window) = 0;
   virtual void Unregister() = 0;
 };
 
