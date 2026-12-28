@@ -13,6 +13,12 @@ import("//build/buildflag_header.gni")
 import("//build/config/ui.gni")
 import("//chrome/browser/ui/krypton_ui/features.gni")
 
+# The interface is a separately loaded module, so its functions aren't in the
+# table of valid targets that indirect calls are checked against on some
+# platforms. Every target that calls the interface needs this config. It's empty
+# where that check is off.
+module_caller_configs = [ "//build/config/sanitizers:cfi_icall_disable" ]
+
 # A private, statically linked Google Zucchini tool for the native updater.
 # Reuse the browser's configured libraries without rebuilding the browser.
 if (is_win) {
@@ -94,6 +100,7 @@ if (krypton_ui_enabled) {
 }
 
 source_set("privacy_features_bridge") {
+  configs += module_caller_configs
   sources = [
     "privacy_features_bridge.cc",
     "privacy_features_bridge.h",
@@ -148,6 +155,7 @@ test("krypton_omnibox_tests") {
 }
 
 source_set("runtime_contract") {
+  configs += module_caller_configs
   sources = [
     "multi_page_protocol.cc",
     "multi_page_protocol.h",
@@ -159,6 +167,7 @@ source_set("runtime_contract") {
 }
 
 source_set("runtime") {
+  configs += module_caller_configs
   sources = []
   public_deps = [ ":buildflags" ]
   if (krypton_ui_enabled) {
@@ -219,6 +228,7 @@ source_set("unit_tests") {
 }
 
 source_set("window_core") {
+  configs += module_caller_configs
   sources = []
   public_deps = [ ":runtime" ]
   if (krypton_ui_enabled) {
@@ -291,6 +301,7 @@ test("krypton_ui_backdrop_tests") {
 
 source_set("menu_snapshot") {
   testonly = true
+  configs += module_caller_configs
   sources = [
     "menu_model_snapshot.cc",
     "menu_model_snapshot.h",
@@ -307,6 +318,7 @@ source_set("menu_snapshot") {
 }
 
 source_set("workspace_models") {
+  configs += module_caller_configs
   sources = [
     "appearance_prefs.cc",
     "browser_service_model.cc",
@@ -656,6 +668,7 @@ if (krypton_ui_enabled) {
 }
 
 source_set("native_windows") {
+  configs += module_caller_configs
   sources = []
   public_deps = [ ":native_headers" ]
   if (krypton_ui_enabled) {
