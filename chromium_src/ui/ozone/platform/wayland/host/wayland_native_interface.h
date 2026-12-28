@@ -12,13 +12,16 @@
 #include "base/observer_list.h"
 #include "ui/events/keycodes/dom/dom_code.h"
 #include "ui/gfx/geometry/rect.h"
+#include "ui/gfx/geometry/vector2d_f.h"
 #include "ui/ozone/platform/wayland/common/wayland_object.h"
 #include "ui/platform_window/extensions/native_interface_extension.h"
 
 namespace ui {
 
+class KeyEvent;
 class WaylandConnection;
 class WaylandToplevelWindow;
+class WaylandWindow;
 
 // The part of a toplevel window that an interface library draws in: its lent
 // Wayland objects, the order of page and interface surfaces, commits between
@@ -48,9 +51,17 @@ class WaylandNativeInterface final : public NativeInterfaceExtension {
   // Whether the library, not the browser, receives this window's keys and text.
   bool has_keyboard() const { return !!keyboard_owner_; }
 
-  // Whether the browser should handle this key event. It handles the release
-  // of a key exactly when it handled the press.
-  bool AcceptsPageKey(DomCode code, bool pressed, bool repeat);
+  // Whether the browser should handle this key event. While the page has the
+  // keyboard, the library can use a press up first. The browser handles the
+  // release of a key exactly when it handled the press. The library's answer to
+  // a key can end the window, and this object with it.
+  bool AcceptsPageKey(const KeyEvent& event);
+
+  // The window that `surface`, one of a library's, is part of, or null. Sets
+  // `origin` to where it starts on the window's own surface.
+  static WaylandWindow* FindWindow(WaylandConnection* connection,
+                                   wl_surface* surface,
+                                   gfx::Vector2dF& origin);
 
   // A surface of the library took a pointer press. Ends what a press elsewhere
   // in the browser ends: its own open menus and bubbles.
@@ -72,6 +83,7 @@ class WaylandNativeInterface final : public NativeInterfaceExtension {
   void NotifyParentChanged();
   void CommitParent();
   void SetKeyboardOwner(Observer* owner);
+  bool OfferKey(const KeyEvent& event);
 
   const raw_ptr<WaylandToplevelWindow> window_;
   const raw_ptr<WaylandConnection> connection_;

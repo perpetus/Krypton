@@ -206,13 +206,19 @@ source_set("runtime") {
       sources += [ "native_client_win.cc" ]
     } else if (is_linux) {
       sources += [
+        "linux_host.cc",
+        "linux_host.h",
         "linux_window.cc",
         "linux_window.h",
         "native_client_linux.cc",
       ]
-      public_deps += [ "//ui/gfx/geometry" ]
+      public_deps += [
+        "//ui/base/clipboard",
+        "//ui/gfx/geometry",
+      ]
       deps += [
         "//ui/aura",
+        "//ui/linux:linux_ui",
         "//ui/ozone",
         "//ui/platform_window",
       ]
@@ -263,6 +269,7 @@ source_set("window_core") {
         "linux_parent.h",
       ]
       public_deps += [ "//ui/platform_window" ]
+      deps = [ "//ui/events" ]
     }
   }
 }

@@ -85,6 +85,69 @@ typedef struct KrLinuxKeyPress {
   uint32_t keysym; /* XKB fallback when evdev_code is zero */
 } KrLinuxKeyPress;
 
+/* Keys that can act on the window while the page has the keyboard. */
+typedef enum KrLinuxWindowKey {
+  KR_LINUX_WINDOW_KEY_CONTROL = 1,
+  KR_LINUX_WINDOW_KEY_TAB = 2,
+  KR_LINUX_WINDOW_KEY_ENTER = 3,
+  KR_LINUX_WINDOW_KEY_ESCAPE = 4,
+  KR_LINUX_WINDOW_KEY_F6 = 5,
+  KR_LINUX_WINDOW_KEY_LEFT = 6,
+  KR_LINUX_WINDOW_KEY_RIGHT = 7,
+  KR_LINUX_WINDOW_KEY_UP = 8,
+  KR_LINUX_WINDOW_KEY_DOWN = 9
+} KrLinuxWindowKey;
+
+/* `text.data` is NULL when the clipboard holds no text or its owner didn't
+ * answer. Valid for the length of the call. */
+typedef void(KR_UI_CALL* KrLinuxTextFn)(void* context, KrStr text);
+
+/* What a Linux host does for the module's whole process. A compositor may tell
+ * only one wl_data_device of a client about the clipboard and about drags, and
+ * pages need that one. So a module with this record creates none of its own.
+ * UI thread only, until kr_ui_shutdown returns. */
+typedef struct KrLinuxHost {
+  size_t struct_size;
+  void* self;
+  /* Differs after every change of the clipboard. Zero while it has no text. */
+  uint64_t(KR_UI_CALL* clipboard_revision)(void* self);
+  /* Calls `receive` once, during this call or later. The program that owns the
+   * clipboard can take its time, so the host never waits for it. */
+  void(KR_UI_CALL* read_clipboard_text)(void* self,
+                                        KrLinuxTextFn receive,
+                                        void* context);
+  void(KR_UI_CALL* write_clipboard_text)(void* self, KrStr text);
+} KrLinuxHost;
+
+/* What a Linux host asks of the module. `shell` is KrShellUI.self. */
+typedef struct KrLinuxModule {
+  size_t struct_size;
+  /* Offers a key before the page and the browser's shortcuts get it: presses
+   * while the page has the keyboard, and every release. `key` is a
+   * KrLinuxWindowKey and `flags` are KrLinuxKeyFlags. True uses a press up,
+   * with its repeats and its release. The result for a release is ignored. */
+  bool(KR_UI_CALL* window_key)(void* shell,
+                               uint32_t key,
+                               uint32_t flags,
+                               bool pressed);
+  /* Where one of the module's surfaces starts on `wayland_surface`, in its
+   * logical pixels. The host needs it for a drag over that surface. False when
+   * the surface isn't part of the shell's window. */
+  bool(KR_UI_CALL* surface_origin)(void* shell,
+                                   void* surface, /* wl_surface* */
+                                   float* x,
+                                   float* y);
+  /* Whether the desktop asks programs for less motion. */
+  void(KR_UI_CALL* set_reduced_motion)(bool reduced);
+} KrLinuxModule;
+
+/* Optional export. Call it once, before the first kr_ui_create. The module
+ * copies `host` and fills the part of `module` that struct_size covers. */
+KR_UI_API KrResult KR_UI_CALL kr_ui_connect_linux(const KrLinuxHost* host,
+                                                  KrLinuxModule* module);
+typedef KrResult(KR_UI_CALL* KrUiConnectLinuxFn)(const KrLinuxHost* host,
+                                                 KrLinuxModule* module);
+
 #ifdef __cplusplus
 } /* extern "C" */
 #endif

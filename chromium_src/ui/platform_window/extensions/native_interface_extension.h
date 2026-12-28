@@ -5,11 +5,13 @@
 #define UI_PLATFORM_WINDOW_EXTENSIONS_NATIVE_INTERFACE_EXTENSION_H_
 
 #include <cstdint>
+#include <optional>
 
 #include "base/component_export.h"
 #include "base/memory/raw_ptr_exclusion.h"
 #include "base/observer_list_types.h"
 #include "ui/gfx/geometry/rect.h"
+#include "ui/gfx/geometry/vector2d_f.h"
 
 struct wl_display;
 struct wl_surface;
@@ -18,6 +20,7 @@ struct xdg_toplevel;
 
 namespace ui {
 
+class KeyEvent;
 class PlatformWindow;
 
 // A window's own Wayland objects, lent to an interface library that draws
@@ -73,6 +76,15 @@ class COMPONENT_EXPORT(PLATFORM_WINDOW) NativeInterfaceExtension {
     // The window is going away, after it told that the parent is gone. The
     // observer must not touch it again, not even to remove itself.
     virtual void OnNativeInterfaceDestroying() = 0;
+    // A press that the page is about to get, or any release. True uses a press
+    // up, and the page then gets neither its repeats nor its release. The
+    // result for a release is ignored. The window can be gone afterwards.
+    virtual bool OnNativeInterfaceKey(const KeyEvent& event) = 0;
+    // Where `surface`, one of the library's, starts on the window's own
+    // surface, in that surface's logical pixels. Empty when it isn't part of
+    // the window.
+    virtual std::optional<gfx::Vector2dF> FindNativeInterfaceSurface(
+        wl_surface* surface) = 0;
   };
 
   // Observers aren't told about the present state; GetNativeInterfaceParent()

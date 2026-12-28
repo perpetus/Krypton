@@ -3,25 +3,82 @@
 
 #include "chrome/browser/ui/krypton_ui/linux_parent.h"
 
+#include <utility>
+
 #include "base/functional/bind.h"
 #include "base/location.h"
 #include "base/logging.h"
 #include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/ui/krypton_ui/linux_window.h"
+#include "chrome/browser/ui/krypton_ui/module.h"
 #include "krypton_ui/abi/linux.h"
+#include "ui/events/event.h"
+#include "ui/events/event_constants.h"
+#include "ui/events/keycodes/keyboard_codes.h"
+#include "ui/events/types/event_type.h"
 
 namespace krypton_ui {
+namespace {
+
+// Empty for the keys that never act on the window.
+std::optional<KrLinuxWindowKey> WindowKeyOf(ui::KeyboardCode code) {
+  switch (code) {
+    case ui::VKEY_CONTROL:
+    case ui::VKEY_LCONTROL:
+    case ui::VKEY_RCONTROL:
+      return KR_LINUX_WINDOW_KEY_CONTROL;
+    case ui::VKEY_TAB:
+      return KR_LINUX_WINDOW_KEY_TAB;
+    case ui::VKEY_RETURN:
+      return KR_LINUX_WINDOW_KEY_ENTER;
+    case ui::VKEY_ESCAPE:
+      return KR_LINUX_WINDOW_KEY_ESCAPE;
+    case ui::VKEY_F6:
+      return KR_LINUX_WINDOW_KEY_F6;
+    case ui::VKEY_LEFT:
+      return KR_LINUX_WINDOW_KEY_LEFT;
+    case ui::VKEY_RIGHT:
+      return KR_LINUX_WINDOW_KEY_RIGHT;
+    case ui::VKEY_UP:
+      return KR_LINUX_WINDOW_KEY_UP;
+    case ui::VKEY_DOWN:
+      return KR_LINUX_WINDOW_KEY_DOWN;
+    default:
+      return std::nullopt;
+  }
+}
+
+uint32_t KeyFlagsOf(int event_flags) {
+  uint32_t flags = 0;
+  for (const auto& [event_flag, flag] :
+       {std::pair(ui::EF_SHIFT_DOWN, KR_LINUX_KEY_SHIFT),
+        std::pair(ui::EF_CONTROL_DOWN, KR_LINUX_KEY_CONTROL),
+        std::pair(ui::EF_ALT_DOWN, KR_LINUX_KEY_ALT),
+        std::pair(ui::EF_COMMAND_DOWN, KR_LINUX_KEY_SUPER),
+        std::pair(ui::EF_ALTGR_DOWN, KR_LINUX_KEY_ALT_GRAPH),
+        std::pair(ui::EF_IS_REPEAT, KR_LINUX_KEY_REPEAT)}) {
+    if (event_flags & event_flag) {
+      flags |= flag;
+    }
+  }
+  return flags;
+}
+
+}  // namespace
 
 // static
 std::unique_ptr<LinuxParent> LinuxParent::Create(const void* window,
-                                                 const KrShellUI& shell) {
+                                                 const KrShellUI& shell,
+                                                 const Module& module) {
   auto* interface = InterfaceOf(window);
-  return interface ? std::make_unique<LinuxParent>(*interface, shell) : nullptr;
+  return interface ? std::make_unique<LinuxParent>(*interface, shell, module)
+                   : nullptr;
 }
 
 LinuxParent::LinuxParent(ui::NativeInterfaceExtension& window,
-                         const KrShellUI& shell)
-    : window_(&window), shell_(shell) {
+                         const KrShellUI& shell,
+                         const Module& module)
+    : window_(&window), shell_(shell), module_(module) {
   window_->AddNativeInterfaceObserver(this);
 }
 
@@ -80,6 +137,26 @@ void LinuxParent::OnNativeInterfaceKeyboardTaken(uint64_t generation) {
 
 void LinuxParent::OnNativeInterfaceDestroying() {
   window_ = nullptr;
+}
+
+bool LinuxParent::OnNativeInterfaceKey(const ui::KeyEvent& event) {
+  const auto key = WindowKeyOf(event.key_code());
+  const auto window_key = module_->linux_services().window_key;
+  return key && window_key && shell_->self &&
+         window_key(shell_->self, *key, KeyFlagsOf(event.flags()),
+                    event.type() == ui::EventType::kKeyPressed);
+}
+
+std::optional<gfx::Vector2dF> LinuxParent::FindNativeInterfaceSurface(
+    wl_surface* surface) {
+  const auto surface_origin = module_->linux_services().surface_origin;
+  float x = 0;
+  float y = 0;
+  if (!surface_origin || !shell_->self ||
+      !surface_origin(shell_->self, surface, &x, &y)) {
+    return std::nullopt;
+  }
+  return gfx::Vector2dF(x, y);
 }
 
 void LinuxParent::NotifyKeyboardTaken(uint64_t generation) {

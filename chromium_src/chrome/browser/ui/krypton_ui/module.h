@@ -5,19 +5,29 @@
 #define CHROME_BROWSER_UI_KRYPTON_UI_MODULE_H_
 
 #include <cstddef>
+#include <memory>
 #include <string>
 
 #include "base/native_library.h"
 #include "base/no_destructor.h"
 #include "base/sequence_checker.h"
 #include "base/types/expected.h"
+#include "build/build_config.h"
 #include "chrome/browser/ui/krypton_ui/runtime_exports.h"
+
+#if BUILDFLAG(IS_LINUX)
+#include "krypton_ui/abi/linux.h"
+#endif
 
 namespace base {
 class FilePath;
 }
 
 namespace krypton_ui {
+
+#if BUILDFLAG(IS_LINUX)
+class LinuxHost;
+#endif
 
 // Process-lifetime loader. The interface owns process-global objects whose code
 // must remain mapped even after the last browser window closes.
@@ -48,6 +58,12 @@ class Module {
       bool hosted = false);
   void Destroy(KrShellUI& shell);
 
+#if BUILDFLAG(IS_LINUX)
+  // What the loaded module does for every window. A function that it doesn't
+  // have is null.
+  [[nodiscard]] const KrLinuxModule& linux_services() const;
+#endif
+
   // Terminal; call once at UI-thread shutdown, never on an ordinary close.
   [[nodiscard]] base::expected<void, std::string> Shutdown();
 
@@ -55,7 +71,7 @@ class Module {
   friend class base::NoDestructor<Module>;
   friend class ModuleTest;
   Module();
-  ~Module() = default;
+  ~Module();
 
   // Returns an error, or an empty string once the module's exports are ready.
   [[nodiscard]] std::string Load(const base::FilePath& path);
@@ -63,6 +79,9 @@ class Module {
   // Intentionally not ScopedNativeLibrary: this module cannot be unloaded.
   base::NativeLibrary module_ = nullptr;
   RuntimeExports exports_;
+#if BUILDFLAG(IS_LINUX)
+  std::unique_ptr<LinuxHost> linux_host_;
+#endif
   std::string initialization_error_;
   size_t shell_count_ = 0;
   bool legacy_ = false;

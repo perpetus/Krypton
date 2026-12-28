@@ -5,6 +5,76 @@ client of the seat, the browser included. The browser ignores them, except that 
 press there closes its own menus and bubbles, as a press elsewhere in the window
 does, and is the newest press for a move or a menu.
 
+The interface can use up a key while the page has the keyboard, which is how
+the tab switcher works. A drag goes on over the interface's surfaces in the
+window's own coordinates.
+
+--- a/ui/ozone/platform/wayland/host/wayland_data_device.cc
++++ b/ui/ozone/platform/wayland/host/wayland_data_device.cc
+@@ -20,6 +20,7 @@
+ #include "ui/ozone/platform/wayland/host/wayland_data_offer.h"
+ #include "ui/ozone/platform/wayland/host/wayland_data_source.h"
+ #include "ui/ozone/platform/wayland/host/wayland_exchange_data_provider.h"
++#include "ui/ozone/platform/wayland/host/wayland_native_interface.h"
+ #include "ui/ozone/platform/wayland/host/wayland_window.h"
+ 
+ namespace ui {
+@@ -101,6 +102,13 @@ void WaylandDataDevice::OnEnter(void* data,
+                                 wl_data_offer* offer) {
+   auto* self = static_cast<WaylandDataDevice*>(data);
+   WaylandWindow* window = wl::RootWindowFromWlSurface(surface);
++  // Krypton: a drag goes on over the interface module's surfaces, which are
++  // part of the window.
++  self->drag_origin_ = {};
++  if (wl::IsInterfaceSurface(surface)) {
++    window = WaylandNativeInterface::FindWindow(self->connection(), surface,
++                                                self->drag_origin_);
++  }
+ 
+   // During Chrome's tab dragging, when a browser window is quickly snapped in
+   // and out, it might get destroyed before the wl_data_device::enter event is
+@@ -124,7 +132,9 @@ void WaylandDataDevice::OnEnter(void* data,
+   self->drag_delegate_->OnDragOffer(std::move(self->new_offer_));
+ 
+   self->drag_delegate_->OnDragEnter(
+-      window, gfx::PointF(wl_fixed_to_double(x), wl_fixed_to_double(y)),
++      window,
++      gfx::PointF(wl_fixed_to_double(x), wl_fixed_to_double(y)) +
++          self->drag_origin_,
+       timestamp, serial);
+ 
+   self->connection()->Flush();
+@@ -138,7 +148,8 @@ void WaylandDataDevice::OnMotion(void* data,
+   auto* self = static_cast<WaylandDataDevice*>(data);
+   if (self->drag_delegate_) {
+     self->drag_delegate_->OnDragMotion(
+-        gfx::PointF(wl_fixed_to_double(x), wl_fixed_to_double(y)),
++        gfx::PointF(wl_fixed_to_double(x), wl_fixed_to_double(y)) +
++            self->drag_origin_,
+         wl::EventMillisecondsToTimeTicks(time));
+   }
+ }
+--- a/ui/ozone/platform/wayland/host/wayland_data_device.h
++++ b/ui/ozone/platform/wayland/host/wayland_data_device.h
+@@ -12,6 +12,7 @@
+ #include "base/files/scoped_file.h"
+ #include "base/gtest_prod_util.h"
+ #include "base/memory/raw_ptr.h"
++#include "ui/gfx/geometry/vector2d_f.h"
+ #include "ui/ozone/platform/wayland/common/wayland_object.h"
+ #include "ui/ozone/platform/wayland/host/wayland_data_device_base.h"
+ #include "ui/ozone/platform/wayland/host/wayland_data_source.h"
+@@ -125,6 +126,10 @@ class WaylandDataDevice : public WaylandDataDeviceBase {
+ 
+   raw_ptr<DragDelegate> drag_delegate_ = nullptr;
+ 
++  // Krypton: where the surface under the drag starts on its window's own
++  // surface. Only the interface module's surfaces start elsewhere.
++  gfx::Vector2dF drag_origin_;
++
+   // There are two separate data offers at a time, the drag offer and the
+   // selection offer, each with independent lifetimes. When we receive a new
+   // offer, it is not immediately possible to know whether the new offer is
 --- a/ui/ozone/platform/wayland/host/wayland_event_source.cc
 +++ b/ui/ozone/platform/wayland/host/wayland_event_source.cc
 @@ -42,6 +42,7 @@
@@ -15,17 +85,19 @@ does, and is the newest press for a move or a menu.
  #include "ui/ozone/platform/wayland/host/wayland_tablet_tool.h"
  #include "ui/ozone/platform/wayland/host/wayland_window.h"
  #include "ui/ozone/platform/wayland/host/wayland_window_drag_controller.h"
-@@ -279,6 +280,15 @@
+@@ -279,6 +280,17 @@ uint32_t WaylandEventSource::OnKeyboardKeyEvent(
      return POST_DISPATCH_STOP_PROPAGATION;
    }
  
 +  // Krypton: the compositor sends the window's keys to the browser even while
-+  // the interface module has the keyboard.
-+  if (auto* native_interface = focus->GetRootParentWindow()->native_interface();
-+      native_interface &&
-+      !native_interface->AcceptsPageKey(
-+          dom_code, type == EventType::kKeyPressed, repeat)) {
-+    return POST_DISPATCH_STOP_PROPAGATION;
++  // the interface module has the keyboard, and the module can use some up while
++  // it hasn't. What the module does with one can end the window.
++  if (auto* native_interface =
++          focus->GetRootParentWindow()->native_interface()) {
++    const base::WeakPtr<WaylandWindow> live_focus = focus->AsWeakPtr();
++    if (!native_interface->AcceptsPageKey(event) || !live_focus) {
++      return POST_DISPATCH_STOP_PROPAGATION;
++    }
 +  }
 +
    Event::DispatcherApi(&event).set_target(focus);
@@ -49,7 +121,7 @@ does, and is the newest press for a move or a menu.
  #include "ui/ozone/platform/wayland/host/wayland_serial_tracker.h"
  #include "ui/ozone/platform/wayland/host/wayland_window.h"
  #include "ui/ozone/platform/wayland/host/wayland_window_drag_controller.h"
-@@ -79,6 +81,13 @@
+@@ -79,6 +81,13 @@ void WaylandPointer::OnEnter(void* data,
    const auto timestamp = EventTimeForNow();
    auto* self = static_cast<WaylandPointer*>(data);
  
@@ -63,7 +135,7 @@ does, and is the newest press for a move or a menu.
    self->connection_->serial_tracker().UpdateSerial(wl::SerialType::kMouseEnter,
                                                     serial);
    WaylandWindow* window = wl::RootWindowFromWlSurface(surface);
-@@ -103,6 +112,10 @@
+@@ -103,6 +112,10 @@ void WaylandPointer::OnLeave(void* data,
    const auto timestamp = EventTimeForNow();
    auto* self = static_cast<WaylandPointer*>(data);
  
@@ -74,7 +146,7 @@ does, and is the newest press for a move or a menu.
    WaylandWindow* window = wl::RootWindowFromWlSurface(surface);
    TRACE_EVENT_INSTANT("wayland.debug", "WaylandPointer::OnLeave", "window",
                        window ? window->GetBoundsInDIP().ToString() : "null");
-@@ -122,6 +135,9 @@
+@@ -122,6 +135,9 @@ void WaylandPointer::OnMotion(void* data,
    auto* self = static_cast<WaylandPointer*>(data);
    TRACE_EVENT_INSTANT("wayland.debug", "WaylandPointer::OnMotion", "x",
                        surface_x, "y", surface_y);
@@ -84,7 +156,7 @@ does, and is the newest press for a move or a menu.
  
    self->delegate_->OnPointerMotionEvent(
        gfx::PointF(wl_fixed_to_double(surface_x), wl_fixed_to_double(surface_y)),
-@@ -169,6 +185,12 @@
+@@ -169,6 +185,12 @@ void WaylandPointer::OnButton(void* data,
      self->connection_->serial_tracker().UpdateSerial(
          wl::SerialType::kMousePress, serial);
    }
@@ -97,7 +169,7 @@ does, and is the newest press for a move or a menu.
    self->delegate_->OnPointerButtonEvent(
        type, changed_button, wl::EventMillisecondsToTimeTicks(time),
        /*window=*/nullptr, GetEventDispatchPolicy(),
-@@ -181,6 +203,10 @@
+@@ -181,6 +203,10 @@ void WaylandPointer::OnAxis(void* data,
                              uint32_t time,
                              uint32_t axis,
                              wl_fixed_t value) {
@@ -108,7 +180,7 @@ does, and is the newest press for a move or a menu.
    double delta = -wl_fixed_to_double(value);
    if (!IsWaylandUnscaledTouchpadScrollingEnabled()) {
      // Wayland compositors send axis events with values in the surface
-@@ -193,7 +219,6 @@
+@@ -193,7 +219,6 @@ void WaylandPointer::OnAxis(void* data,
      delta = delta / kAxisValueScale * MouseWheelEvent::kWheelDelta;
    }
    const auto timestamp = wl::EventMillisecondsToTimeTicks(time);
@@ -116,7 +188,7 @@ does, and is the newest press for a move or a menu.
    self->OnAxisImpl(delta, axis, timestamp, /*is_high_resolution=*/false);
  }
  
-@@ -213,6 +238,9 @@
+@@ -213,6 +238,9 @@ void WaylandPointer::OnAxisSource(void* data,
                                    wl_pointer* pointer,
                                    uint32_t axis_source) {
    auto* self = static_cast<WaylandPointer*>(data);
@@ -126,7 +198,7 @@ does, and is the newest press for a move or a menu.
    self->axis_source_received_ = true;
    self->delegate_->OnPointerAxisSourceEvent(axis_source);
  }
-@@ -223,6 +251,9 @@
+@@ -223,6 +251,9 @@ void WaylandPointer::OnAxisStop(void* data,
                                  uint32_t time,
                                  uint32_t axis) {
    auto* self = static_cast<WaylandPointer*>(data);
@@ -136,7 +208,7 @@ does, and is the newest press for a move or a menu.
    self->delegate_->OnPointerAxisStopEvent(
        axis, wl::EventMillisecondsToTimeTicks(time));
  }
-@@ -245,6 +276,9 @@
+@@ -245,6 +276,9 @@ void WaylandPointer::OnAxisValue120(void* data,
                                      int32_t value120) {
    const double delta = -value120;
    auto* self = static_cast<WaylandPointer*>(data);
@@ -148,7 +220,7 @@ does, and is the newest press for a move or a menu.
  }
 --- a/ui/ozone/platform/wayland/host/wayland_pointer.h
 +++ b/ui/ozone/platform/wayland/host/wayland_pointer.h
-@@ -106,6 +106,9 @@
+@@ -106,6 +106,9 @@ class WaylandPointer {
    const raw_ptr<WaylandConnection> connection_;
    const raw_ptr<Delegate> delegate_;
  
@@ -160,7 +232,7 @@ does, and is the newest press for a move or a menu.
    // The axis source event is optional, and the frame event can be sent with no
 --- a/ui/ozone/platform/wayland/host/wayland_touch.cc
 +++ b/ui/ozone/platform/wayland/host/wayland_touch.cc
-@@ -103,7 +103,8 @@
+@@ -103,7 +103,8 @@ void WaylandTouch::OnTouchMotion(void* data,
  
    const WaylandWindow* target = self->delegate_->GetTouchTarget(id);
    if (!target) {

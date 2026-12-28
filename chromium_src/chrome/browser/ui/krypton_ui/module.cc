@@ -23,6 +23,7 @@
 #endif
 
 #if BUILDFLAG(IS_LINUX)
+#include "chrome/browser/ui/krypton_ui/linux_host.h"
 #include "chrome/browser/ui/krypton_ui/linux_window.h"
 #include "ui/ozone/public/ozone_platform.h"
 #include "ui/platform_window/extensions/native_interface_extension.h"
@@ -80,6 +81,8 @@ void KeepWindowSystemConnection() {
 
 Module::Module() = default;
 
+Module::~Module() = default;
+
 Module& Module::Get() {
   static base::NoDestructor<Module> module;
   return *module;
@@ -125,6 +128,10 @@ std::string Module::Load(const base::FilePath& path) {
   if (error.empty()) {
     module_ = handle;
     exports_ = exports;
+#if BUILDFLAG(IS_LINUX)
+    linux_host_ = std::make_unique<LinuxHost>(
+        reinterpret_cast<KrUiConnectLinuxFn>(find("kr_ui_connect_linux")));
+#endif
   }
   return error;
 }
@@ -232,6 +239,13 @@ void Module::Destroy(KrShellUI& shell) {
   --shell_count_;
 }
 
+#if BUILDFLAG(IS_LINUX)
+const KrLinuxModule& Module::linux_services() const {
+  static constexpr KrLinuxModule kNone{};
+  return linux_host_ ? linux_host_->module() : kNone;
+}
+#endif
+
 base::expected<void, std::string> Module::Shutdown() {
   DCHECK_CALLED_ON_VALID_SEQUENCE(sequence_checker_);
   TRACE_EVENT0("browser", "KryptonUI.Shutdown");
@@ -243,8 +257,14 @@ base::expected<void, std::string> Module::Shutdown() {
     return base::unexpected("KryptonUI still has live browser windows.");
   }
   shutdown_ = true;
-  if (module_ && initialization_error_.empty() &&
-      exports_.shutdown() != KR_OK) {
+  const bool stopped = !module_ || !initialization_error_.empty() ||
+                       exports_.shutdown() == KR_OK;
+#if BUILDFLAG(IS_LINUX)
+  // The module stops using it no later than this, and a late clipboard answer
+  // or setting must not reach the module any more.
+  linux_host_.reset();
+#endif
+  if (!stopped) {
     KeepWindowSystemConnection();
     return base::unexpected("KryptonUI could not shut down its UI runtime.");
   }

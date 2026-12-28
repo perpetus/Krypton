@@ -7,6 +7,7 @@
 #include "base/location.h"
 #include "base/logging.h"
 #include "base/task/sequenced_task_runner.h"
+#include "ui/events/event.h"
 #include "ui/ozone/platform/wayland/host/wayland_connection.h"
 #include "ui/ozone/platform/wayland/host/wayland_surface.h"
 #include "ui/ozone/platform/wayland/host/wayland_toplevel_window.h"
@@ -90,19 +91,16 @@ void WaylandNativeInterface::Withdraw() {
   page_keys_.clear();
 }
 
-bool WaylandNativeInterface::AcceptsPageKey(DomCode code,
-                                            bool pressed,
-                                            bool repeat) {
-  const auto key = page_keys_.find(code);
-  if (!pressed) {
-    if (key == page_keys_.end()) {
-      return false;
-    }
-    page_keys_.erase(key);
-    return true;
+bool WaylandNativeInterface::AcceptsPageKey(const KeyEvent& event) {
+  const DomCode code = event.code();
+  if (event.type() == EventType::kKeyReleased) {
+    const bool accepted = page_keys_.erase(code) > 0;
+    OfferKey(event);
+    return accepted;
   }
-  if (repeat) {
-    return key != page_keys_.end() && key->second;
+  const auto key = page_keys_.find(code);
+  if (event.is_repeat() && key != page_keys_.end()) {
+    return key->second;
   }
   if (has_keyboard()) {
     // Its release belongs to the library even if the page has the keyboard by
@@ -110,8 +108,44 @@ bool WaylandNativeInterface::AcceptsPageKey(DomCode code,
     page_keys_.erase(code);
     return false;
   }
+  // Menus and bubbles of the browser get their keys first.
+  if (connection_->window_manager()->GetCurrentKeyboardFocusedWindow() ==
+          window_ &&
+      !window_->active_bubble()) {
+    const auto weak_this = weak_ptr_factory_.GetWeakPtr();
+    const bool used = OfferKey(event);
+    if (!weak_this) {
+      return false;
+    }
+    if (used) {
+      page_keys_.erase(code);
+      return false;
+    }
+  }
+  if (event.is_repeat()) {
+    return false;
+  }
   page_keys_.insert_or_assign(code, true);
   return true;
+}
+
+// static
+WaylandWindow* WaylandNativeInterface::FindWindow(WaylandConnection* connection,
+                                                  wl_surface* surface,
+                                                  gfx::Vector2dF& origin) {
+  for (WaylandWindow* window : connection->window_manager()->GetAllWindows()) {
+    auto* native_interface = window->native_interface();
+    if (!native_interface) {
+      continue;
+    }
+    for (Observer& observer : native_interface->observers_) {
+      if (const auto found = observer.FindNativeInterfaceSurface(surface)) {
+        origin = *found;
+        return window;
+      }
+    }
+  }
+  return nullptr;
 }
 
 // static
@@ -240,6 +274,15 @@ void WaylandNativeInterface::CommitParent() {
   if (window_->xdg_toplevel() && window_->root_surface()->has_buffer()) {
     window_->root_surface()->Commit(/*flush=*/true);
   }
+}
+
+bool WaylandNativeInterface::OfferKey(const KeyEvent& event) {
+  for (Observer& observer : observers_) {
+    if (observer.OnNativeInterfaceKey(event)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void WaylandNativeInterface::SetKeyboardOwner(Observer* owner) {

@@ -40,7 +40,7 @@ base::expected<void, std::string> WindowSession::Initialize(
 #if BUILDFLAG(IS_LINUX)
   // Before the module, so that what it is lent is complete. A window that can't
   // hold the module has none, which Create() reports.
-  linux_parent_ = LinuxParent::Create(parent, ui_);
+  linux_parent_ = LinuxParent::Create(parent, ui_, *module_);
 #endif
   auto created = module_->Create(parent, browser, initial_theme, hosted);
   if (!created.has_value()) {
