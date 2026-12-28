@@ -7,13 +7,16 @@
 
 #include "base/check.h"
 #include "base/functional/bind.h"
+#include "base/i18n/rtl.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/values.h"
+#include "build/build_config.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/accelerator_utils.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
+#include "chrome/browser/ui/bubble_anchor_util.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
 #include "chrome/browser/ui/krypton_ui/action_menu_model.h"
 #include "chrome/browser/ui/krypton_ui/command_bar_entry.h"
@@ -46,8 +49,11 @@ namespace {
 DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kNativeExtensionButton);
 DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kNativeExtensionsMenuButton);
 DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kNativeExtensionTile);
+DEFINE_LOCAL_ELEMENT_IDENTIFIER_VALUE(kNativeExtensionsPageCorner);
 constexpr AnchorKey kMenuAnchor{AnchorKind::kAction,
                                 NativeExtensions::kMenuAction};
+// No native control has this identity.
+constexpr AnchorKey kPageCorner{AnchorKind::kElement, ~uint64_t{0}};
 KrStr Borrow(std::string_view text) {
   return {text.data(), text.size()};
 }
@@ -167,6 +173,7 @@ void NativeExtensions::Close() {
   }
   actions_.clear();
   anchors_->Untrack(kMenuAnchor);
+  anchors_->Untrack(kPageCorner);
   model_.reset();
 }
 std::unique_ptr<ExtensionActionViewModel>
@@ -788,7 +795,27 @@ views::BubbleAnchor NativeExtensions::GetExtensionsButtonAnchor() {
   auto anchor = anchors_->GetAnchor(kMenuAnchor);
   if (!anchor)
     anchor = anchors_->GetAnchor({AnchorKind::kAction, kSiteToolsAction});
+#if !BUILDFLAG(IS_WIN)
+  // Windows moves a bubble that opens off screen back onto it.
+  if (!anchor)
+    anchor = GetPageCornerAnchor();
+#endif
   return anchor ? anchor : views::BubbleAnchor(&*host_);
+}
+views::BubbleAnchor NativeExtensions::GetPageCornerAnchor() {
+  if (closed_)
+    return {};
+  // Compact chrome withdraws its controls when it hides, which is before a
+  // command picked from its menus runs. The host view has no size, so a bubble
+  // on it would open past the window's edge.
+  const auto page = session_->geometry().content();
+  const float inset = bubble_anchor_util::kNoToolbarLeftOffset;
+  const float x =
+      base::i18n::IsRTL() ? page.x + inset : page.x + page.width - inset - 1;
+  anchors_->Update(KR_ANCHOR_ELEMENT, kPageCorner.id, {x, page.y, 1, 1},
+                   /*visible=*/true);
+  anchors_->Track(kPageCorner, kNativeExtensionsPageCorner);
+  return anchors_->GetAnchor(kPageCorner);
 }
 views::BubbleBorder::Arrow NativeExtensions::GetPopupArrow() const {
   return views::BubbleBorder::TOP_RIGHT;

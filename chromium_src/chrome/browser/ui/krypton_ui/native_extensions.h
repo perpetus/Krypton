@@ -114,6 +114,8 @@ class NativeExtensions final : public ExtensionsToolbarViewModel::Delegate,
   void InvokeFromMenu(KrActionId id);
   Action* Find(KrActionId id) const;
   void RequestMenu(KrActionId id);
+  // Anchors a popup while no extension control is on screen.
+  views::BubbleAnchor GetPageCornerAnchor();
   const raw_ref<BrowserWindowInterface> browser_;
   const raw_ref<views::View> host_;
   const raw_ref<WindowSession> session_;
