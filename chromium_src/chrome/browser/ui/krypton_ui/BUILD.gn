@@ -10,6 +10,7 @@
 # does not depend on per-window UI code.
 
 import("//build/buildflag_header.gni")
+import("//build/config/sanitizers/sanitizers.gni")
 import("//build/config/ui.gni")
 import("//chrome/browser/ui/krypton_ui/features.gni")
 
@@ -17,7 +18,18 @@ import("//chrome/browser/ui/krypton_ui/features.gni")
 # table of valid targets that indirect calls are checked against on some
 # platforms. Every target that calls the interface needs this config. It's empty
 # where that check is off.
-module_caller_configs = [ "//build/config/sanitizers:cfi_icall_disable" ]
+#
+# An ignore list drops only the check on the calls these files make. Turning the
+# sanitizer off for them would also leave their own functions out of the table,
+# and then the rest of the browser couldn't run their callbacks.
+config("module_calls") {
+  if (is_cfi && use_cfi_icall) {
+    inputs = [ "cfi_module_calls.txt" ]
+    cflags = [ "-fsanitize-ignorelist=" +
+               rebase_path("cfi_module_calls.txt", root_build_dir) ]
+  }
+}
+module_caller_configs = [ ":module_calls" ]
 
 # A private, statically linked Google Zucchini tool for the native updater.
 # Reuse the browser's configured libraries without rebuilding the browser.

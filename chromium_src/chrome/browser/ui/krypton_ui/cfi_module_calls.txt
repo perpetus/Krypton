@@ -1,0 +1,5 @@
+#!special-case-list-v2
+# The files that call the interface. It's a separately loaded module, so its
+# functions aren't in the browser's table of valid call targets.
+[cfi-icall]
+mainfile:*/chrome/browser/ui/krypton_ui/*
