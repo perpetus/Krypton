@@ -4,6 +4,7 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "base/functional/bind.h"
@@ -142,6 +143,7 @@ uint32_t LocalModelSettings::VoiceFlags(
 
 void LocalModelSettings::Publish() {
   publish_pending_ = false;
+  UseDownloadedVoice();
   const auto* api = session_->api();
   if (!api)
     return;
@@ -199,10 +201,19 @@ void LocalModelSettings::Publish() {
     std::vector<KrLocalModelWithVoiceVariant> extended;
     std::vector<std::string> languages;
     extended.reserve(rows.size());
-    languages.reserve(std::size(krypton_voice::kPacks));
+    languages.reserve(rows.size());
+    const auto& locale = g_browser_process->GetApplicationLocale();
     for (const auto& row : rows) {
       KrLocalModelWithVoiceVariant entry{};
       entry.model = row;
+      if (row.kind == KR_LOCAL_MODEL_TRANSLATION) {
+        const auto* pack =
+            translation::FindPack(static_cast<translation::PackKey>(row.id));
+        entry.language_tag = Borrow(pack->language);
+        entry.language_name = Borrow(languages.emplace_back(
+            base::UTF16ToUTF8(l10n_util::GetDisplayNameForLocale(
+                std::string(pack->language), locale, true))));
+      }
       if (row.kind == KR_LOCAL_MODEL_VOICE) {
         const auto& pack = krypton_voice::kPacks[row.id];
         entry.language_tag = Borrow(pack.language);
@@ -267,15 +278,29 @@ void LocalModelSettings::RunCommand(uint32_t kind,
       return;
     if (command == KR_LOCAL_MODEL_DOWNLOAD) {
       prefs.SetBoolean(kVoiceLocalNoticePref, true);
+      const auto* used = SelectedVoicePack(*profile_);
+      if (used && voice_->Ready(used->id)) {
+        voice_to_use_ = std::string(pack.id);
+      } else {
+        prefs.SetString(kVoicePackPref, std::string(pack.id));
+      }
       voice_->RequestDownload(*profile_, std::string(pack.id));
     } else if (command == KR_LOCAL_MODEL_REMOVE) {
       voice_->RemovePack(std::string(pack.id));
     } else {
       prefs.SetBoolean(kVoiceLocalNoticePref, true);
+      voice_to_use_.clear();
       prefs.SetString(kVoicePackPref, std::string(pack.id));
     }
   }
   QueuePublish();
+}
+
+void LocalModelSettings::UseDownloadedVoice() {
+  if (!voice_to_use_.empty() && voice_ && voice_->Ready(voice_to_use_)) {
+    profile_->GetPrefs()->SetString(kVoicePackPref,
+                                    std::exchange(voice_to_use_, {}));
+  }
 }
 
 void LocalModelSettings::OnInstallationChanged() {

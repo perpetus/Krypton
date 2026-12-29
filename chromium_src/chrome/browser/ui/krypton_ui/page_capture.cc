@@ -24,6 +24,7 @@
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/krypton_ui/page_capture_ui.h"
 #include "components/tabs/public/tab_interface.h"
+#include "components/viz/common/frame_sinks/copy_output_result.h"
 #include "content/public/browser/host_zoom_map.h"
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/visibility.h"
@@ -33,7 +34,6 @@
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/gfx/codec/png_codec.h"
 #include "ui/gfx/geometry/rect_conversions.h"
-#include "ui/snapshot/snapshot.h"
 
 namespace krypton_ui {
 namespace {
@@ -48,6 +48,7 @@ constexpr char kCaptureError[] =
     "Could not capture this page. Try selecting a smaller area.";
 constexpr char kTooLarge[] =
     "This capture is too large. Select a smaller area instead.";
+constexpr base::TimeDelta kRegionTimeout = base::Seconds(10);
 
 bool Fits(double width, double height, double scale) {
   width = std::ceil(width * scale);
@@ -304,17 +305,22 @@ void PageCapture::CaptureRegion(gfx::Rect bounds, PageCaptureAction action) {
     ui_->Hide();
   // The region snapshot needs no inspector session.
   Detach();
-  // Snapshot the page's own surface so the overlay can never appear in it.
-  ui::GrabViewSnapshot(
-      view->GetNativeView(), bounds,
-      base::BindOnce(
-          [](base::WeakPtr<PageCapture> self, gfx::Image image) {
-            if (self && self->Allowed())
-              self->Finish(image, image.IsEmpty() ? kCaptureError : "");
-            else if (self)
-              self->Finish();
-          },
-          weak_factory_.GetWeakPtr()));
+  // Copy the page's own surface. A picture of the window could still show the
+  // overlay, which takes a moment to leave the screen.
+  view->CopyFromSurface(
+      bounds, gfx::Size(), kRegionTimeout,
+      base::BindPostTaskToCurrentDefault(base::BindOnce(
+          &PageCapture::RegionCopied, weak_factory_.GetWeakPtr())));
+}
+
+void PageCapture::RegionCopied(const content::CopyFromSurfaceResult& result) {
+  if (!Allowed()) {
+    Finish();
+  } else if (!result.has_value() || result->bitmap.drawsNothing()) {
+    Finish({}, kCaptureError);
+  } else {
+    Finish(gfx::Image::CreateFrom1xBitmap(result->bitmap));
+  }
 }
 
 void PageCapture::CaptureFullPage() {

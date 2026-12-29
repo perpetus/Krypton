@@ -40,6 +40,7 @@
 #include "chrome/browser/ui/krypton_ui/site_customization.h"
 #include "chrome/browser/ui/krypton_ui/site_data_menu_model.h"
 #include "chrome/browser/ui/krypton_ui/site_info_menu.h"
+#include "chrome/browser/ui/krypton_ui/site_permission_menu.h"
 #include "chrome/browser/ui/krypton_ui/translation_menu_model.h"
 #include "chrome/browser/ui/krypton_ui/window_session.h"
 #include "chrome/browser/ui/krypton_ui/workspace_menu.h"
@@ -120,6 +121,9 @@ std::string_view ContextGlyph(int command) {
 
 std::string_view SiteDataGlyph(int command) {
   if (const auto glyph = SiteDataMenuModel::Glyph(command); !glyph.empty()) {
+    return glyph;
+  }
+  if (const auto glyph = SitePermissionGlyph(command); !glyph.empty()) {
     return glyph;
   }
   switch (command) {
@@ -999,9 +1003,10 @@ base::expected<void, std::string> NativeMenus::Publish(
   }
   auto captured = source.snapshot.Capture(
       root, colors, source.glyphs, source.root_commands,
-      source.kind == KR_MENU_SECURITY ? &SiteInfoKeepsOpen
-      : source.translation_panel      ? &TranslationMenuKeepsOpen
-                                      : nullptr,
+      source.kind == KR_MENU_SECURITY    ? &SiteInfoKeepsOpen
+      : source.kind == KR_MENU_SITE_DATA ? &SiteDataMenuModel::KeepsOpen
+      : source.translation_panel         ? &TranslationMenuKeepsOpen
+                                         : nullptr,
       source.has_extension_grid ? &NativeExtensions::TileActionId : nullptr,
       extension_order, compact_commands);
   if (!captured.has_value()) {

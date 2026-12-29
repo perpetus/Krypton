@@ -4,301 +4,80 @@
 #include "chrome/browser/ui/krypton_ui/page_capture_ui.h"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
+#include "base/containers/span.h"
 #include "base/functional/bind.h"
 #include "base/memory/raw_ptr.h"
 #include "base/notreached.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
-#include "cc/paint/paint_canvas.h"
 #include "cc/paint/paint_flags.h"
-#include "cc/paint/path_effect.h"
+#include "chrome/browser/ui/krypton_ui/page_capture_button.h"
 #include "chrome/browser/ui/krypton_ui/page_capture_icons.h"
 #include "chrome/browser/ui/krypton_ui/page_capture_keys.h"
 #include "content/public/browser/web_contents.h"
-#include "third_party/skia/include/core/SkMatrix.h"
 #include "third_party/skia/include/core/SkPath.h"
-#include "third_party/skia/include/core/SkRect.h"
 #include "ui/accessibility/ax_enums.mojom.h"
 #include "ui/base/cursor/cursor.h"
 #include "ui/base/metadata/metadata_header_macros.h"
 #include "ui/base/metadata/metadata_impl_macros.h"
 #include "ui/compositor/layer.h"
+#include "ui/compositor/layer_animator.h"
+#include "ui/compositor/scoped_layer_animation_settings.h"
 #include "ui/events/event.h"
 #include "ui/events/keycodes/keyboard_codes.h"
+#include "ui/gfx/animation/animation.h"
 #include "ui/gfx/animation/linear_animation.h"
 #include "ui/gfx/animation/tween.h"
 #include "ui/gfx/canvas.h"
-#include "ui/gfx/color_utils.h"
 #include "ui/gfx/font_list.h"
-#include "ui/gfx/geometry/insets.h"
 #include "ui/gfx/geometry/point_f.h"
 #include "ui/gfx/geometry/rect_f.h"
 #include "ui/gfx/geometry/skia_conversions.h"
 #include "ui/gfx/geometry/vector2d.h"
+#include "ui/gfx/shadow_value.h"
+#include "ui/gfx/skia_paint_util.h"
 #include "ui/gfx/text_utils.h"
 #include "ui/views/accessibility/view_accessibility.h"
 #include "ui/views/animation/animation_delegate_views.h"
-#include "ui/views/controls/button/button.h"
-#include "ui/views/controls/highlight_path_generator.h"
 #include "ui/views/focus/focus_manager.h"
 #include "ui/views/view.h"
 #include "ui/views/widget/widget.h"
 
 namespace krypton_ui {
 namespace {
-using capture_icons::Shape;
 
-// The capture overlay dims the page and draws a white 20% hover fill with a
-// 2px white 40% outline and 6px corners, and a dashed white selection.
-constexpr SkColor kScrim = SkColorSetARGB(0x80, 0, 0, 0);
-constexpr SkColor kHoverFill = SkColorSetARGB(0x33, 0xFF, 0xFF, 0xFF);
-constexpr SkColor kHoverOutline = SkColorSetARGB(0x66, 0xFF, 0xFF, 0xFF);
-constexpr SkColor kSelectionOutline = SkColorSetARGB(0xCC, 0xFF, 0xFF, 0xFF);
-constexpr float kHoverRadius = 6;
+constexpr SkColor kScrim = SkColorSetARGB(0x66, 0, 0, 0);
+constexpr SkAlpha kHoverFill = 0x33;
+constexpr float kOutline = 2;
+constexpr float kHandleRadius = 7;
+constexpr float kHandleDot = 4;
+constexpr int kCardElevation = 6;
+constexpr int kBarInset = 12;
+constexpr int kCardPadding = 4;
+constexpr int kCardGap = 4;
+constexpr int kCardHeight = CaptureButton::kHeight + kCardPadding * 2;
+constexpr int kHintPadding = 10;
+constexpr int kActionsGap = 12;
+constexpr int kSizeGap = 8;
+constexpr int kSizePadding = 8;
+constexpr auto kFadeIn = base::Milliseconds(120);
 constexpr auto kHoverTransition = base::Milliseconds(100);
-constexpr int kFaceSize = 64;
-constexpr int kInstructionsWidth = 400;
-constexpr int kInstructionsPadding = 20;
-constexpr int kInstructionsFontSize = 24;
-constexpr int kCancelGap = 20;
-constexpr int kPanelInset = 8;
-constexpr int kPanelPadding = 8;
-constexpr int kPanelGap = 4;
-constexpr float kPanelRadius = 8;
-constexpr int kPageButtonWidth = 90;
-constexpr int kPageButtonBottom = 5;
-constexpr int kActionsGap = 10;
-constexpr int kActionsPadding = 4;
-constexpr int kActionHeight = 32;
-constexpr float kControlRadius = 4;
 constexpr int kDragThreshold = 4;
 constexpr int kMinSelection = 4;
 constexpr int kCornerHit = 16;
 constexpr int kEdgeHit = 10;
-constexpr std::u16string_view kInstructions =
-    u"Drag or click on the page to select a region. Press ESC to cancel.";
+constexpr std::u16string_view kHint =
+    u"Drag to select an area, or click a part of the page";
 
-struct Palette {
-  SkColor panel;
-  SkColor button;
-  SkColor button_hover;
-  SkColor text;
-  SkColor hover_text;
-  SkColor accent;
-  SkColor accent_text;
-};
-// The two palettes match the capture panel's dark and light themes.
-// The page itself is always dimmed, so the face stays white.
-constexpr Palette kDarkPalette{
-    .panel = SkColorSetRGB(0x42, 0x41, 0x4D),
-    .button = SkColorSetRGB(0x55, 0x54, 0x5F),
-    .button_hover = SkColorSetRGB(0x8A, 0xA1, 0xCD),
-    .text = SkColorSetRGB(0xFB, 0xFB, 0xFE),
-    .hover_text = SkColorSetRGB(0x15, 0x14, 0x1A),
-    .accent = SkColorSetRGB(0x8A, 0xA1, 0xCD),
-    .accent_text = SkColorSetRGB(0x15, 0x14, 0x1A),
-};
-constexpr Palette kLightPalette{
-    .panel = SkColorSetRGB(0xF9, 0xF9, 0xFB),
-    .button = SkColorSetRGB(0xE9, 0xE9, 0xED),
-    .button_hover = SkColorSetRGB(0xD0, 0xD0, 0xD7),
-    .text = SkColorSetRGB(0x15, 0x14, 0x1A),
-    .hover_text = SkColorSetRGB(0x15, 0x14, 0x1A),
-    .accent = SkColorSetRGB(0x00, 0x61, 0xE0),
-    .accent_text = SK_ColorWHITE,
-};
-// The secondary fill inside the page icons.
-constexpr SkColor kIconViewport = SkColorSetRGB(0x8F, 0x8F, 0x9D);
-
-const Palette& PaletteFor(bool dark) {
-  return dark ? kDarkPalette : kLightPalette;
-}
-
-void DrawShape(gfx::Canvas* canvas,
-               Shape shape,
-               float source_size,
-               const gfx::RectF& target,
-               SkColor color) {
-  SkMatrix matrix = SkMatrix::Scale(target.width() / source_size,
-                                    target.height() / source_size);
-  matrix.postTranslate(target.x(), target.y());
-  cc::PaintFlags flags;
-  flags.setAntiAlias(true);
-  flags.setColor(color);
-  canvas->DrawPath(capture_icons::Path(shape).makeTransform(matrix), flags);
-}
-
-SkColor HalfAlpha(SkColor color) {
-  return SkColorSetA(color, SkColorGetA(color) / 2);
-}
-
-enum class ButtonKind { kFullPage, kVisible, kGhost, kClose, kCopy, kPrimary };
 }  // namespace
-
-// Custom-painted so the controls match the reference overlay exactly while
-// keeping Views focus, hover, tooltips and accessibility.
-class CaptureButton final : public views::Button {
-  METADATA_HEADER(CaptureButton, views::Button)
- public:
-  CaptureButton(PressedCallback callback,
-                ButtonKind kind,
-                std::u16string label,
-                std::u16string tooltip,
-                bool dark)
-      : Button(std::move(callback)),
-        kind_(kind),
-        label_(std::move(label)),
-        dark_(dark),
-        font_(kind == ButtonKind::kFullPage || kind == ButtonKind::kVisible
-                  ? gfx::FontList().DeriveWithSizeDelta(1)
-                  : gfx::FontList()) {
-    // Clicking must not move keyboard focus out of the page.
-    SetRequestFocusOnPress(false);
-    SetTooltipText(tooltip);
-    GetViewAccessibility().SetName(label_.empty() ? tooltip : label_);
-    views::InstallRoundRectHighlightPathGenerator(
-        this, gfx::Insets(), static_cast<int>(kControlRadius));
-  }
-
-  gfx::Size CalculatePreferredSize(
-      const views::SizeBounds& available_size) const override {
-    const int text = gfx::GetStringWidth(label_, font_);
-    switch (kind_) {
-      case ButtonKind::kFullPage:
-      case ButtonKind::kVisible:
-        return gfx::Size(std::max(kPageButtonWidth, text + 10),
-                         static_cast<int>(capture_icons::kPageIconSize) +
-                             font_.GetHeight() + kPageButtonBottom);
-      case ButtonKind::kGhost:
-        return gfx::Size(text + 32, kActionHeight);
-      case ButtonKind::kClose:
-        return gfx::Size(kActionHeight, kActionHeight);
-      case ButtonKind::kCopy:
-      case ButtonKind::kPrimary:
-        return gfx::Size(text + 16 + 4 + 24, kActionHeight);
-    }
-    NOTREACHED();
-  }
-
-  void PaintButtonContents(gfx::Canvas* canvas) override {
-    const Palette& palette = PaletteFor(dark_);
-    const auto state = GetState();
-    const bool active = state == STATE_HOVERED || state == STATE_PRESSED;
-    const gfx::RectF bounds(GetLocalBounds());
-    canvas->SaveLayerAlpha(GetEnabled() ? 0xFF : 0x66);
-    cc::PaintFlags fill;
-    fill.setAntiAlias(true);
-    SkColor foreground = palette.text;
-    if (kind_ == ButtonKind::kGhost) {
-      // A white outline on the dimmed page that fills white on hover.
-      if (active) {
-        fill.setColor(SK_ColorWHITE);
-        canvas->DrawRoundRect(bounds, kControlRadius, fill);
-        foreground = SK_ColorBLACK;
-      } else {
-        fill.setStyle(cc::PaintFlags::kStroke_Style);
-        fill.setStrokeWidth(1);
-        fill.setColor(SK_ColorWHITE);
-        gfx::RectF outline = bounds;
-        outline.Inset(0.5f);
-        canvas->DrawRoundRect(outline, kControlRadius, fill);
-        foreground = SK_ColorWHITE;
-      }
-    } else {
-      SkColor background = palette.button;
-      if (kind_ == ButtonKind::kPrimary) {
-        background = palette.accent;
-        foreground = palette.accent_text;
-      } else if (active) {
-        background = palette.button_hover;
-        foreground = palette.hover_text;
-      }
-      if (state == STATE_PRESSED)
-        background = color_utils::AlphaBlend(SK_ColorBLACK, background, 0.12f);
-      else if (kind_ == ButtonKind::kPrimary && active)
-        background = color_utils::AlphaBlend(SK_ColorWHITE, background, 0.12f);
-      fill.setColor(background);
-      canvas->DrawRoundRect(bounds, kControlRadius, fill);
-    }
-
-    const float glyph = capture_icons::kGlyphSize;
-    switch (kind_) {
-      case ButtonKind::kFullPage:
-      case ButtonKind::kVisible: {
-        const float size = capture_icons::kPageIconSize;
-        const gfx::RectF icon((bounds.width() - size) / 2, 0, size, size);
-        if (kind_ == ButtonKind::kFullPage) {
-          DrawShape(canvas, Shape::kFullPageViewport, size, icon,
-                    kIconViewport);
-          DrawShape(canvas, Shape::kFullPageFrame, size, icon, foreground);
-          DrawShape(canvas, Shape::kFullPageFrameTop, size, icon, foreground);
-          DrawShape(canvas, Shape::kFullPageFrameBottom, size, icon,
-                    foreground);
-          DrawShape(canvas, Shape::kFullPageDash, size, icon,
-                    HalfAlpha(foreground));
-        } else {
-          DrawShape(canvas, Shape::kVisibleFrame, size, icon, foreground);
-          DrawShape(canvas, Shape::kVisibleViewport, size, icon, kIconViewport);
-          DrawShape(canvas, Shape::kVisibleDash, size, icon,
-                    HalfAlpha(foreground));
-        }
-        canvas->DrawStringRectWithFlags(
-            label_, font_, foreground,
-            gfx::Rect(0, static_cast<int>(size), width(),
-                      height() - static_cast<int>(size) - kPageButtonBottom),
-            gfx::Canvas::TEXT_ALIGN_CENTER);
-        break;
-      }
-      case ButtonKind::kGhost:
-        canvas->DrawStringRectWithFlags(label_, font_, foreground,
-                                        GetLocalBounds(),
-                                        gfx::Canvas::TEXT_ALIGN_CENTER);
-        break;
-      case ButtonKind::kClose:
-        DrawShape(canvas, Shape::kClose, glyph,
-                  gfx::RectF((bounds.width() - glyph) / 2,
-                             (bounds.height() - glyph) / 2, glyph, glyph),
-                  foreground);
-        break;
-      case ButtonKind::kCopy:
-      case ButtonKind::kPrimary: {
-        const int text = gfx::GetStringWidth(label_, font_);
-        const float left = (bounds.width() - (glyph + 4 + text)) / 2;
-        const gfx::RectF icon(left, (bounds.height() - glyph) / 2, glyph,
-                              glyph);
-        if (kind_ == ButtonKind::kCopy) {
-          DrawShape(canvas, Shape::kCopy, glyph, icon, foreground);
-          DrawShape(canvas, Shape::kCopyBody, glyph, icon, foreground);
-        } else {
-          DrawShape(canvas, Shape::kDownload, glyph, icon, foreground);
-        }
-        canvas->DrawStringRectWithFlags(
-            label_, font_, foreground,
-            gfx::Rect(static_cast<int>(left + glyph + 4), 0, text + 1,
-                      height()),
-            gfx::Canvas::TEXT_ALIGN_LEFT);
-        break;
-      }
-    }
-    canvas->Restore();
-  }
-
- private:
-  const ButtonKind kind_;
-  const std::u16string label_;
-  const bool dark_;
-  const gfx::FontList font_;
-};
-BEGIN_METADATA(CaptureButton)
-END_METADATA
 
 class CaptureOverlayView final : public views::View,
                                  public views::AnimationDelegateViews {
@@ -316,39 +95,58 @@ class CaptureOverlayView final : public views::View,
         region_(std::move(region)),
         full_page_(std::move(full_page)),
         cancel_(std::move(cancel)),
-        instructions_font_(gfx::FontList().DeriveWithSizeDelta(
-            kInstructionsFontSize - gfx::FontList().GetFontSize())) {
+        font_(CaptureFont()) {
+    // The bars follow the selection, which is wherever the page is.
+    SetMirrored(false);
     SetPaintToLayer();
     layer()->SetFillsBoundsOpaquely(false);
     GetViewAccessibility().SetRole(ax::mojom::Role::kPane);
-    GetViewAccessibility().SetName(std::u16string(kInstructions));
+    GetViewAccessibility().SetName(std::u16string(kHint));
+    using Kind = CaptureButton::Kind;
     const bool easel = options_.add_to_easel;
-    const bool dark = options_.dark;
-    full_page_button_ = AddChildView(std::make_unique<CaptureButton>(
-        base::BindRepeating(&CaptureOverlayView::FullPage,
-                            base::Unretained(this)),
-        ButtonKind::kFullPage, easel ? u"Add full page" : u"Save full page",
-        easel ? u"Add the full page to Easel" : u"Save full page", dark));
-    visible_button_ = AddChildView(std::make_unique<CaptureButton>(
+    const auto add = [&](views::Button::PressedCallback callback, Kind kind,
+                         CaptureIcon icon, std::u16string label,
+                         std::u16string tooltip) {
+      return AddChildView(std::make_unique<CaptureButton>(
+          std::move(callback), kind, icon, std::move(label), std::move(tooltip),
+          style()));
+    };
+    full_page_button_ =
+        add(base::BindRepeating(&CaptureOverlayView::FullPage,
+                                base::Unretained(this)),
+            Kind::kSubtle, CaptureIcon::kFullPage, u"Full page",
+            easel ? u"Add the full page to Easel" : u"Capture the full page");
+    visible_button_ = add(
         base::BindRepeating(&CaptureOverlayView::Visible,
                             base::Unretained(this)),
-        ButtonKind::kVisible, easel ? u"Add visible" : u"Save visible",
-        easel ? u"Add the visible page to Easel" : u"Save visible", dark));
-    ghost_cancel_ = AddChildView(std::make_unique<CaptureButton>(
-        cancel_, ButtonKind::kGhost, u"Cancel", u"Cancel (Esc)", dark));
-    close_ = AddChildView(std::make_unique<CaptureButton>(
-        cancel_, ButtonKind::kClose, std::u16string(), u"Cancel (Esc)", dark));
+        Kind::kSubtle, CaptureIcon::kVisibleArea, u"Visible area",
+        easel ? u"Add the visible area to Easel" : u"Capture the visible area");
+    leave_ =
+        add(cancel_, Kind::kSubtle, CaptureIcon::kClose, {}, u"Cancel (Esc)");
+    close_ =
+        add(cancel_, Kind::kSubtle, CaptureIcon::kClose, {}, u"Cancel (Esc)");
     if (!easel) {
-      copy_ = AddChildView(std::make_unique<CaptureButton>(
+      copy_ = add(
           base::BindRepeating(&CaptureOverlayView::Run, base::Unretained(this),
                               PageCaptureAction::kCopy),
-          ButtonKind::kCopy, u"Copy", u"Copy (Ctrl+C)", dark));
+          Kind::kStandard, CaptureIcon::kCopy, u"Copy", u"Copy (Ctrl+C)");
     }
-    primary_ = AddChildView(std::make_unique<CaptureButton>(
-        base::BindRepeating(&CaptureOverlayView::Run, base::Unretained(this),
-                            Primary()),
-        ButtonKind::kPrimary, easel ? u"Add to Easel" : u"Download",
-        easel ? u"Add to Easel (Enter)" : u"Download (Ctrl+S)", dark));
+    primary_ = add(base::BindRepeating(&CaptureOverlayView::Run,
+                                       base::Unretained(this), Primary()),
+                   Kind::kAccent, CaptureIcon::kSave,
+                   easel ? u"Add to Easel" : u"Save",
+                   easel ? u"Add to Easel (Enter)" : u"Save (Ctrl+S)");
+  }
+
+  // Fades in, on the compositor.
+  void Appear() {
+    if (!gfx::Animation::ShouldRenderRichAnimation())
+      return;
+    layer()->SetOpacity(0);
+    ui::ScopedLayerAnimationSettings settings(layer()->GetAnimator());
+    settings.SetTransitionDuration(kFadeIn);
+    settings.SetTweenType(gfx::Tween::EASE_OUT);
+    layer()->SetOpacity(1);
   }
 
   void SetHover(std::optional<gfx::Rect> bounds) {
@@ -424,13 +222,13 @@ class CaptureOverlayView final : public views::View,
     const gfx::Rect bounds = GetLocalBounds();
     if (state_ == State::kCrosshairs) {
       canvas->FillRect(bounds, kScrim);
-      PaintFace(canvas);
-      canvas->DrawStringRectWithFlags(
-          kInstructions, instructions_font_, SK_ColorWHITE, text_,
-          gfx::Canvas::TEXT_ALIGN_CENTER | gfx::Canvas::MULTI_LINE);
       if (hover_visible_)
         PaintHover(canvas);
-      PaintPanel(canvas);
+      PaintCard(canvas, bar_, style().dialog_radius);
+      if (!hint_.IsEmpty()) {
+        canvas->DrawStringRectWithFlags(kHint, font_, style().secondary_text,
+                                        hint_, gfx::Canvas::TEXT_ALIGN_CENTER);
+      }
       return;
     }
     canvas->Save();
@@ -439,12 +237,8 @@ class CaptureOverlayView final : public views::View,
     canvas->FillRect(bounds, kScrim);
     canvas->Restore();
     PaintSelection(canvas);
-    if (!actions_.IsEmpty()) {
-      cc::PaintFlags flags;
-      flags.setAntiAlias(true);
-      flags.setColor(PaletteFor(options_.dark).panel);
-      canvas->DrawRoundRect(gfx::RectF(actions_), kControlRadius, flags);
-    }
+    if (!actions_.IsEmpty())
+      PaintCard(canvas, actions_, style().dialog_radius);
   }
 
   ui::Cursor GetCursor(const ui::MouseEvent& event) override {
@@ -483,8 +277,7 @@ class CaptureOverlayView final : public views::View,
     pointer_inside_ = true;
     if (hidden_ || state_ != State::kCrosshairs)
       return;
-    UpdateEyes(event.location());
-    if (!panel_.Contains(event.location()))
+    if (!bar_.Contains(event.location()))
       hover_.Run(event.location());
   }
 
@@ -492,9 +285,8 @@ class CaptureOverlayView final : public views::View,
     if (hidden_ || !event.IsOnlyLeftMouseButton())
       return false;
     const gfx::Point point = Clamp(event.location());
-    // Swallow presses in the panel's and action row's padding.
-    if ((state_ == State::kCrosshairs && panel_.Contains(point)) ||
-        actions_.Contains(point))
+    // Swallow presses beside the buttons of either bar.
+    if (bar_.Contains(point) || actions_.Contains(point))
       return true;
     pressed_ = true;
     moved_ = false;
@@ -578,6 +370,7 @@ class CaptureOverlayView final : public views::View,
     kBottomRight,
   };
 
+  const DialogStyle& style() const { return options_.style; }
   PageCaptureAction Primary() const {
     return options_.add_to_easel ? PageCaptureAction::kEasel
                                  : PageCaptureAction::kDownload;
@@ -683,149 +476,155 @@ class CaptureOverlayView final : public views::View,
     SchedulePaint();
   }
 
-  // Pupils lean toward the pointer, as in the reference face.
-  void UpdateEyes(gfx::Point point) {
-    const double w = std::max(1, width()), h = std::max(1, height());
-    const gfx::Vector2d eyes(
-        static_cast<int>(std::floor(10 * (point.x() - w / 2) / w)),
-        static_cast<int>(std::floor(10 * (point.y() - h / 2) / h)));
-    if (eyes == eyes_)
-      return;
-    eyes_ = eyes;
-    SchedulePaintInRect(face_);
-  }
-
   void UpdateChildren() {
-    const gfx::Rect bounds = GetLocalBounds();
-    const bool crosshairs = !hidden_ && state_ == State::kCrosshairs;
-    const gfx::Size full = full_page_button_->GetPreferredSize();
-    const gfx::Size visible = visible_button_->GetPreferredSize();
-    const int button_height = std::max(full.height(), visible.height());
-    const int panel_width =
-        kPanelPadding * 2 + full.width() + kPanelGap + visible.width();
-    panel_ = gfx::Rect(bounds.right() - kPanelInset - panel_width, kPanelInset,
-                       panel_width, kPanelPadding * 2 + button_height);
-    full_page_button_->SetBounds(panel_.x() + kPanelPadding,
-                                 panel_.y() + kPanelPadding, full.width(),
-                                 button_height);
-    visible_button_->SetBounds(full_page_button_->bounds().right() + kPanelGap,
-                               panel_.y() + kPanelPadding, visible.width(),
-                               button_height);
-    full_page_button_->SetVisible(crosshairs);
-    visible_button_->SetVisible(crosshairs);
-
-    const int text_width = std::clamp(bounds.width() - kInstructionsPadding * 2,
-                                      0, kInstructionsWidth);
-    int measured_width = text_width, text_height = 0;
-    gfx::Canvas::SizeStringInt(
-        kInstructions, instructions_font_, &measured_width, &text_height, 0,
-        gfx::Canvas::TEXT_ALIGN_CENTER | gfx::Canvas::MULTI_LINE);
-    const gfx::Size cancel = ghost_cancel_->GetPreferredSize();
-    const int center = bounds.CenterPoint().x();
-    int y = (bounds.height() - (kFaceSize + kInstructionsPadding * 2 +
-                                text_height + kCancelGap + cancel.height())) /
-            2;
-    face_ = gfx::Rect(center - kFaceSize / 2, y, kFaceSize, kFaceSize);
-    y += kFaceSize + kInstructionsPadding;
-    text_ = gfx::Rect(center - text_width / 2, y, text_width, text_height);
-    y += text_height + kInstructionsPadding + kCancelGap;
-    ghost_cancel_->SetBounds(center - cancel.width() / 2, y, cancel.width(),
-                             cancel.height());
-    ghost_cancel_->SetVisible(crosshairs);
+    LayoutBar();
     LayoutActions();
   }
 
-  // Places Cancel, Copy and Download below the selection, or above or inside
-  // it when there is no room, matching the reference overlay.
-  void LayoutActions() {
-    std::array<CaptureButton*, 3> buttons = {close_, copy_, primary_};
-    const bool show = !hidden_ && state_ == State::kSelected && !pressed_;
-    int content = 0;
+  // Lines the visible buttons up in a card whose top left corner is `origin`,
+  // after `lead` DIPs for something else.
+  gfx::Rect PlaceCard(base::span<CaptureButton* const> buttons,
+                      gfx::Point origin,
+                      int lead) {
+    int x = origin.x() + kCardPadding + lead;
     for (auto* button : buttons) {
-      if (!button)
-        continue;
-      button->SetVisible(show);
-      if (show)
-        content += button->GetPreferredSize().width();
+      const int width = button->GetPreferredSize().width();
+      button->SetBounds(x, origin.y() + kCardPadding, width,
+                        CaptureButton::kHeight);
+      x += width + kCardGap;
     }
-    if (!show) {
-      actions_ = {};
-      return;
-    }
-    content += kActionsPadding * (copy_ ? 2 : 1);
-    const gfx::Size size(content + kActionsPadding * 2,
-                         kActionHeight + kActionsPadding * 2);
-    const int x = std::clamp(selection_.right() - size.width(), 0,
-                             std::max(0, width() - size.width()));
-    int y = selection_.bottom() + kActionsGap;
-    if (y + size.height() > height()) {
-      y = selection_.y() - kActionsGap - size.height();
-      if (y < 0)
-        y = std::max(0, selection_.bottom() - kActionsGap - size.height());
-    }
-    actions_ = gfx::Rect(gfx::Point(x, y), size);
-    int left = x + kActionsPadding;
-    for (auto* button : buttons) {
-      if (!button)
-        continue;
-      const int button_width = button->GetPreferredSize().width();
-      button->SetBounds(left, y + kActionsPadding, button_width, kActionHeight);
-      left += button_width + kActionsPadding;
-    }
-    SchedulePaint();
+    return gfx::Rect(origin, gfx::Size(x - kCardGap + kCardPadding - origin.x(),
+                                       kCardHeight));
+  }
+  static int CardWidth(base::span<CaptureButton* const> buttons) {
+    int width = kCardPadding * 2 + kCardGap * (int(buttons.size()) - 1);
+    for (const auto* button : buttons)
+      width += button->GetPreferredSize().width();
+    return width;
   }
 
-  void PaintFace(gfx::Canvas* canvas) {
-    const gfx::RectF face(face_);
-    DrawShape(canvas, Shape::kFaceLines, capture_icons::kFaceSize, face,
-              SK_ColorWHITE);
+  // What to capture without selecting anything. A narrow page loses the hint
+  // first and then the labels.
+  void LayoutBar() {
+    CaptureButton* const buttons[] = {full_page_button_, visible_button_,
+                                      leave_};
+    const bool show = !hidden_ && state_ == State::kCrosshairs;
+    for (auto* button : buttons)
+      button->SetVisible(show);
+    bar_ = hint_ = {};
+    if (!show)
+      return;
+    const int room = width() - kBarInset * 2;
+    const int text = gfx::GetStringWidth(kHint, font_);
+    int lead = text + kHintPadding * 2;
+    full_page_button_->SetLabelShown(true);
+    visible_button_->SetLabelShown(true);
+    if (CardWidth(buttons) + lead > room) {
+      lead = 0;
+      const bool labels = CardWidth(buttons) <= room;
+      full_page_button_->SetLabelShown(labels);
+      visible_button_->SetLabelShown(labels);
+    }
+    const int left = std::max(0, (width() - CardWidth(buttons) - lead) / 2);
+    bar_ = PlaceCard(buttons, gfx::Point(left, kBarInset), lead);
+    if (lead) {
+      hint_ = gfx::Rect(left + kCardPadding + kHintPadding, kBarInset, text,
+                        kCardHeight);
+    }
+  }
+
+  // What to do with the selection: below it, or above or inside it when there
+  // is no room.
+  void LayoutActions() {
+    std::vector<CaptureButton*> buttons;
+    const bool show = !hidden_ && state_ == State::kSelected && !pressed_;
+    for (CaptureButton* button : {close_.get(), copy_.get(), primary_.get()}) {
+      if (button) {
+        button->SetVisible(show);
+        buttons.push_back(button);
+      }
+    }
+    actions_ = {};
+    SchedulePaint();
+    if (!show)
+      return;
+    const int card = CardWidth(buttons);
+    const int x =
+        std::clamp(selection_.right() - card, 0, std::max(0, width() - card));
+    int y = selection_.bottom() + kActionsGap;
+    if (y + kCardHeight > height()) {
+      y = selection_.y() - kActionsGap - kCardHeight;
+      if (y < 0)
+        y = std::max(0, selection_.bottom() - kActionsGap - kCardHeight);
+    }
+    actions_ = PlaceCard(buttons, gfx::Point(x, y), 0);
+  }
+
+  void PaintCard(gfx::Canvas* canvas,
+                 const gfx::Rect& rect,
+                 float radius) const {
     cc::PaintFlags flags;
     flags.setAntiAlias(true);
-    flags.setColor(SK_ColorWHITE);
-    for (const float x : {23.f, 43.f})
-      canvas->sk_canvas()->drawOval(
-          SkRect::MakeXYWH(face.x() + x - 5, face.y() + 19, 10, 14), flags);
-    flags.setColor(SK_ColorBLACK);
-    for (const float x : {25.f, 45.f})
-      canvas->DrawCircle(
-          gfx::PointF(face.x() + x + eyes_.x(), face.y() + 30 + eyes_.y()), 3,
-          flags);
+    flags.setColor(style().background);
+    flags.setLooper(gfx::CreateShadowDrawLooper(
+        gfx::ShadowValue::MakeMdShadowValues(kCardElevation)));
+    canvas->DrawRoundRect(gfx::RectF(rect), radius, flags);
+    cc::PaintFlags border;
+    border.setAntiAlias(true);
+    border.setStyle(cc::PaintFlags::kStroke_Style);
+    border.setStrokeWidth(1);
+    border.setColor(style().border);
+    gfx::RectF edge(rect);
+    edge.Inset(0.5f);
+    canvas->DrawRoundRect(edge, radius, border);
   }
 
   void PaintHover(gfx::Canvas* canvas) {
+    const float radius = style().control_radius;
     cc::PaintFlags flags;
     flags.setAntiAlias(true);
-    flags.setColor(kHoverFill);
-    canvas->DrawRoundRect(hover_shown_, kHoverRadius, flags);
+    flags.setColor(SkColorSetA(style().accent, kHoverFill));
+    canvas->DrawRoundRect(hover_shown_, radius, flags);
     flags.setStyle(cc::PaintFlags::kStroke_Style);
-    flags.setStrokeWidth(2);
-    flags.setColor(kHoverOutline);
+    flags.setStrokeWidth(kOutline);
+    flags.setColor(style().accent);
     gfx::RectF outline = hover_shown_;
-    outline.Inset(1);
-    canvas->DrawRoundRect(outline, kHoverRadius - 1, flags);
-  }
-
-  void PaintPanel(gfx::Canvas* canvas) {
-    cc::PaintFlags flags;
-    flags.setAntiAlias(true);
-    flags.setColor(PaletteFor(options_.dark).panel);
-    canvas->DrawRoundRect(gfx::RectF(panel_), kPanelRadius, flags);
+    outline.Inset(kOutline / 2);
+    canvas->DrawRoundRect(outline, radius, flags);
   }
 
   void PaintSelection(gfx::Canvas* canvas) {
     if (selection_.IsEmpty())
       return;
     cc::PaintFlags outline;
+    outline.setAntiAlias(true);
     outline.setStyle(cc::PaintFlags::kStroke_Style);
-    outline.setStrokeWidth(2);
-    outline.setColor(kSelectionOutline);
-    constexpr float kDash[] = {6, 4};
-    outline.setPathEffect(cc::PathEffect::MakeDash(kDash, 2, 0));
-    gfx::RectF border(selection_);
-    border.Inset(1);
-    canvas->DrawRect(border, outline);
+    outline.setStrokeWidth(kOutline);
+    outline.setColor(style().accent);
+    canvas->DrawRect(gfx::RectF(selection_), outline);
+    PaintSize(canvas);
+    if (state_ != State::kSelected)
+      return;
+    // Like the thumb of the interface's sliders.
+    cc::PaintFlags flags;
+    flags.setAntiAlias(true);
+    const gfx::RectF r(selection_);
+    for (const gfx::PointF& point :
+         {r.origin(), r.top_center(), r.top_right(), r.left_center(),
+          r.right_center(), r.bottom_left(), r.bottom_center(),
+          r.bottom_right()}) {
+      flags.setColor(style().border);
+      canvas->DrawCircle(point, kHandleRadius + 1, flags);
+      flags.setColor(style().background);
+      canvas->DrawCircle(point, kHandleRadius, flags);
+      flags.setColor(style().accent);
+      canvas->DrawCircle(point, kHandleDot, flags);
+    }
+  }
 
-    // Output size in physical pixels, centred while it fits.
+  // The size of the picture in pixels, above the selection's top left corner,
+  // or inside it when something else is there.
+  void PaintSize(gfx::Canvas* canvas) {
     const float scale = layer()->device_scale_factor();
     const std::u16string size = base::StrCat(
         {base::NumberToString16(
@@ -834,40 +633,21 @@ class CaptureOverlayView final : public views::View,
          base::NumberToString16(
              static_cast<int>(std::lround(selection_.height() * scale)))});
     const gfx::FontList font;
-    const gfx::Size text(gfx::GetStringWidth(size, font), font.GetHeight());
-    gfx::Rect label(text);
-    label.Outset(4);
-    if (label.width() + 8 <= selection_.width() &&
-        label.height() + 8 <= selection_.height()) {
-      label.set_origin(selection_.CenterPoint() -
-                       gfx::Vector2d(label.width() / 2, label.height() / 2));
-      const Palette& palette = PaletteFor(options_.dark);
-      cc::PaintFlags fill;
-      fill.setAntiAlias(true);
-      fill.setColor(palette.panel);
-      canvas->DrawRoundRect(gfx::RectF(label), kControlRadius, fill);
-      canvas->DrawStringRectWithFlags(size, font, palette.text, label,
-                                      gfx::Canvas::TEXT_ALIGN_CENTER);
+    const gfx::Size label(gfx::GetStringWidth(size, font) + kSizePadding * 2,
+                          font.GetHeight() + kSizePadding);
+    gfx::Rect place(gfx::Point(std::clamp(selection_.x(), 0,
+                                          std::max(0, width() - label.width())),
+                               selection_.y() - kSizeGap - label.height()),
+                    label);
+    if (place.y() < 0 || place.Intersects(actions_)) {
+      const gfx::Vector2d inside(kActionsGap, kActionsGap);
+      place.set_origin(selection_.origin() + inside);
+      if (!selection_.Contains(place) || place.Intersects(actions_))
+        return;
     }
-
-    if (state_ != State::kSelected)
-      return;
-    const bool compact = selection_.width() < 60 || selection_.height() < 60;
-    const float radius = compact ? 5 : 8;
-    const gfx::RectF r(selection_);
-    cc::PaintFlags shadow;
-    shadow.setAntiAlias(true);
-    shadow.setColor(SkColorSetARGB(0x55, 0, 0, 0));
-    cc::PaintFlags mover;
-    mover.setAntiAlias(true);
-    mover.setColor(SK_ColorWHITE);
-    for (const gfx::PointF& point :
-         {r.origin(), r.top_center(), r.top_right(), r.left_center(),
-          r.right_center(), r.bottom_left(), r.bottom_center(),
-          r.bottom_right()}) {
-      canvas->DrawCircle(point, radius + 1.5f, shadow);
-      canvas->DrawCircle(point, radius, mover);
-    }
+    PaintCard(canvas, place, style().control_radius);
+    canvas->DrawStringRectWithFlags(size, font, style().text, place,
+                                    gfx::Canvas::TEXT_ALIGN_CENTER);
   }
 
   const PageCaptureOptions options_;
@@ -875,10 +655,10 @@ class CaptureOverlayView final : public views::View,
   base::RepeatingCallback<void(gfx::Rect, PageCaptureAction)> region_;
   base::RepeatingClosure full_page_;
   base::RepeatingClosure cancel_;
-  const gfx::FontList instructions_font_;
+  const gfx::FontList font_;
   raw_ptr<CaptureButton> full_page_button_ = nullptr;
   raw_ptr<CaptureButton> visible_button_ = nullptr;
-  raw_ptr<CaptureButton> ghost_cancel_ = nullptr;
+  raw_ptr<CaptureButton> leave_ = nullptr;
   raw_ptr<CaptureButton> close_ = nullptr;
   raw_ptr<CaptureButton> copy_ = nullptr;
   raw_ptr<CaptureButton> primary_ = nullptr;
@@ -891,11 +671,9 @@ class CaptureOverlayView final : public views::View,
   gfx::Point press_;
   gfx::Rect origin_;
   gfx::Rect selection_;
-  gfx::Rect panel_;
+  gfx::Rect bar_;
+  gfx::Rect hint_;
   gfx::Rect actions_;
-  gfx::Rect face_;
-  gfx::Rect text_;
-  gfx::Vector2d eyes_;
   std::optional<gfx::Rect> hover_target_;
   bool hover_visible_ = false;
   gfx::RectF hover_shown_;
@@ -932,6 +710,7 @@ PageCaptureUI::PageCaptureUI(
   widget_->SetContentsView(std::move(overlay));
   widget_->ShowInactive();
   widget_->StackAtTop();
+  overlay_->Appear();
   // Esc and the selection shortcuts. The destructor drops `keys_` first.
   keys_ = PageCaptureKeys::Create(
       contents.GetNativeView(),

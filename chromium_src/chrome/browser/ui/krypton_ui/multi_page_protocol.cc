@@ -18,4 +18,8 @@ bool HasSnapLayoutProtocol(const KrShellUI& api) {
          api.show_split_chooser_for_layout &&
          (api.multi_page_capabilities(api.self) & KR_MULTI_PAGE_SNAP_LAYOUTS);
 }
+bool HasPlacementProtocol(const KrShellUI& api) {
+  return HasSnapLayoutProtocol(api) &&
+         (api.multi_page_capabilities(api.self) & KR_MULTI_PAGE_PLACEMENT);
+}
 }  // namespace krypton_ui

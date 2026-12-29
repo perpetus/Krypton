@@ -1,0 +1,892 @@
+Find with patterns, whole words, or in the selection.
+
+Finding on a page and in a PDF can take a regular expression, match whole words
+only, or, on a page, stay in the text that was selected. A window of Krypton
+gets the find bar that its interface draws.
+
+--- a/base/BUILD.gn
++++ b/base/BUILD.gn
+@@ -3296,6 +3296,8 @@
+     "i18n/message_formatter.h",
+     "i18n/number_formatting.cc",
+     "i18n/number_formatting.h",
++    "i18n/regex_searcher.cc",
++    "i18n/regex_searcher.h",
+     "i18n/rtl.cc",
+     "i18n/rtl.h",
+     "i18n/streaming_utf8_validator.cc",
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -10,6 +10,7 @@
+ #include "chrome/browser/ui/krypton_ui/shortcut_settings.h"
+ #include "chrome/browser/ui/krypton_ui/contents_layout.h"
+ #include "chrome/browser/ui/krypton_ui/multi_page_controller.h"
++#include "chrome/browser/ui/krypton_ui/native_find_bar.h"
+ #include "chrome/browser/ui/krypton_ui/native_location_bar.h"
+ #include "chrome/browser/ui/krypton_ui/native_toolbar.h"
+ #include "chrome/browser/ui/krypton_ui/quick_window.h"
+@@ -3863,7 +3864,11 @@
+ }
+ 
+ std::unique_ptr<FindBar> BrowserView::CreateFindBar() {
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  return krypton_ui::CreateFindBar(*this);
++#else
+   return std::make_unique<FindBarHost>(FindBarOwner::From(browser_.get()));
++#endif
+ }
+ 
+ WebContentsModalDialogHost* BrowserView::GetWebContentsModalDialogHost() {
+--- a/components/find_in_page/find_tab_helper.cc
++++ b/components/find_in_page/find_tab_helper.cc
+@@ -70,6 +70,7 @@
+ 
+   bool new_session = find_text_ != search_string ||
+                      (last_search_case_sensitive_ != case_sensitive) ||
++                     last_search_modes_ != modes_ ||
+                      find_op_aborted_;
+ 
+   // Continuing here would just find the same results, potentially causing
+@@ -80,6 +81,7 @@
+   previous_find_text_ = find_text_;
+   find_text_ = search_string;
+   last_search_case_sensitive_ = case_sensitive;
++  last_search_modes_ = modes_;
+   find_op_aborted_ = false;
+   should_find_match_ = find_match;
+   should_scroll_to_match_ = scroll_to_match;
+@@ -92,6 +94,9 @@
+   options->run_synchronously_for_testing = run_synchronously_for_testing;
+   options->scroll_to_match = scroll_to_match;
+   options->skip_viewport = skip_viewport;
++  options->whole_word = modes_.whole_word;
++  options->regex = modes_.regex;
++  options->in_selection = modes_.in_selection;
+   GetWebContents().Find(find_text_, std::move(options), /*skip_delay=*/false,
+                         [this, new_session](int request_id) {
+                           current_find_request_id_ = request_id;
+--- a/components/find_in_page/find_tab_helper.h
++++ b/components/find_in_page/find_tab_helper.h
+@@ -18,6 +18,18 @@
+ 
+ namespace find_in_page {
+ 
++// How a search reads its text, besides whether case matters.
++struct FindModes {
++  // Matches start and end at the bounds of words.
++  bool whole_word = false;
++  // The text is a regular expression.
++  bool regex = false;
++  // Only the text that was selected when the search began counts.
++  bool in_selection = false;
++
++  friend bool operator==(const FindModes&, const FindModes&) = default;
++};
++
+ class FindResultObserver;
+ enum class SelectionAction;
+ 
+@@ -145,6 +157,10 @@
+     last_search_case_sensitive_ = last_search_case_sensitive;
+   }
+ 
++  // Used from the next StartFinding() on. Changing them starts a new session.
++  const FindModes& modes() const { return modes_; }
++  void set_modes(const FindModes& modes) { modes_ = modes; }
++
+ #if BUILDFLAG(IS_ANDROID)
+   // Selects and zooms to the find result nearest to the point (x, y)
+   // defined in find-in-page coordinates.
+@@ -238,6 +254,10 @@
+   // Whether the last search was case sensitive or not.
+   bool last_search_case_sensitive_ = false;
+ 
++  // The modes to search with, and those of the last search.
++  FindModes modes_;
++  FindModes last_search_modes_;
++
+   // The last find result. This object contains details about the number of
+   // matches, the find selection rectangle, etc. The UI can access this
+   // information to build its presentation.
+--- a/pdf/pdf_view_web_plugin.cc
++++ b/pdf/pdf_view_web_plugin.cc
+@@ -1021,6 +1021,10 @@
+   return GURL(link_under_cursor_);
+ }
+ 
++void PdfViewWebPlugin::SetFindModes(bool whole_word, bool regex) {
++  engine_->SetFindModes({.whole_word = whole_word, .regex = regex});
++}
++
+ bool PdfViewWebPlugin::StartFind(const blink::WebString& search_text,
+                                  bool case_sensitive,
+                                  int identifier) {
+--- a/pdf/pdf_view_web_plugin.h
++++ b/pdf/pdf_view_web_plugin.h
+@@ -321,6 +321,7 @@
+   bool ExecuteEditCommand(const blink::WebString& name,
+                           const blink::WebString& value) override;
+   blink::WebURL LinkAtPosition(const gfx::Point& /*position*/) const override;
++  void SetFindModes(bool whole_word, bool regex) override;
+   bool StartFind(const blink::WebString& search_text,
+                  bool case_sensitive,
+                  int identifier) override;
+--- a/pdf/pdfium/pdfium_engine.cc
++++ b/pdf/pdfium/pdfium_engine.cc
+@@ -2633,6 +2633,10 @@
+   return rv;
+ }
+ 
++void PDFiumEngine::SetFindModes(TextSearchModes modes) {
++  next_find_modes_ = modes;
++}
++
+ void PDFiumEngine::StartFind(const std::u16string& text, bool case_sensitive) {
+   // If the caller asks StartFind() to search for no text, then this is an
+   // error on the part of the caller. The `blink::FindInPage` code guarantees it
+@@ -2650,7 +2654,9 @@
+   client_->MaybeShowSearchifyInProgress();
+ #endif
+ 
+-  bool first_search = (current_find_text_ != text);
++  bool first_search = current_find_text_ != text ||
++                      current_find_case_sensitive_ != case_sensitive ||
++                      current_find_modes_ != next_find_modes_;
+   int char_to_start_searching_from = 0;
+   if (first_search) {
+     // Do not move `selection_` here, as StopFind() expects to start with the
+@@ -2658,8 +2664,18 @@
+     std::vector<PDFiumRange> old_selection = selection_;
+     StopFind();
+     current_find_text_ = text;
++    current_find_case_sensitive_ = case_sensitive;
++    current_find_modes_ = next_find_modes_;
+ 
+-    if (old_selection.empty()) {
++    if (current_find_modes_ != TextSearchModes()) {
++      // What matches can depend on the text before it, so search whole pages.
++      const int page_count = pages_.size();
++      next_page_to_search_ =
++          old_selection.empty() ? 0 : old_selection[0].page_index();
++      last_page_to_search_ =
++          (next_page_to_search_ + page_count - 1) % page_count;
++      last_char_index_to_search_ = -1;
++    } else if (old_selection.empty()) {
+       // Start searching from the beginning of the document.
+       next_page_to_search_ = 0;
+       last_page_to_search_ = pages_.size() - 1;
+@@ -2681,7 +2697,8 @@
+                    char_to_start_searching_from, last_char_index_to_search_,
+                    current_page, last_page_to_search_,
+                    base::BindRepeating(&PDFiumEngine::AddFindResult,
+-                                       weak_factory_.GetWeakPtr()));
++                                       weak_factory_.GetWeakPtr()),
++                   current_find_modes_);
+ 
+     if (!IsPageVisible(current_page)) {
+       pages_[current_page]->Unload();
+@@ -2734,7 +2751,8 @@
+                                   int last_char_index_to_search,
+                                   int current_page,
+                                   int last_page_to_search,
+-                                  AddSearchResultCallback add_result_callback) {
++                                  AddSearchResultCallback add_result_callback,
++                                  TextSearchModes modes) {
+   DCHECK(!term.empty());
+ 
+   // Various types of quotions marks need to be converted to the simple ASCII
+@@ -2767,8 +2785,12 @@
+       adjusted_page_text_data.removed_indices;
+   FPDF_TEXTPAGE text_page = page->GetTextPage();
+   std::vector<PDFiumEngineClient::SearchStringResult> results =
+-      client_->SearchString(adjusted_term, adjusted_page_text_data.page_text,
+-                            case_sensitive);
++      modes == TextSearchModes()
++          ? client_->SearchString(adjusted_term,
++                                  adjusted_page_text_data.page_text,
++                                  case_sensitive)
++          : TextSearch(adjusted_term, adjusted_page_text_data.page_text,
++                       case_sensitive, modes);
+   for (const auto& result : results) {
+     // Need to convert from adjusted page text start to page text start, by
+     // incrementing for all the characters adjusted before it in the string.
+@@ -2807,9 +2829,16 @@
+       DCHECK_EQ(-1, char_end);
+       char_end = original_char_count;
+     }
+-    DCHECK_GT(char_end, char_start);
+-    DCHECK_LE(term.size() + term_removed_count,
+-              static_cast<size_t>(char_end - char_start));
++    if (modes.regex) {
++      // It can match only characters that PDFium added between others.
++      if (char_start < 0 || char_end <= char_start) {
++        continue;
++      }
++    } else {
++      DCHECK_GT(char_end, char_start);
++      DCHECK_LE(term.size() + term_removed_count,
++                static_cast<size_t>(char_end - char_start));
++    }
+     add_result_callback.Run(
+         PDFiumRange(page, char_start, char_end - char_start));
+   }
+@@ -4860,7 +4889,7 @@
+   if (!current_find_text.empty()) {
+     // Clear the UI.
+     client_->NotifyNumberOfFindResultsChanged(0, false);
+-    StartFind(current_find_text, false);
++    StartFind(current_find_text, current_find_case_sensitive_);
+   }
+ 
+   // Restore current page. After a rotation, the page heights have changed but
+--- a/pdf/pdfium/pdfium_engine.h
++++ b/pdf/pdfium/pdfium_engine.h
+@@ -45,6 +45,7 @@
+ #include "pdf/pdfium/pdfium_print.h"
+ #include "pdf/pdfium/pdfium_range.h"
+ #include "pdf/region_data.h"
++#include "pdf/text_search.h"
+ #include "printing/mojom/print.mojom-forward.h"
+ #include "services/screen_ai/buildflags/buildflags.h"
+ #include "third_party/pdfium/public/cpp/fpdf_scopers.h"
+@@ -244,6 +245,8 @@
+       base::span<const int> page_indices,
+       const blink::WebPrintParams& print_params);
+   void PrintEnd();
++  // What the next StartFind() with new text or options looks for.
++  void SetFindModes(TextSearchModes modes);
+   void StartFind(const std::u16string& text, bool case_sensitive);
+   bool SelectFindResult(bool forward);
+   void StopFind();
+@@ -944,7 +947,8 @@
+                       int last_char_index_to_search,
+                       int current_page,
+                       int last_page_to_search,
+-                      AddSearchResultCallback add_result_callback);
++                      AddSearchResultCallback add_result_callback,
++                      TextSearchModes modes = {});
+ 
+   // Input event handlers.
+   bool OnMouseDown(const blink::WebMouseEvent& event);
+@@ -1337,6 +1341,9 @@
+ 
+   // The current text used for searching.
+   std::u16string current_find_text_;
++  bool current_find_case_sensitive_ = false;
++  TextSearchModes current_find_modes_;
++  TextSearchModes next_find_modes_;
+   // The results found.
+   std::vector<PDFiumRange> find_results_;
+   // Whether a search is in progress.
+--- a/pdf/text_search.cc
++++ b/pdf/text_search.cc
+@@ -7,11 +7,15 @@
+ #include <optional>
+ #include <string>
+ #include <string_view>
++#include <utility>
+ #include <vector>
+ 
++#include "base/i18n/break_iterator.h"
+ #include "base/i18n/icubridge/icu_bridge.h"
+ #include "base/i18n/icubridge/normalizer.h"
++#include "base/i18n/regex_searcher.h"
+ #include "base/i18n/string_search.h"
++#include "base/numerics/safe_conversions.h"
+ #include "pdf/pdfium/pdfium_engine_client.h"
+ #include "third_party/blink/public/platform/unicode_utilities.h"
+ 
+@@ -24,9 +28,25 @@
+       base::i18n::IcuBridge::Normalizer::NormalizationForm::NFC, input);
+ }
+ 
+-}  // namespace
++std::vector<PDFiumEngineClient::SearchStringResult> RegexSearch(
++    const std::u16string& needle,
++    const std::u16string& haystack,
++    bool case_sensitive) {
++  std::vector<PDFiumEngineClient::SearchStringResult> results;
++  auto pattern = base::i18n::RegexPattern::Create(needle, case_sensitive);
++  if (!pattern) {
++    return results;
++  }
++  base::i18n::RegexSearcher searcher(std::move(pattern));
++  searcher.SetText(haystack);
++  while (const auto match = searcher.Next()) {
++    results.push_back({.start_index = base::checked_cast<int>(match->start),
++                       .length = base::checked_cast<int>(match->length)});
++  }
++  return results;
++}
+ 
+-std::vector<PDFiumEngineClient::SearchStringResult> TextSearch(
++std::vector<PDFiumEngineClient::SearchStringResult> StringSearch(
+     const std::u16string& needle,
+     const std::u16string& haystack,
+     bool case_sensitive) {
+@@ -55,5 +75,39 @@
+   }
+   return results;
+ }
++
++void KeepWholeWords(
++    const std::u16string& haystack,
++    std::vector<PDFiumEngineClient::SearchStringResult>& results) {
++  base::i18n::BreakIterator words(haystack,
++                                  base::i18n::BreakIterator::BREAK_WORD);
++  if (results.empty() || !words.Init()) {
++    return;
++  }
++  std::vector<bool> bounds(haystack.size() + 1);
++  bounds.front() = bounds.back() = true;
++  while (words.Advance()) {
++    bounds[words.pos()] = true;
++  }
++  std::erase_if(results, [&](const auto& result) {
++    return !bounds[result.start_index] ||
++           !bounds[result.start_index + result.length];
++  });
++}
++
++}  // namespace
++
++std::vector<PDFiumEngineClient::SearchStringResult> TextSearch(
++    const std::u16string& needle,
++    const std::u16string& haystack,
++    bool case_sensitive,
++    TextSearchModes modes) {
++  auto results = modes.regex ? RegexSearch(needle, haystack, case_sensitive)
++                             : StringSearch(needle, haystack, case_sensitive);
++  if (modes.whole_word) {
++    KeepWholeWords(haystack, results);
++  }
++  return results;
++}
+ 
+ }  // namespace chrome_pdf
+--- a/pdf/text_search.h
++++ b/pdf/text_search.h
+@@ -12,10 +12,21 @@
+ 
+ namespace chrome_pdf {
+ 
++struct TextSearchModes {
++  // Matches start and end at the bounds of words.
++  bool whole_word = false;
++  // `needle` is a regular expression. An invalid one has no matches.
++  bool regex = false;
++
++  friend bool operator==(const TextSearchModes&,
++                         const TextSearchModes&) = default;
++};
++
+ std::vector<PDFiumEngineClient::SearchStringResult> TextSearch(
+     const std::u16string& needle,
+     const std::u16string& haystack,
+-    bool case_sensitive);
++    bool case_sensitive,
++    TextSearchModes modes = {});
+ 
+ }  // namespace chrome_pdf
+ 
+--- a/third_party/blink/public/mojom/frame/find_in_page.mojom
++++ b/third_party/blink/public/mojom/frame/find_in_page.mojom
+@@ -132,4 +132,14 @@
+   // falls back to the normal next/previous match. Ignored when `new_session`
+   // is true.
+   bool skip_viewport = false;
++
++  // Whether a match has to start and end at the bounds of words.
++  bool whole_word = false;
++
++  // Whether the text to find is a regular expression.
++  bool regex = false;
++
++  // Whether to find only matches within what the user had selected in the page
++  // when this was first set. A frame without a selection has none.
++  bool in_selection = false;
+ };
+--- a/third_party/blink/public/web/web_plugin.h
++++ b/third_party/blink/public/web/web_plugin.h
+@@ -259,6 +259,10 @@
+   // WebLocalFrameClient's reportFindInPage* methods.
+   // Returns true if the search started, or false if the plugin doesn't support
+   // search.
++  //
++  // SetFindModes() says beforehand whether matches have to be whole words, and
++  // whether the text is a regular expression.
++  virtual void SetFindModes(bool whole_word, bool regex) {}
+   virtual bool StartFind(const WebString& search_text,
+                          bool case_sensitive,
+                          int identifier) {
+--- a/third_party/blink/renderer/core/editing/build.gni
++++ b/third_party/blink/renderer/core/editing/build.gni
+@@ -140,6 +140,8 @@
+   "finder/find_buffer.cc",
+   "finder/find_buffer.h",
+   "finder/find_buffer_runner.h",
++  "finder/find_in_context.cc",
++  "finder/find_in_context.h",
+   "finder/find_in_page_coordinates.cc",
+   "finder/find_in_page_coordinates.h",
+   "finder/find_results.cc",
+--- a/third_party/blink/renderer/core/editing/finder/find_options.h
++++ b/third_party/blink/renderer/core/editing/finder/find_options.h
+@@ -67,6 +67,13 @@
+     return *this;
+   }
+ 
++  // The text to find is a regular expression.
++  bool IsRegex() const { return regex_; }
++  constexpr FindOptions& SetRegex(bool flag) {
++    regex_ = flag;
++    return *this;
++  }
++
+   bool IsRubySupported() const { return ruby_supported_; }
+   constexpr FindOptions& SetRubySupported(bool flag) {
+     ruby_supported_ = flag;
+@@ -104,6 +111,7 @@
+   bool wrapping_around_ : 1 = false;
+   bool starting_in_selection_ : 1 = false;
+   bool whole_word_ : 1 = false;
++  bool regex_ : 1 = false;
+   bool ruby_supported_ : 1 = false;
+   bool require_word_bounded_start_ : 1 = false;
+   bool require_word_bounded_end_ : 1 = false;
+--- a/third_party/blink/renderer/core/editing/finder/find_task_controller.cc
++++ b/third_party/blink/renderer/core/editing/finder/find_task_controller.cc
+@@ -11,6 +11,7 @@
+ #include "third_party/blink/renderer/core/dom/range.h"
+ #include "third_party/blink/renderer/core/editing/ephemeral_range.h"
+ #include "third_party/blink/renderer/core/editing/finder/find_buffer.h"
++#include "third_party/blink/renderer/core/editing/finder/find_in_context.h"
+ #include "third_party/blink/renderer/core/editing/finder/find_options.h"
+ #include "third_party/blink/renderer/core/editing/finder/find_results.h"
+ #include "third_party/blink/renderer/core/editing/finder/text_finder.h"
+@@ -110,10 +111,30 @@
+     bool full_range_searched = true;
+     PositionInFlatTree next_task_start_position;
+ 
+-    auto find_options = FindOptions()
+-                            .SetBackwards(!options_->forward)
+-                            .SetCaseInsensitive(!options_->match_case)
+-                            .SetStartingInSelection(options_->new_session);
++    const auto find_options =
++        WithContext(FindOptions()
++                        .SetBackwards(!options_->forward)
++                        .SetCaseInsensitive(!options_->match_case)
++                        .SetStartingInSelection(options_->new_session),
++                    *options_);
++    // Such a search goes through whole blocks, and only the matches between
++    // `first_position` and `search_end` count.
++    const bool in_context = FindsInContext(*options_);
++    const PositionInFlatTree document_end = search_end;
++    if (options_->in_selection) {
++      const EphemeralRangeInFlatTree scope =
++          controller_->text_finder_->SearchScope();
++      if (scope.IsNull()) {
++        search_end = search_start;
++      } else {
++        search_start = std::max(search_start, scope.StartPosition());
++        search_end = std::min(search_end, scope.EndPosition());
++      }
++    }
++    const PositionInFlatTree first_position = search_start;
++    if (in_context && search_start < search_end) {
++      search_start = StartOfFindBlock(search_start);
++    }
+     const auto start_time = base::TimeTicks::Now();
+ 
+     auto time_allotment_expired = [start_time]() {
+@@ -125,8 +146,10 @@
+ 
+     while (search_start < search_end) {
+       // Find in the whole block.
+-      FindBuffer buffer(EphemeralRangeInFlatTree(search_start, search_end),
+-                        RubySupport::kEnabledIfNecessary);
++      FindBuffer buffer(
++          EphemeralRangeInFlatTree(search_start,
++                                   in_context ? document_end : search_end),
++          RubySupport::kEnabledIfNecessary);
+       FindResults match_results =
+           buffer.FindMatches(search_text_, find_options);
+       bool yielded_while_iterating_results = false;
+@@ -134,6 +157,11 @@
+         const EphemeralRangeInFlatTree ephemeral_match_range =
+             buffer.RangeFromBufferIndex(match.start,
+                                         match.start + match.length);
++        if (in_context &&
++            (ephemeral_match_range.StartPosition() < first_position ||
++             ephemeral_match_range.EndPosition() > search_end)) {
++          continue;
++        }
+         auto* const match_range = MakeGarbageCollected<Range>(
+             ephemeral_match_range.GetDocument(),
+             ToPositionInDomTree(ephemeral_match_range.StartPosition()),
+@@ -263,7 +291,9 @@
+     find_task_.Clear();
+   // Remember what we search for last time, so we can skip searching if more
+   // letters are added to the search string (and last outcome was 0).
+-  last_search_string_ = search_text;
++  // Adding letters to a regular expression can find more, and so can a search
++  // of more than the selection.
++  last_search_string_ = FindsInContext(options) ? String() : search_text;
+ 
+   if (next_starting_position.IsNotNull()) {
+     resume_finding_from_range_ = MakeGarbageCollected<Range>(
+@@ -322,7 +352,7 @@
+   // time it was searched, then we don't have to search it again if the user is
+   // just adding to the search string or sending the same search string again.
+   if (last_find_request_completed_with_no_matches_ &&
+-      !last_search_string_.empty()) {
++      !last_search_string_.empty() && !FindsInContext(options)) {
+     // Check to see if the search string prefixes match.
+     if (search_text.starts_with(last_search_string_)) {
+       return false;  // Don't search this frame, it will be fruitless.
+--- a/third_party/blink/renderer/core/editing/finder/text_finder.cc
++++ b/third_party/blink/renderer/core/editing/finder/text_finder.cc
+@@ -46,6 +46,7 @@
+ #include "third_party/blink/renderer/core/editing/editing_utilities.h"
+ #include "third_party/blink/renderer/core/editing/editor.h"
+ #include "third_party/blink/renderer/core/editing/ephemeral_range.h"
++#include "third_party/blink/renderer/core/editing/finder/find_in_context.h"
+ #include "third_party/blink/renderer/core/editing/finder/find_in_page_coordinates.h"
+ #include "third_party/blink/renderer/core/editing/finder/find_options.h"
+ #include "third_party/blink/renderer/core/editing/finder/find_task_controller.h"
+@@ -293,6 +294,11 @@
+     if (!options.scroll_to_match) {
+       active_match_->collapse(options.forward);
+     }
++  } else if (options.new_session && active_match_) {
++    // The same text can be searched with other options, which mustn't move on
++    // from a match that is still one. Others may hold on to the range.
++    active_match_ = active_match_->cloneRange();
++    active_match_->collapse(options.forward);
+   }
+ 
+   Range* const previous_active_match =
+@@ -312,16 +318,16 @@
+ 
+   DCHECK(OwnerFrame().GetFrame());
+   DCHECK(OwnerFrame().GetFrame()->View());
+-  const auto find_options = FindOptions()
+-                                .SetBackwards(!options.forward)
+-                                .SetCaseInsensitive(!options.match_case)
+-                                .SetWrappingAround(wrap_within_frame)
+-                                .SetStartingInSelection(options.new_session)
+-                                .SetRubySupported(true);
+-  active_match_ = Editor::FindRangeOfString(
+-      *OwnerFrame().GetFrame()->GetDocument(), search_text,
+-      EphemeralRangeInFlatTree(active_match_.Get()), find_options,
+-      &wrapped_around);
++  const auto find_options =
++      WithContext(FindOptions()
++                      .SetBackwards(!options.forward)
++                      .SetCaseInsensitive(!options.match_case)
++                      .SetWrappingAround(wrap_within_frame)
++                      .SetStartingInSelection(options.new_session)
++                      .SetRubySupported(true),
++                  options);
++  active_match_ = FindFromActiveMatch(search_text, options, find_options,
++                                      &wrapped_around);
+ 
+   if (!active_match_) {
+     if (current_active_match_frame_ && options.new_session) {
+@@ -434,6 +440,59 @@
+   return true;
+ }
+ 
++Range* TextFinder::FindFromActiveMatch(const String& search_text,
++                                       const mojom::blink::FindOptions& options,
++                                       const FindOptions& find_options,
++                                       bool* wrapped_around) {
++  Document& document = *OwnerFrame().GetFrame()->GetDocument();
++  const EphemeralRangeInFlatTree reference(active_match_.Get());
++  if (!FindsInContext(options)) {
++    return Editor::FindRangeOfString(document, search_text, reference,
++                                     find_options, wrapped_around);
++  }
++  const EphemeralRangeInFlatTree match = FindRangeInContext(
++      search_text, reference,
++      options.in_selection
++          ? SearchScope()
++          : EphemeralRangeInFlatTree::RangeOfContents(document),
++      find_options, wrapped_around);
++  return match.IsNull()
++             ? nullptr
++             : MakeGarbageCollected<Range>(
++                   match.GetDocument(),
++                   ToPositionInDomTree(match.StartPosition()),
++                   ToPositionInDomTree(match.EndPosition()));
++}
++
++void TextFinder::UpdateSearchScope(const mojom::blink::FindOptions& options) {
++  const VisibleSelection selection =
++      GetFrame()->Selection().ComputeVisibleSelectionInDomTree();
++  if (selection.IsRange()) {
++    selected_range_ = CreateRange(FirstEphemeralRangeOf(selection));
++  } else if (selection.IsCaret()) {
++    selected_range_ = nullptr;
++  }
++  if (!options.in_selection) {
++    search_scope_ = nullptr;
++  } else if (SearchScope().IsNull()) {
++    search_scope_ = selected_range_;
++  }
++}
++
++void TextFinder::ForgetSearchScope() {
++  selected_range_ = nullptr;
++  search_scope_ = nullptr;
++}
++
++EphemeralRangeInFlatTree TextFinder::SearchScope() const {
++  if (!search_scope_ || search_scope_->collapsed() ||
++      !search_scope_->IsConnected() ||
++      &search_scope_->OwnerDocument() != GetFrame()->GetDocument()) {
++    return EphemeralRangeInFlatTree();
++  }
++  return EphemeralRangeInFlatTree(search_scope_.Get());
++}
++
+ bool TextFinder::SkipMatchesInViewport(const String& search_text,
+                                        const mojom::blink::FindOptions& options,
+                                        const FindOptions& find_options,
+@@ -466,10 +525,8 @@
+   int skipped_matches = 0;
+   while (IsMatchInViewport(*active_match_, *OwnerFrame().GetFrameView())) {
+     bool step_wrapped = false;
+-    Range* next_candidate = Editor::FindRangeOfString(
+-        *OwnerFrame().GetFrame()->GetDocument(), search_text,
+-        EphemeralRangeInFlatTree(active_match_.Get()), find_options,
+-        &step_wrapped);
++    Range* next_candidate = FindFromActiveMatch(search_text, options,
++                                                find_options, &step_wrapped);
+     if (!next_candidate) {
+       // Production `FindInPage::Find` passes `wrap_within_frame = false` so
+       // `FindRequestManager` in the browser process can advance across frames.
+@@ -1079,6 +1136,8 @@
+   visitor->Trace(find_task_controller_);
+   visitor->Trace(active_match_);
+   visitor->Trace(skip_viewport_fallback_match_);
++  visitor->Trace(selected_range_);
++  visitor->Trace(search_scope_);
+   visitor->Trace(find_matches_cache_);
+ }
+ 
+--- a/third_party/blink/renderer/core/editing/finder/text_finder.h
++++ b/third_party/blink/renderer/core/editing/finder/text_finder.h
+@@ -35,6 +35,7 @@
+ #include "build/build_config.h"
+ #include "third_party/blink/public/mojom/frame/find_in_page.mojom-blink.h"
+ #include "third_party/blink/renderer/core/core_export.h"
++#include "third_party/blink/renderer/core/editing/ephemeral_range.h"
+ #include "third_party/blink/renderer/platform/heap/collection_support/heap_vector.h"
+ #include "third_party/blink/renderer/platform/heap/garbage_collected.h"
+ #include "third_party/blink/renderer/platform/heap/persistent.h"
+@@ -60,6 +61,12 @@
+   void InitNewSession(const mojom::blink::FindOptions& options);
+   void ClearActiveFindMatch();
+   void SetFindEndstateFocusAndSelection();
++  // Call before a search clears the selection. What was selected when
++  // `options.in_selection` was first set is what the search is limited to.
++  void UpdateSearchScope(const mojom::blink::FindOptions& options);
++  void ForgetSearchScope();
++  // Null when nothing was selected in this frame.
++  EphemeralRangeInFlatTree SearchScope() const;
+   void StopFindingAndClearSelection();
+   void IncreaseMatchCount(int identifier, int count);
+   int FindMatchMarkersVersion() const { return find_match_markers_version_; }
+@@ -179,6 +186,12 @@
+                     bool wrapped_around,
+                     bool* active_now);
+ 
++  // The match after `active_match_`, or before it.
++  Range* FindFromActiveMatch(const String& search_text,
++                             const mojom::blink::FindOptions& options,
++                             const FindOptions& find_options,
++                             bool* wrapped_around);
++
+   // Advances `active_match_` past matches that are currently visible in the
+   // viewport when `options.skip_viewport` is set. Returns false when reaching
+   // the end of the frame with `wrap_within_frame = false` so the browser
+@@ -259,6 +272,11 @@
+   // The range of the active match for the current frame.
+   Member<Range> active_match_;
+ 
++  // What the user last selected in this frame, and the part of the page that
++  // the search is limited to, if it is.
++  Member<Range> selected_range_;
++  Member<Range> search_scope_;
++
+   // The index of the active match for the current frame.
+   int active_match_index_ = -1;
+ 
+--- a/third_party/blink/renderer/core/editing/iterators/text_searcher_icu.cc
++++ b/third_party/blink/renderer/core/editing/iterators/text_searcher_icu.cc
+@@ -29,6 +29,8 @@
+ 
+ #include <unicode/usearch.h>
+ 
++#include "base/i18n/regex_searcher.h"
++#include "base/memory/scoped_refptr.h"
+ #include "base/numerics/safe_conversions.h"
+ #include "build/build_config.h"
+ #include "third_party/blink/renderer/platform/runtime_enabled_features.h"
+@@ -37,6 +39,7 @@
+ #include "third_party/blink/renderer/platform/text/text_break_iterator_internal_icu.h"
+ #include "third_party/blink/renderer/platform/text/unicode_utilities.h"
+ #include "third_party/blink/renderer/platform/wtf/allocator/allocator.h"
++#include "third_party/blink/renderer/platform/wtf/std_lib_extras.h"
+ #include "third_party/blink/renderer/platform/wtf/text/character_names.h"
+ #include "third_party/blink/renderer/platform/wtf/text/utf16.h"
+ #include "third_party/blink/renderer/platform/wtf/text/wtf_string.h"
+@@ -122,6 +125,26 @@
+ #endif
+ };
+ 
++// A page has a searcher for each of its blocks, so the last regular expression
++// stays compiled.
++scoped_refptr<base::i18n::RegexPattern> CompileRegex(const StringView& pattern,
++                                                     bool case_sensitive) {
++  struct LastPattern {
++    String text;
++    bool case_sensitive = false;
++    scoped_refptr<base::i18n::RegexPattern> compiled;
++  };
++  DEFINE_STATIC_LOCAL(LastPattern, last, ());
++  if (last.text != pattern || last.case_sensitive != case_sensitive) {
++    last.text = pattern.ToString();
++    last.case_sensitive = case_sensitive;
++    const auto text = pattern.Span16();
++    last.compiled = base::i18n::RegexPattern::Create(
++        std::u16string_view(text.data(), text.size()), case_sensitive);
++  }
++  return last.compiled;
++}
++
+ }  // namespace
+ 
+ static bool IsWholeWordMatch(base::span<const UChar> text,
+@@ -163,6 +186,15 @@
+                                  FindOptions options) {
+   DCHECK_GT(pattern.length(), 0u);
+   options_ = options;
++  regex_searcher_.reset();
++  if (options.IsRegex()) {
++    normalized_search_text_.clear();
++    if (auto regex = CompileRegex(pattern, !options.IsCaseInsensitive())) {
++      regex_searcher_ =
++          std::make_unique<base::i18n::RegexSearcher>(std::move(regex));
++    }
++    return;
++  }
+ #if defined(ARCH_CPU_32_BITS)
+   // On 32-bit builds, ICU's CEIBuffer in usearch.cpp computes
+   // `bufSize * sizeof(CEI)` (16 bytes) in 32-bit `size_t`, which wraps when
+@@ -191,9 +223,16 @@
+                   base::checked_cast<int32_t>(text.size()), &status);
+   DCHECK_EQ(status, U_ZERO_ERROR);
+   text_length_ = base::checked_cast<wtf_size_t>(text.size());
++  if (regex_searcher_) {
++    regex_searcher_->SetText(std::u16string_view(text.data(), text.size()));
++  }
+ }
+ 
+ void TextSearcherIcu::SetOffset(wtf_size_t offset) {
++  if (regex_searcher_) {
++    regex_searcher_->SetOffset(offset);
++    return;
++  }
+   UErrorCode status = U_ZERO_ERROR;
+   usearch_setOffset(searcher_, offset, &status);
+   DCHECK_EQ(status, U_ZERO_ERROR);
+@@ -209,6 +248,16 @@
+ }
+ 
+ std::optional<MatchResultIcu> TextSearcherIcu::NextMatchResultInternal() {
++  if (options_.IsRegex()) {
++    const auto match =
++        regex_searcher_ ? regex_searcher_->Next() : std::nullopt;
++    if (!match) {
++      return std::nullopt;
++    }
++    return MatchResultIcu{
++        .start = base::checked_cast<wtf_size_t>(match->start),
++        .length = base::checked_cast<wtf_size_t>(match->length)};
++  }
+ #if defined(ARCH_CPU_32_BITS)
+   if (is_pattern_too_long_) {
+     return std::nullopt;
+--- a/third_party/blink/renderer/core/editing/iterators/text_searcher_icu.h
++++ b/third_party/blink/renderer/core/editing/iterators/text_searcher_icu.h
+@@ -5,6 +5,7 @@
+ #ifndef THIRD_PARTY_BLINK_RENDERER_CORE_EDITING_ITERATORS_TEXT_SEARCHER_ICU_H_
+ #define THIRD_PARTY_BLINK_RENDERER_CORE_EDITING_ITERATORS_TEXT_SEARCHER_ICU_H_
+ 
++#include <memory>
+ #include <optional>
+ 
+ #include "base/containers/span.h"
+@@ -18,6 +19,10 @@
+ 
+ struct UStringSearch;
+ 
++namespace base::i18n {
++class RegexSearcher;
++}
++
+ namespace blink {
+ 
+ struct CORE_EXPORT MatchResultIcu {
+@@ -60,6 +65,9 @@
+       nullptr;
+   wtf_size_t text_length_ = 0;
+   Vector<UChar> normalized_search_text_;
++  // Searches in place of `searcher_`, which then only holds the text. Null when
++  // the pattern isn't a regular expression.
++  std::unique_ptr<base::i18n::RegexSearcher> regex_searcher_;
+   FindOptions options_;
+ #if defined(ARCH_CPU_32_BITS)
+   bool is_pattern_too_long_ = false;
+--- a/third_party/blink/renderer/core/frame/find_in_page.cc
++++ b/third_party/blink/renderer/core/frame/find_in_page.cc
+@@ -77,11 +77,13 @@
+       plugin->SelectFindResult(options->forward, request_id);
+       LocalFrame* core_frame = frame_->GetFrame();
+       core_frame->GetPage()->GetFocusController().SetFocusedFrame(core_frame);
+-    } else if (!plugin->StartFind(search_text, options->match_case,
+-                                  request_id)) {
+-      // Send "no results"
+-      ReportFindInPageMatchCount(request_id, 0 /* count */,
+-                                 true /* final_update */);
++    } else {
++      plugin->SetFindModes(options->whole_word, options->regex);
++      if (!plugin->StartFind(search_text, options->match_case, request_id)) {
++        // Send "no results"
++        ReportFindInPageMatchCount(request_id, 0 /* count */,
++                                   true /* final_update */);
++      }
+     }
+     return;
+   }
+@@ -94,6 +96,7 @@
+   }
+ 
+   WebRange current_selection = frame_->SelectionRange();
++  EnsureTextFinder().UpdateSearchScope(*options);
+   bool result = false;
+   bool active_now = false;
+ 
+@@ -197,6 +200,10 @@
+     if (!clear_selection)
+       GetTextFinder()->SetFindEndstateFocusAndSelection();
+     GetTextFinder()->StopFindingAndClearSelection();
++    // Clearing the selection is what an emptied search field does. The user may
++    // type something else to find in the same place.
++    if (!clear_selection)
++      GetTextFinder()->ForgetSearchScope();
+   }
+ 
+   if (action == mojom::StopFindAction::kStopFindActionActivateSelection &&

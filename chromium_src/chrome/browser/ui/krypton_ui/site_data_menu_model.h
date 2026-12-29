@@ -44,6 +44,11 @@ class SiteDataMenuModel final : public ui::SimpleMenuModel,
     kEaselFullPage,
     kBoostRowFirst = 0x6c100000,
     kBoostRowLast = kBoostRowFirst + 0xffff,
+    // A permission's row, and the switch in its submenu.
+    kPermissionRowFirst = 0x6c400000,
+    kPermissionToggle = 0x10000,
+    kPermissionToggleFirst = kPermissionRowFirst + kPermissionToggle,
+    kPermissionToggleLast = kPermissionToggleFirst + 0xffff,
   };
   struct Labels {
     std::u16string extensions, settings, protection, site_settings, more,
@@ -66,7 +71,8 @@ class SiteDataMenuModel final : public ui::SimpleMenuModel,
                     ReadState state,
                     base::RepeatingCallback<bool(int)> can_execute,
                     Dispatch dispatch,
-                    std::unique_ptr<ui::MenuModel> boosts = nullptr);
+                    std::unique_ptr<ui::MenuModel> boosts = nullptr,
+                    std::unique_ptr<ui::MenuModel> permissions = nullptr);
   ~SiteDataMenuModel() override;
   bool IsCommandIdChecked(int command) const override;
   bool IsCommandIdEnabled(int command) const override;
@@ -81,13 +87,17 @@ class SiteDataMenuModel final : public ui::SimpleMenuModel,
   static base::span<const MenuPanelRow> Layout();
   base::span<const MenuPanelRow> PanelLayout() const { return layout_; }
   static std::string_view Glyph(int command);
+  // Flipping a permission leaves the panel open.
+  static bool KeepsOpen(int command);
 
  private:
   const Action* Find(int command) const;
+  // The place of a permission's row in `permissions_`.
+  std::optional<size_t> PermissionAt(int command) const;
   const std::vector<Action> actions_;
   const Labels labels_;
   const ReadState state_;
-  std::unique_ptr<ui::MenuModel> boosts_;
+  std::unique_ptr<ui::MenuModel> boosts_, permissions_;
   std::vector<MenuPanelRow> layout_;
   const base::RepeatingCallback<bool(int)> can_execute_;
   const Dispatch dispatch_;

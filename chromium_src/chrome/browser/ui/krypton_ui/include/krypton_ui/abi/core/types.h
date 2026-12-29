@@ -28,6 +28,7 @@ typedef uint64_t KrSearchEngineId;
 typedef uint64_t KrSplitGroupId;
 typedef uint64_t KrAgentProviderId;
 typedef uint64_t KrAgentRecordId;
+typedef uint64_t KrDialogId; /* never reused within a window */
 
 typedef struct KrStr {
   const char* data;

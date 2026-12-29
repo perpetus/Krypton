@@ -41,6 +41,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   registry->RegisterBooleanPref(kLibraryMediaEnabledPref, false);
   registry->RegisterBooleanPref(kQuickWindowIntroDismissedPref, false);
   registry->RegisterBooleanPref(kGlancePromptAnsweredPref, false);
+  registry->RegisterBooleanPref(kSplitFullAddressPref, false);
   registry->RegisterIntegerPref(kQuickWindowWidthPref, 1200);
   registry->RegisterIntegerPref(kQuickWindowHeightPref, 800);
   registry->RegisterIntegerPref(kLayoutFlagsPref, kDefaultLayoutFlags);

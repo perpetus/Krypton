@@ -757,6 +757,9 @@ void NativeExtensions::UndoPopOut() {
 }
 void NativeExtensions::SetPopupOwner(ToolbarActionViewModel* owner) {
   popup_owner_ = owner;
+  // The popup shows only after its page loads. Publish it from the start, so
+  // compact chrome it opens from stays in view until then.
+  changed_.Run();
 }
 void NativeExtensions::PopOutAction(const extensions::ExtensionId& id,
                                     base::OnceClosure ready) {

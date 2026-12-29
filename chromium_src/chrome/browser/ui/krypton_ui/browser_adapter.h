@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -77,12 +78,14 @@ class NativeLocationBar;
 class NativeBackdrop;
 class PageCornerOverlays;
 class InterfaceKeyboard;
+class NativeFindBar;
 class NativeGlassBackdrop;
 class NativeToolbar;
 class NativeMenus;
 class PrivacyFeaturesBridge;
 class BrowserServices;
 class BrowserContainers;
+class BrowserDialogs;
 class BrowserInbox;
 class SidebarServices;
 class LibraryFavicons;
@@ -111,6 +114,8 @@ class BrowserAdapter final : public TabStripModelObserver,
     return multi_page_.get();
   }
   [[nodiscard]] bool MultiPageEnabled() const;
+  // Whether the interface dims the window behind a dialog it draws.
+  [[nodiscard]] bool DimsWindow() const;
   [[nodiscard]] uint32_t LinkLayoutFlags() const;
   [[nodiscard]] SiteCustomization* site_customization() {
     return site_customization_.get();
@@ -136,7 +141,19 @@ class BrowserAdapter final : public TabStripModelObserver,
                                      KrTabId other,
                                      KrSplitLayout layout);
   [[nodiscard]] bool ShowSplitChooser();
-  [[nodiscard]] bool ShowSplitOptions(KrTabId tab);
+  // `anchor` is in screen coordinates. The layouts open at the pointer without
+  // one.
+  [[nodiscard]] bool ShowSplitOptions(
+      KrTabId tab,
+      std::optional<gfx::Rect> anchor = std::nullopt);
+  // Opens the address field over `bar`, in screen coordinates.
+  void EditAddressOver(gfx::Rect bar);
+  // The module drags a tab over the page. Returns whether the tab can join it.
+  [[nodiscard]] bool DragTabOverPage(const KrTabPageDrag& drag);
+  // Runs `changed` whenever the colour at the top of one of `tabs` changes. No
+  // other tab is watched any more.
+  using PageColorChanged = base::RepeatingCallback<void(KrTabId, uint32_t)>;
+  void WatchPageColors(std::span<const KrTabId> tabs, PageColorChanged changed);
   [[nodiscard]] content::WebContents* OpenGlance(
       NavigateParams& params,
       base::OnceCallback<void(content::NavigationHandle&)> callback = {},
@@ -199,7 +216,6 @@ class BrowserAdapter final : public TabStripModelObserver,
   void PublishNavigation();
   void ScheduleActions();
   void ShowTranslationMenu();
-  void ShowVoiceMenu();
   [[nodiscard]] bool OpenCommandLauncher();
   [[nodiscard]] bool CanCreateDocument() const;
   void NewDocument(DocumentKind kind);
@@ -268,12 +284,14 @@ class BrowserAdapter final : public TabStripModelObserver,
   void ApplyFrameMaterial(uint64_t generation);
   friend class MultiPageController;
   friend class BrowserContainers;
+  friend class BrowserDialogs;
   friend class BrowserInbox;
   friend class SiteCustomization;
   friend class TabArchive;
   friend class krypton_agent::Organization;
   friend class LiveFolders;
   friend class LiveFolderService;
+  friend class NativeFindBar;
   friend class SpaceHosts;
   class Tab;
   class TabPreview;
@@ -300,6 +318,12 @@ class BrowserAdapter final : public TabStripModelObserver,
   void PublishLayout();
   static void BindInterfaceTheme(KrBrowser& host);
   void PublishInterfaceTheme();
+  // What the module asks for after something went wrong inside it
+  // (browser_recovery.cc).
+  static void BindRecovery(KrBrowser& host);
+  void ShowProblem(bool interface_closed);
+  // Replaces the module's tab list after it refused a change.
+  void ResendTabs();
   void PublishWorkspaces();
   [[nodiscard]] KrSpaceId PublishedSpace() const;
   void PublishFolders();
@@ -321,6 +345,8 @@ class BrowserAdapter final : public TabStripModelObserver,
   void EditWorkspace(uint32_t kind, Workspace value);
   void BindSpaceDraft(KrBrowser& host);
   [[nodiscard]] bool CanEditSpaceDraft() const;
+  // `open` with the container that the user chose for the tab it opens.
+  [[nodiscard]] base::OnceClosure InChosenContainer(base::OnceClosure open);
   [[nodiscard]] KrResult BeginSpaceDraft(uint64_t request, Workspace seed);
   [[nodiscard]] KrResult FinishSpaceDraft(KrSpaceId space, bool commit);
   bool DiscardSpaceDraft();
@@ -333,8 +359,11 @@ class BrowserAdapter final : public TabStripModelObserver,
       uint64_t zone = 0);
   [[nodiscard]] std::unique_ptr<ui::MenuModel> CreateSiteDataMenu(
       tabs::TabInterface& target);
+  // `anchor` is in screen coordinates. The panel opens under the address field
+  // without one.
   [[nodiscard]] base::expected<void, std::string> ShowPageInfo(
-      tabs::TabInterface* tab);
+      tabs::TabInterface* tab,
+      std::optional<gfx::Rect> anchor = std::nullopt);
   void ExecuteCommand(int command);
   std::vector<CommandBarEntry> CommandBarEntries(std::string_view query);
   void AppendExtraCommands(std::string_view query,
@@ -477,6 +506,8 @@ class BrowserAdapter final : public TabStripModelObserver,
   std::unique_ptr<NativeLocationBar> location_;
   raw_ptr<NativeToolbar> toolbar_ = nullptr;  // Child of BrowserView.
   std::unique_ptr<NativeMenus> menus_;
+  std::unique_ptr<BrowserDialogs> dialogs_;
+  base::WeakPtr<NativeFindBar> find_bar_;  // Once it has been needed.
   std::unique_ptr<PrivacyFeaturesBridge> privacy_features_;
   std::unique_ptr<BrowserServices> browser_services_;
   std::unique_ptr<BrowserContainers> containers_;
@@ -540,6 +571,10 @@ class BrowserAdapter final : public TabStripModelObserver,
   std::unique_ptr<DictationController> dictation_;
   uint32_t security_ = KR_SECURITY_NONE;
   KrTabId active_tab_ = 0;
+  bool resending_tabs_ = false;  // A ResendTabs() is queued.
+  // A problem that waits for the window to finish starting, and whether it
+  // closed the interface.
+  std::optional<bool> startup_problem_;
   bool back_ = false;
   bool forward_ = false;
   bool loading_ = false;

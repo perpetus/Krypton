@@ -166,6 +166,9 @@ krypton/krypton-ui/0061-release-activation-of-hidden-floating-video.patch
 krypton/krypton-ui/0062-legacy-interface-preference.patch
 krypton/krypton-ui/0063-new-tabs-at-top.patch
 krypton/krypton-ui/0064-clear-focus-before-detaching-page.patch
+krypton/krypton-ui/0065-offer-interface-crash-reports.patch
+krypton/krypton-ui/0066-let-the-interface-draw-dialogs.patch
+krypton/krypton-ui/0067-find-with-patterns-and-options.patch
 krypton/program-names/browser-name.patch
 krypton/program-names/helper-name.patch
 krypton/program-names/library-name.patch

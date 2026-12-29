@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include "base/functional/callback.h"
 #include "base/memory/raw_ref.h"
 #include "base/memory/weak_ptr.h"
@@ -37,7 +38,7 @@ class DictationController final : public content::WebContentsObserver,
                       WindowSession& session,
                       base::RepeatingCallback<bool()> allowed,
                       base::RepeatingClosure changed,
-                      base::RepeatingClosure show_menu);
+                      base::RepeatingCallback<void(std::string_view)> notify);
   ~DictationController() override;
   std::optional<KrAction> Action();
   void Start(uint32_t request);
@@ -54,6 +55,9 @@ class DictationController final : public content::WebContentsObserver,
 
  private:
   void Prepared(uint64_t generation, uint32_t request, bool ready);
+  // Offers a voice pack to download, or says that one is on its way.
+  void AskForPack();
+  void DownloadPack(std::string id);
   void Result(std::string text, bool final);
   void Finished(krypton::speech::RecognizerError error);
   void Emit(uint32_t request,
@@ -68,7 +72,8 @@ class DictationController final : public content::WebContentsObserver,
   const raw_ref<BrowserView> view_;
   const raw_ref<WindowSession> session_;
   base::RepeatingCallback<bool()> allowed_;
-  base::RepeatingClosure changed_, show_menu_;
+  base::RepeatingClosure changed_;
+  base::RepeatingCallback<void(std::string_view)> notify_;
   base::WeakPtr<krypton::speech::Installer> installer_;
   PrefChangeRegistrar prefs_;
   raw_ptr<views::Widget> widget_ = nullptr;
@@ -77,6 +82,9 @@ class DictationController final : public content::WebContentsObserver,
   uint64_t generation_ = 0;
   bool listening_ = false;
   std::string tooltip_, error_;
+  // The pack this window asked for, until it's here.
+  std::string wanted_pack_;
+  bool asking_ = false;
   base::WeakPtrFactory<DictationController> weak_factory_{this};
 };
 }  // namespace krypton_ui

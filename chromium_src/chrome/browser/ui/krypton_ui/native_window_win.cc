@@ -89,6 +89,16 @@ bool OwnsForegroundWindow(const views::Widget* widget) {
              ::GetAncestor(window, GA_ROOTOWNER);
 }
 
+bool KeepAboveWindow(const views::Widget* widget, void* window) {
+  const HWND popup = WindowOf(widget);
+  const HWND owner = static_cast<HWND>(window);
+  if (!popup || !::IsWindow(owner)) {
+    return false;
+  }
+  ::SetWindowLongPtr(popup, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(owner));
+  return ::GetWindow(popup, GW_OWNER) == ::GetAncestor(owner, GA_ROOT);
+}
+
 std::optional<ui::KeyEvent> KeyPressFromModule(const void* native_message) {
   const auto& message = *static_cast<const MSG*>(native_message);
   if (message.message != WM_KEYDOWN && message.message != WM_SYSKEYDOWN) {

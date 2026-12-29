@@ -4,36 +4,25 @@
 #ifndef CHROME_BROWSER_UI_KRYPTON_UI_PAGE_CAPTURE_ICONS_H_
 #define CHROME_BROWSER_UI_KRYPTON_UI_PAGE_CAPTURE_ICONS_H_
 
-#include <cstddef>
+#include "third_party/skia/include/core/SkColor.h"
 
-#include "third_party/skia/include/core/SkPath.h"
+namespace gfx {
+class Canvas;
+class PointF;
+}  // namespace gfx
 
-namespace krypton_ui::capture_icons {
-// Source sizes: the face is 64 units square, the page icons 46 and the action
-// glyphs 16. Callers scale and colour the paths.
-inline constexpr float kFaceSize = 64;
-inline constexpr float kPageIconSize = 46;
-inline constexpr float kGlyphSize = 16;
+namespace krypton_ui {
 
-enum class Shape {
-  kFaceLines,
-  kFullPageViewport,
-  kFullPageFrame,
-  kFullPageFrameTop,
-  kFullPageFrameBottom,
-  kFullPageDash,
-  kVisibleFrame,
-  kVisibleViewport,
-  kVisibleDash,
-  kClose,
-  kCopy,
-  kCopyBody,
-  kDownload,
-};
-inline constexpr size_t kShapeCount = static_cast<size_t>(Shape::kDownload) + 1;
+inline constexpr int kCaptureIconSize = 16;
 
-// Built once on first use; returned paths are immutable.
-const SkPath& Path(Shape shape);
-}  // namespace krypton_ui::capture_icons
+enum class CaptureIcon { kFullPage, kVisibleArea, kCopy, kSave, kClose };
+
+// Draws the icon with its top left corner at `origin`.
+void PaintCaptureIcon(gfx::Canvas& canvas,
+                      CaptureIcon icon,
+                      const gfx::PointF& origin,
+                      SkColor color);
+
+}  // namespace krypton_ui
 
 #endif  // CHROME_BROWSER_UI_KRYPTON_UI_PAGE_CAPTURE_ICONS_H_

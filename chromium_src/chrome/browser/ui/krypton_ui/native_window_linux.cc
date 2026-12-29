@@ -108,6 +108,11 @@ bool OwnsForegroundWindow(const views::Widget* widget) {
              [](const views::Widget* owned) { return owned->IsActive(); });
 }
 
+bool KeepAboveWindow(const views::Widget* widget, void* window) {
+  // The module opens videos in their own app here instead.
+  return false;
+}
+
 std::optional<ui::KeyEvent> KeyPressFromModule(const void* native_message) {
   const auto& press = *static_cast<const KrLinuxKeyPress*>(native_message);
   const auto* layout =

@@ -22,6 +22,7 @@ struct KrBoost;
 struct KrBrowser;
 struct KrBrowserTask;
 struct KrDefaultBrowserState;
+struct KrDialog;
 struct KrDictationUpdate;
 struct KrDownload;
 struct KrFolder;
@@ -466,6 +467,35 @@ typedef struct KrShellUI {
    * answer. Ignore an older generation, and a call while the page has the
    * keyboard. Called outside module callbacks. */
   void (*linux_keyboard_taken)(void* self, uint64_t generation);
+  /* Optional. Answers request_tabs with every tab in the window's order and
+   * the active one, zero for none. Replaces the module's list at once: known
+   * tabs keep their page color, and missing ones go as through tab_removed.
+   * element_size is the stride of tabs. An invalid list changes nothing. */
+  KrResult (*set_tabs)(void* self,
+                       const struct KrTab* tabs,
+                       size_t count,
+                       size_t element_size,
+                       KrTabId active);
+  /* Optional, and needs the host's dialog_action. Shows a dialog, or updates
+   * the open one with this id: fields keep their controls by id, and an editor
+   * keeps what the user typed unless its value changed since the last call.
+   * On an error nothing is shown, and the host shows its own dialog. */
+  KrResult (*show_dialog)(void* self, const struct KrDialog* dialog);
+  /* The host closed, answered or hid a dialog. Unknown ids are ignored. */
+  void (*dismiss_dialog)(void* self, KrDialogId dialog);
+  /* Show the bar that searches the page, or update it. One bar per window;
+   * it stays until hide_find_bar. Returns KR_ERR_UNSUPPORTED without the host
+   * table's find_action. */
+  KrResult (*show_find_bar)(void* self, const struct KrFindBar* bar);
+  void (*hide_find_bar)(void* self);
+  /* Optional. Opens the address field over anchor, which is the bar of one of
+   * the pages of a split, for the page that is active now. */
+  void (*focus_address_at)(void* self, bool select_all, KrRect anchor);
+  /* The large picture of the media view's preview, or 0 when it has none. A
+   * call for another item than the current preview is ignored. */
+  KrResult (*set_library_media_preview)(void* self,
+                                        KrLibraryItemId item,
+                                        KrImageId image);
 } KrShellUI;
 
 typedef struct KrCreateParams {

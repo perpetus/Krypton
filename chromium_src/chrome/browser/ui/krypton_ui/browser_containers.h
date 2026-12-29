@@ -11,6 +11,7 @@
 
 #include "base/containers/flat_map.h"
 #include "base/files/file_path.h"
+#include "base/functional/callback_forward.h"
 #include "base/memory/raw_ref.h"
 #include "base/memory/weak_ptr.h"
 #include "components/prefs/pref_change_registrar.h"
@@ -41,6 +42,9 @@ class BrowserContainers {
   void RemoveTab(KrTabId tab);
   void SpaceProfilesPublished();
   [[nodiscard]] bool CanUseDraftContainer(std::string_view id) const;
+  // Makes the tab that `open` opens use the container chosen for it. The choice
+  // ends here, even if there is nothing to open.
+  [[nodiscard]] base::OnceClosure InChosenContainer(base::OnceClosure open);
 
  private:
   struct ProfileState;
@@ -61,6 +65,9 @@ class BrowserContainers {
   void PublishSpaceDefault(KrSpaceId space,
                            const base::FilePath& path,
                            bool force);
+  // Whether a new tab of the current Space can open in the container `id`, or
+  // in none if it's empty.
+  KrResult CheckNewTab(KrSpaceId space, KrProfileId profile, KrStr id) const;
   KrResult NewTab(KrSpaceId space, KrProfileId profile, KrStr id);
   void OpenTab(KrSpaceId space, base::FilePath path, std::string id);
 
@@ -71,6 +78,10 @@ class BrowserContainers {
   base::flat_map<std::string, size_t> live_containers_;
   base::flat_map<KrSpaceId, KrProfileId> published_space_profiles_;
   base::flat_map<KrSpaceId, std::pair<KrProfileId, std::string>> defaults_;
+  // The user's choice for the next tab, and the one in force while it opens.
+  // Empty text is a tab without a container.
+  std::optional<std::string> next_tab_;
+  std::optional<std::string> opening_tab_;
   base::WeakPtrFactory<BrowserContainers> weak_factory_{this};
 };
 

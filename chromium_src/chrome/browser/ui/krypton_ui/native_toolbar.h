@@ -171,10 +171,15 @@ class NativeToolbar final : public views::AccessiblePaneView,
     base::OnceCallback<void(BubbleAnchorResult)> callback;
   };
   void RequestNativeFocus(uint32_t element);
+  // Moves the keyboard to `element` because the person asked for it.
+  void TakeKeyboard(uint32_t element);
+  void ReturnKeyboardToPage();
   void NotifyMenuClosed();
   void InvalidateMenu(uint32_t request);
   void RepublishMenu();
+  void AboutToRequestFocusFromTabTraversal(bool reverse) override;
   void OnFocus() override;
+  void OnBlur() override;
 
   const raw_ref<BrowserWindowInterface> browser_;
   const raw_ref<CommandUpdater> commands_;
@@ -200,6 +205,9 @@ class NativeToolbar final : public views::AccessiblePaneView,
   base::OneShotTimer anchor_timeout_;
   uint32_t menu_request_ = 0;
   bool menu_open_ = false;
+  // Whether the person moved to the toolbar, rather than Views falling back to
+  // this view.
+  bool keyboard_wanted_ = false;
   bool dev_tools_ = false;
   Mode mode_ = Mode::kReload;
   AppMenuIconController::TypeAndSeverity app_menu_state_{};

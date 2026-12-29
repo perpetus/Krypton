@@ -38,6 +38,7 @@ class SidebarServices {
   void LibraryCommand(uint32_t section, KrLibraryItemId id, uint32_t command);
   KrResult SetHistoryQuery(const KrLibraryHistoryQuery* query);
   KrResult LoadMoreHistory(uint64_t generation);
+  KrResult SetLibraryMediaView(const KrLibraryMediaView* view);
   std::unique_ptr<ui::MenuModel> CreateMenu(uint32_t kind, uint64_t target);
 
  private:

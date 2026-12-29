@@ -20,7 +20,8 @@ SiteDataMenuModel::SiteDataMenuModel(
     ReadState state,
     base::RepeatingCallback<bool(int)> can_execute,
     Dispatch dispatch,
-    std::unique_ptr<ui::MenuModel> boosts)
+    std::unique_ptr<ui::MenuModel> boosts,
+    std::unique_ptr<ui::MenuModel> permissions)
     : ui::SimpleMenuModel(this),
       actions_(actions.begin(), actions.end()),
       labels_(std::move(labels)),
@@ -69,9 +70,17 @@ SiteDataMenuModel::SiteDataMenuModel(
     }
   }
   layout_.push_back({kSettingsHeader, KR_MENU_ITEM_SECTION});
-  layout_.push_back({kFooter, KR_MENU_ITEM_FOOTER});
   AddSubMenu(kSettingsHeader, labels_.settings, &empty_);
   AddItem(kProtection, labels_.protection);
+  permissions_ = std::move(permissions);
+  for (size_t index = 0; permissions_ && index < permissions_->GetItemCount();
+       ++index) {
+    const int command = permissions_->GetCommandIdAt(index);
+    AddSubMenu(command, permissions_->GetLabelAt(index),
+               permissions_->GetSubmenuModelAt(index));
+    layout_.push_back({command, KR_MENU_ITEM_CONTROLS});
+  }
+  layout_.push_back({kFooter, KR_MENU_ITEM_FOOTER});
   const auto current = state_.Run();
   footer_.AddItem(current && current->secure ? kSecureConnection : kSecurity,
                   {});
@@ -87,6 +96,18 @@ const SiteDataMenuModel::Action* SiteDataMenuModel::Find(int command) const {
   const auto found = std::ranges::find(actions_, command, &Action::command);
   return found == actions_.end() ? nullptr : &*found;
 }
+std::optional<size_t> SiteDataMenuModel::PermissionAt(int command) const {
+  for (size_t index = 0; permissions_ && index < permissions_->GetItemCount();
+       ++index) {
+    if (permissions_->GetCommandIdAt(index) == command) {
+      return index;
+    }
+  }
+  return std::nullopt;
+}
+bool SiteDataMenuModel::KeepsOpen(int command) {
+  return command >= kPermissionToggleFirst && command <= kPermissionToggleLast;
+}
 bool SiteDataMenuModel::IsCommandIdChecked(int command) const {
   const auto* action = Find(command);
   return action && action->source && action->source->GetChecked();
@@ -95,6 +116,9 @@ bool SiteDataMenuModel::IsCommandIdEnabled(int command) const {
   const auto state = state_.Run();
   if (!state) {
     return false;
+  }
+  if (const auto permission = PermissionAt(command)) {
+    return state->site_available && permissions_->IsEnabledAt(*permission);
   }
   if (command == kBoostsSection ||
       (command >= kBoostRowFirst && command <= kBoostRowLast)) {
@@ -120,7 +144,15 @@ bool SiteDataMenuModel::IsCommandIdVisible(int command) const {
   if (const auto* action = Find(command)) {
     return action->source && action->source->GetVisible();
   }
+  if (const auto permission = PermissionAt(command)) {
+    return permissions_->IsVisibleAt(*permission);
+  }
   if (command == kProtection) {
+    // The cookie switch says the same, where the site has one.
+    if (permissions_ && permissions_->GetItemCount() &&
+        permissions_->IsVisibleAt(0)) {
+      return false;
+    }
     const auto state = state_.Run();
     return state && state->site_available;
   }
@@ -177,6 +209,9 @@ std::u16string SiteDataMenuModel::GetSecondaryLabelAt(size_t index) const {
     if (boost < boosts_->GetItemCount()) {
       return boosts_->GetSecondaryLabelAt(boost);
     }
+  }
+  if (const auto permission = PermissionAt(command)) {
+    return permissions_->GetSecondaryLabelAt(*permission);
   }
   if (GetCommandIdAt(index) == kProtection) {
     const auto state = state_.Run();

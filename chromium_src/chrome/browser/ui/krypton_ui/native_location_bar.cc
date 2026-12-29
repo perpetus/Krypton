@@ -37,6 +37,7 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/bubble_anchor_util_views.h"
 #include "components/omnibox/browser/autocomplete_controller.h"
+#include "components/omnibox/browser/autocomplete_input.h"
 #include "components/omnibox/browser/autocomplete_match.h"
 #include "components/omnibox/browser/autocomplete_match_type.h"
 #include "components/omnibox/browser/autocomplete_provider.h"
@@ -46,6 +47,7 @@
 #include "components/search_engines/template_url.h"
 #include "components/strings/grit/components_strings.h"
 #include "components/tabs/public/tab_interface.h"
+#include "components/url_formatter/url_formatter.h"
 #include "content/public/browser/web_contents.h"
 #include "krypton_ui/abi.h"
 #include "third_party/skia/include/core/SkBitmap.h"
@@ -192,9 +194,15 @@ class NativeLocationBar::Editor final : public OmniboxView {
     if (!initial) {
       OnBeforePossibleChange();
     }
-    inline_start_.reset();
-    text_ = base::UTF8ToUTF16(std::string_view(
+    std::u16string text = base::UTF8ToUTF16(std::string_view(
         state.text.data ? state.text.data : "", state.text.size));
+    // Moving the caret in the address of an open tab's row edits nothing.
+    const bool same_row = !initial && omnibox_text_ && text == text_;
+    if (!same_row) {
+      omnibox_text_.reset();
+      inline_start_.reset();
+    }
+    text_ = std::move(text);
     if (KR_HAS_FIELD(&state, KrAddressState, composing)) {
       selection_ = gfx::Range(state.selection_start, state.selection_end);
       composing_ = state.composing;
@@ -202,15 +210,43 @@ class NativeLocationBar::Editor final : public OmniboxView {
       selection_ = gfx::Range(text_.size());
       composing_ = false;
     }
-    if (!initial) {
+    if (!initial && !same_row) {
       OnAfterPossibleChange(!composing_);
     }
   }
   bool composing() const { return composing_; }
 
+  // Shows the address of an open tab's row. The omnibox has no such row, so its
+  // own text waits until the highlight moves on.
+  void ShowRowText(std::u16string text) {
+    if (composing_) {
+      return;
+    }
+    if (!omnibox_text_) {
+      omnibox_text_.emplace(std::move(text_), selection_);
+    }
+    text_ = std::move(text);
+    selection_ = gfx::Range(text_.size());
+    owner_->PublishEdit();
+  }
+  void RestoreOmniboxText() {
+    if (!omnibox_text_) {
+      return;
+    }
+    text_ = std::move(omnibox_text_->first);
+    selection_ = omnibox_text_->second;
+    omnibox_text_.reset();
+    owner_->PublishEdit();
+  }
+
   void Update() override {
-    if (controller()->edit_model()->ResetDisplayTexts()) {
+    // A search for a new tab never shows the address of the current page.
+    if (controller()->edit_model()->ResetDisplayTexts() &&
+        !(owner_->open_ && owner_->launcher_)) {
       RevertAll();
+      if (controller()->edit_model()->has_focus()) {
+        SelectAll(true);
+      }
     }
   }
   std::u16string GetText() const override { return text_; }
@@ -221,6 +257,7 @@ class NativeLocationBar::Editor final : public OmniboxView {
     if (composing_ || owner_->deleting_suggestion_) {
       return;
     }
+    omnibox_text_.reset();
     text_ = text;
     selection_ = gfx::Range(std::min(caret, text_.size()));
     owner_->PublishEdit();
@@ -302,6 +339,7 @@ class NativeLocationBar::Editor final : public OmniboxView {
     if (display_text == text_) {
       return;
     }
+    omnibox_text_.reset();
     text_ = std::move(display_text);
     inline_start_ = user_text.size();
     selection_ = gfx::Range(user_text.size(), text_.size());
@@ -311,8 +349,7 @@ class NativeLocationBar::Editor final : public OmniboxView {
     if (owner_->deleting_suggestion_) {
       return;
     }
-    if (inline_start_ && selection_.GetMin() == *inline_start_ &&
-        selection_.GetMax() == text_.size()) {
+    if (CompletionSelected()) {
       text_.resize(*inline_start_);
       selection_ = gfx::Range(text_.size());
       owner_->PublishEdit();
@@ -321,8 +358,9 @@ class NativeLocationBar::Editor final : public OmniboxView {
   }
   void OnRevertTemporaryText(const std::u16string& text,
                              const AutocompleteMatch& match) override {
-    SetWindowTextAndCaretPos(text, text.size(), false, false);
-    if (saved_selection_.IsValid() &&
+    // The edit model has put the typed text back. |text| only describes the
+    // default match, and a completion comes back selected.
+    if (!CompletionSelected() && saved_selection_.IsValid() &&
         saved_selection_.GetMax() <= text_.size()) {
       SetSelectionBounds(saved_selection_);
     }
@@ -345,6 +383,12 @@ class NativeLocationBar::Editor final : public OmniboxView {
   bool IsImeShowingPopup() const override { return composing_; }
 
  private:
+  // Whether the selection is the part the omnibox added to the typed text.
+  bool CompletionSelected() const {
+    return inline_start_ && *inline_start_ < text_.size() &&
+           selection_.GetMin() == *inline_start_ &&
+           selection_.GetMax() == text_.size();
+  }
   // Native XAML owns text painting, caret and its accessibility tree.
   int GetOmniboxTextLength() const override {
     return static_cast<int>(text_.size());
@@ -358,6 +402,8 @@ class NativeLocationBar::Editor final : public OmniboxView {
   gfx::Range selection_{0};
   gfx::Range saved_selection_;
   std::optional<size_t> inline_start_;
+  // The omnibox's text and selection while the field shows ShowRowText()'s.
+  std::optional<std::pair<std::u16string, gfx::Range>> omnibox_text_;
   State before_;
   bool composing_ = false;
   bool was_composing_ = false;
@@ -582,7 +628,10 @@ void NativeLocationBar::CancelQuery(uint32_t request) {
 
 void NativeLocationBar::PublishEdit() {
   const auto* ui = session_->api();
-  if (!ui || !open_ || !request_ || editor_->composing()) {
+  // The interface doesn't show which keyword is active, so its field keeps the
+  // whole text while the omnibox holds only what follows the keyword.
+  if (!ui || !open_ || !request_ || editor_->composing() ||
+      controller_->edit_model()->is_keyword_selected()) {
     return;
   }
   const std::string text = base::UTF16ToUTF8(editor_->GetText());
@@ -918,18 +967,53 @@ void NativeLocationBar::SelectSuggestion(uint32_t request,
     if (generation != generation_) {
       return;
     }
+    const auto& entry = found->second->commands[command];
     selected_command_ = index;
+    if (!CommandQuery()) {
+      // Later results mustn't move the rows, as for a row of the omnibox.
+      controller_->StopAutocomplete(false);
+      if (entry.kind == KR_SUGGESTION_OPEN_TAB && entry.url.is_valid()) {
+        editor_->ShowRowText(
+            AutocompleteInput::FormattedStringWithEquivalentMeaning(
+                entry.url, url_formatter::FormatUrl(entry.url),
+                controller_->client()->GetSchemeClassifier(), nullptr));
+      } else {
+        RestoreTypedText();
+      }
+    }
     PublishSelection();
     return;
   }
+  const bool from_command = selected_command_.has_value();
   selected_command_.reset();
-  if (generation == generation_) {
-    controller_->edit_model()->SetPopupSelection(OmniboxPopupSelection(source),
-                                                 source == 0);
-  } else {
+  editor_->RestoreOmniboxText();
+  if (generation != generation_) {
     const auto& match = *found->second->autocomplete.result.match_at(source);
     editor_->OnTemporaryTextMaybeChanged(match.fill_into_edit, match, true,
                                          false);
+    return;
+  }
+  auto* model = controller_->edit_model();
+  const auto* initial =
+      controller_->autocomplete_controller()->result().default_match();
+  // The first row stands for the typed text, as in StepPopupSelection().
+  const bool typed =
+      source == 0 && initial &&
+      (model->user_input_in_progress() || initial->IsVerbatimType());
+  if (typed && model->has_temporary_text()) {
+    model->RevertTemporaryTextAndPopup();
+  } else if (from_command && model->GetPopupSelection().line == source) {
+    // The omnibox never left this row, so it has no change to report.
+    PublishSelection();
+  } else {
+    model->SetPopupSelection(OmniboxPopupSelection(source), typed);
+  }
+}
+
+void NativeLocationBar::RestoreTypedText() {
+  editor_->RestoreOmniboxText();
+  if (controller_->edit_model()->has_temporary_text()) {
+    controller_->edit_model()->RevertTemporaryTextAndPopup();
   }
 }
 
@@ -979,22 +1063,34 @@ bool NativeLocationBar::HandleKey(uint32_t key, uint32_t modifiers) {
     if (key == KR_ADDRESS_KEY_UP || key == KR_ADDRESS_KEY_DOWN ||
         key == KR_ADDRESS_KEY_PAGE_UP || key == KR_ADDRESS_KEY_PAGE_DOWN ||
         (CommandQuery() && key == KR_ADDRESS_KEY_TAB)) {
-      size_t index = selected_command_.value_or(0);
-      if (!selected_command_ && !CommandQuery()) {
+      std::optional<size_t> current = selected_command_;
+      if (!current && CommandQuery()) {
+        current = 0;
+      } else if (!current) {
         const auto found =
             std::ranges::find(indices, model->GetPopupSelection().line);
         if (found != indices.end()) {
-          index = static_cast<size_t>(found - indices.begin());
+          current = static_cast<size_t>(found - indices.begin());
         }
       }
       const bool previous =
           key == KR_ADDRESS_KEY_UP || key == KR_ADDRESS_KEY_PAGE_UP ||
           (key == KR_ADDRESS_KEY_TAB && (modifiers & KR_ADDRESS_KEY_SHIFT));
+      size_t index = 0;
       if (!indices.empty()) {
-        index = previous ? (index + indices.size() - 1) % indices.size()
-                         : (index + 1) % indices.size();
+        // Without a highlighted row, the keys start at either end.
+        index = previous  ? (current.value_or(0) + indices.size() - 1) %
+                                indices.size()
+                : current ? (*current + 1) % indices.size()
+                          : 0;
       }
       SelectSuggestion(request_, generation_, index);
+      return true;
+    }
+    if (key == KR_ADDRESS_KEY_ESCAPE && selected_command_ && !CommandQuery()) {
+      selected_command_.reset();
+      RestoreTypedText();
+      PublishSelection();
       return true;
     }
     if (CommandQuery() || selected_command_) {

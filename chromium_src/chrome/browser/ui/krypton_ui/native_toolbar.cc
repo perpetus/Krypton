@@ -8,7 +8,9 @@
 #include "base/check.h"
 #include "base/functional/bind.h"
 #include "base/i18n/number_formatting.h"
+#include "base/location.h"
 #include "base/logging.h"
+#include "base/task/sequenced_task_runner.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/command_updater.h"
 #include "chrome/browser/profiles/profile.h"
@@ -29,6 +31,7 @@
 #include "chrome/browser/ui/webui/webui_toolbar/utils/toolbar_button_utils.h"
 #include "chrome/grit/generated_resources.h"
 #include "components/zoom/zoom_observer.h"
+#include "content/public/browser/web_contents.h"
 #include "krypton_ui/abi.h"
 #include "ui/actions/actions.h"
 #include "ui/base/accelerators/accelerator.h"
@@ -41,7 +44,9 @@
 #include "ui/gfx/geometry/rect_conversions.h"
 #include "ui/gfx/text_utils.h"
 #include "ui/views/accessibility/view_accessibility.h"
+#include "ui/views/focus/focus_manager.h"
 #include "ui/views/view_class_properties.h"
+#include "ui/views/widget/widget.h"
 
 namespace krypton_ui {
 namespace {
@@ -475,9 +480,53 @@ void NativeToolbar::RequestNativeFocus(uint32_t element) {
   }
 }
 
-void NativeToolbar::OnFocus() {
-  RequestNativeFocus(KR_ELEMENT_TOOLBAR);
+void NativeToolbar::TakeKeyboard(uint32_t element) {
+  keyboard_wanted_ = true;
+  RequestFocus();
+  // An inactive window focuses its stored view once it is active.
+  auto* manager = GetFocusManager();
+  keyboard_wanted_ =
+      HasFocus() || (manager && manager->GetStoredFocusView() == this);
+  RequestNativeFocus(element);
 }
+
+void NativeToolbar::ReturnKeyboardToPage() {
+  if (keyboard_wanted_ || !HasFocus()) {
+    return;
+  }
+  if (auto* contents = browser_->GetTabStripModel()->GetActiveWebContents()) {
+    contents->Focus();
+  }
+}
+
+void NativeToolbar::AboutToRequestFocusFromTabTraversal(bool reverse) {
+  // Views also comes here from a view that can no longer have the focus.
+  const auto* manager = GetFocusManager();
+  const auto* from = manager ? manager->GetFocusedView() : nullptr;
+  keyboard_wanted_ = !from || from->IsFocusable();
+}
+
+void NativeToolbar::OnFocus() {
+  if (keyboard_wanted_) {
+    RequestNativeFocus(KR_ELEMENT_TOOLBAR);
+    return;
+  }
+  // Views fell back to this view, such as when the window became active again
+  // after a popup. Asking the interface for focus would slide in a hidden
+  // sidebar. The focus belongs to the page.
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE, base::BindOnce(&NativeToolbar::ReturnKeyboardToPage,
+                                weak_factory_.GetWeakPtr()));
+}
+
+void NativeToolbar::OnBlur() {
+  // A window that becomes active again returns to the toolbar only if the
+  // person was on it.
+  if (const auto* widget = GetWidget(); widget && widget->IsActive()) {
+    keyboard_wanted_ = false;
+  }
+}
+
 void NativeToolbar::RequestFocus() {
   // The actual controls live in WinUI, so this Views proxy has no children.
   // AccessiblePaneView's focus restoration searches those empty children.
@@ -489,12 +538,10 @@ bool NativeToolbar::SetPaneFocusAndFocusDefault() {
   return HasFocus();
 }
 void NativeToolbar::FocusToolbar() {
-  RequestFocus();
-  RequestNativeFocus(KR_ELEMENT_TOOLBAR);
+  TakeKeyboard(KR_ELEMENT_TOOLBAR);
 }
 void NativeToolbar::Focus(views::AccessiblePaneView*) {
-  RequestFocus();
-  RequestNativeFocus(KR_ELEMENT_APP_MENU);
+  TakeKeyboard(KR_ELEMENT_APP_MENU);
 }
 bool NativeToolbar::HasFocus() const {
   return views::View::HasFocus();

@@ -20,11 +20,11 @@
 #include "chrome/browser/ui/browser_commands.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/krypton_ui/browser_adapter.h"
+#include "chrome/browser/ui/krypton_ui/browser_dialogs.h"
 #include "chrome/browser/ui/krypton_ui/document_store.h"
 #include "chrome/browser/ui/krypton_ui/document_webui.h"
 #include "chrome/browser/ui/krypton_ui/page_capture.h"
 #include "chrome/browser/ui/krypton_ui/url_cleaning.h"
-#include "krypton_ui/abi/theme.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/browser/ui/sharing_hub/sharing_hub_window_controller.h"
@@ -38,6 +38,7 @@
 #include "content/public/browser/render_frame_host.h"
 #include "content/public/browser/weak_document_ptr.h"
 #include "content/public/browser/web_contents.h"
+#include "krypton_ui/abi/theme.h"
 #include "net/traffic_annotation/network_traffic_annotation.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "ui/base/clipboard/clipboard.h"
@@ -268,7 +269,9 @@ void BrowserAdapter::TakeScreenshot(tabs::TabInterface* tab,
        ui::NativeTheme::GetInstanceForNativeUi()->preferred_color_scheme() ==
            ui::NativeTheme::PreferredColorScheme::kDark);
   screenshot_->Start(
-      mode, PageCaptureOptions{.add_to_easel = add_to_easel, .dark = dark},
+      mode,
+      PageCaptureOptions{.add_to_easel = add_to_easel,
+                         .style = dialogs_->style(dark)},
       base::BindOnce(
           [](base::WeakPtr<BrowserAdapter> owner,
              base::WeakPtr<tabs::TabInterface> tab, GURL url, gfx::Image image,

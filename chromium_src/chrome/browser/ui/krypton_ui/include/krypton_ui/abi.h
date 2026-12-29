@@ -102,6 +102,7 @@ typedef uint64_t KrSearchEngineId;
 typedef uint64_t KrSplitGroupId;
 typedef uint64_t KrAgentProviderId;
 typedef uint64_t KrAgentRecordId;
+typedef uint64_t KrDialogId; /* never reused within a window */
 
 typedef struct KrStr {
   const char* data;
@@ -1407,6 +1408,7 @@ enum KrVoiceModelSize {
 };
 typedef struct KrLocalModelWithVoiceVariant {
   KrLocalModel model;
+  /* The language of either kind of pack. Only voice rows have a family. */
   KrStr language_tag, language_name, model_family;
   uint32_t voice_size; /* KrVoiceModelSize for voice rows, zero otherwise. */
 } KrLocalModelWithVoiceVariant;
@@ -1629,7 +1631,8 @@ typedef struct KrLibrarySectionState {
 enum KrLibraryItemFlags {
   KR_LIBRARY_ITEM_VIDEO = 1u << 0,  /* media tile gets a play badge */
   KR_LIBRARY_ITEM_FILE = 1u << 1,   /* image is a file icon, not a picture */
-  KR_LIBRARY_ITEM_ENABLED = 1u << 2 /* boosts: switched on */
+  KR_LIBRARY_ITEM_ENABLED = 1u << 2, /* boosts: switched on */
+  KR_LIBRARY_ITEM_PLAYS = 1u << 3    /* media: the host can play this video */
 };
 /* Media files, boosts and history rows. Consecutive items sharing a nonempty
  * group (a date or site) are drawn under one heading. */
@@ -1646,6 +1649,8 @@ typedef struct KrLibraryItem {
   KrStr site; /* Canonical URL host for History and Archive */
   KrStr folder_key; /* Opaque stable folder identity for Media */
   KrStr folder_name;
+  KrStr file_path; /* Media: the file's full path, for dragging it out */
+  KrStr opener;    /* Media: the app that opens the file. May be empty. */
 } KrLibraryItem;
 typedef enum KrLibraryCommand {
   KR_LIBRARY_OPEN = 0,   /* open or reopen the item */
@@ -1658,8 +1663,30 @@ typedef enum KrLibraryCommand {
   KR_LIBRARY_CLEAR_DOWNLOADS = 7,
   KR_LIBRARY_EDIT_BOOST = 8,
   KR_LIBRARY_COPY_BOOST = 9,
-  KR_LIBRARY_OPEN_BACKGROUND = 10
+  KR_LIBRARY_OPEN_BACKGROUND = 10,
+  KR_LIBRARY_DISABLE = 11,        /* media: end the opt-in; item is 0 */
+  KR_LIBRARY_SHOW_IN_FOLDER = 12, /* media */
+  KR_LIBRARY_COPY_FILE = 13       /* media */
 } KrLibraryCommand;
+
+/* What the Media section shows now. The host loads pictures only for these
+ * items, sends them as each item's image, and may drop the others. */
+typedef struct KrLibraryMediaView {
+  size_t struct_size;
+  const KrLibraryItemId* items; /* borrowed for the call */
+  size_t item_count;
+  int32_t item_pixels; /* longest side of a picture in the grid, in pixels */
+  /* The item shown large, or 0. Its picture arrives through the UI table's
+   * set_library_media_preview, no larger than this many pixels. */
+  KrLibraryItemId preview;
+  int32_t preview_width;
+  int32_t preview_height;
+  /* Where the preview's video plays, in frame client DIPs. Empty: it doesn't.
+   * Only for items with KR_LIBRARY_ITEM_PLAYS. */
+  KrRect player;
+  float player_radius;
+  void* player_owner; /* the native window that the video stays above */
+} KrLibraryMediaView;
 
 typedef enum KrLibraryHistorySource {
   KR_LIBRARY_HISTORY_SOURCE_HISTORY = 0,
@@ -1965,7 +1992,9 @@ typedef enum KrMultiPageCapability {
   KR_MULTI_PAGE_COMPLETE = (1u << 5) - 1,
   /* Additional snap topologies and show_split_chooser_for_layout. COMPLETE
    * deliberately keeps its original meaning for older ABI-v2 peers. */
-  KR_MULTI_PAGE_SNAP_LAYOUTS = 1u << 5
+  KR_MULTI_PAGE_SNAP_LAYOUTS = 1u << 5,
+  /* KR_SPLIT_PLACE, and with it KR_SPLIT_CUSTOM and a group's topology. */
+  KR_MULTI_PAGE_PLACEMENT = 1u << 6
 } KrMultiPageCapability;
 typedef enum KrSplitLayout {
   KR_SPLIT_COLUMNS = 0,
@@ -1977,7 +2006,10 @@ typedef enum KrSplitLayout {
   KR_SPLIT_MAIN_LEFT = 6,
   KR_SPLIT_MAIN_RIGHT = 7,
   KR_SPLIT_MAIN_TOP = 8,
-  KR_SPLIT_MAIN_BOTTOM = 9
+  KR_SPLIT_MAIN_BOTTOM = 9,
+  /* An arrangement that a PLACE edit made and no other layout describes. It
+   * can't be chosen; the group's topology holds it. */
+  KR_SPLIT_CUSTOM = 10
 } KrSplitLayout;
 typedef struct KrSplitMember {
   size_t struct_size;
@@ -2000,6 +2032,10 @@ typedef struct KrSplitGroup {
   KrSplitWeight* weights; /* three normalized binary-tree divider weights */
   size_t weight_count;
   size_t weight_size;
+  /* Appended. How a CUSTOM layout divides its area, and 0 for the others. Only
+   * the module can read it; the host keeps it with the group. */
+  uint32_t topology;
+  uint32_t reserved;
 } KrSplitGroup;
 typedef enum KrSplitEditKind {
   KR_SPLIT_ACTIVATE = 0,
@@ -2009,8 +2045,20 @@ typedef enum KrSplitEditKind {
   KR_SPLIT_MOVE = 4,
   KR_SPLIT_RESIZE = 5,
   KR_SPLIT_UNSPLIT = 6,
-  KR_SPLIT_SET_WORKSPACE = 7
+  KR_SPLIT_SET_WORKSPACE = 7,
+  /* Puts tab on a side of target, or of the whole split when target is 0. A tab
+   * from outside the group joins it. */
+  KR_SPLIT_PLACE = 8
 } KrSplitEditKind;
+typedef enum KrSplitSide {
+  KR_SPLIT_SIDE_START = 0, /* left, or right in right-to-left windows */
+  KR_SPLIT_SIDE_END = 1,
+  KR_SPLIT_SIDE_TOP = 2,
+  KR_SPLIT_SIDE_BOTTOM = 3,
+  /* The place of target itself, which takes the place of tab. Only for tabs of
+   * the same group. */
+  KR_SPLIT_SIDE_CENTER = 4
+} KrSplitSide;
 typedef struct KrSplitEdit {
   size_t struct_size;
   KrSplitEditKind kind;
@@ -2020,6 +2068,9 @@ typedef struct KrSplitEdit {
   size_t index;
   KrSplitLayout layout;
   float weight;
+  /* Appended, for PLACE. */
+  uint32_t side; /* KrSplitSide */
+  KrTabId target;
 } KrSplitEdit;
 typedef struct KrSplitCreateRequest {
   size_t struct_size;
@@ -2183,6 +2234,20 @@ typedef struct KrMultiPageCommand {
   KrStr
       url; /* context-menu HTTP(S) links; never infer intent from a download */
 } KrMultiPageCommand;
+
+typedef enum KrTabPageDragPhase {
+  KR_TAB_PAGE_DRAG_MOVE = 0,
+  KR_TAB_PAGE_DRAG_DROP = 1,
+  KR_TAB_PAGE_DRAG_CANCEL = 2 /* also when the pointer leaves the page */
+} KrTabPageDragPhase;
+/* A tab that the user drags from the module's own chrome over the page. */
+typedef struct KrTabPageDrag {
+  size_t struct_size;
+  KrTabId tab;
+  uint32_t phase; /* KrTabPageDragPhase */
+  float x;        /* the pointer, in client DIPs */
+  float y;
+} KrTabPageDrag;
 
 #ifdef __cplusplus
 } /* extern "C" */
@@ -2752,6 +2817,302 @@ typedef KrResult(KR_UI_CALL* KrUiConnectLinuxFn)(const KrLinuxHost* host,
 
 #endif /* KRYPTON_UI_ABI_LINUX_H_ */
 
+/* abi/problems.h */
+#ifndef KRYPTON_UI_ABI_PROBLEMS_H_
+#define KRYPTON_UI_ABI_PROBLEMS_H_
+
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum KrProblemFlags {
+  /* The module closed this window's interface, and only a restart of the
+   * browser brings it back. */
+  KR_PROBLEM_INTERFACE_CLOSED = 1u << 0,
+  /* The module couldn't contain the failure, and the process ends as soon as
+   * the callback returns. */
+  KR_PROBLEM_FATAL = 1u << 1
+} KrProblemFlags;
+
+/* A failure in the module's own code. The user may publish it,
+ * so the module leaves out page titles, addresses and typed text. The host
+ * adds the version, system and graphics details. */
+typedef struct KrProblemReport {
+  size_t struct_size;
+  uint32_t flags; /* KrProblemFlags */
+  uint32_t reserved;
+  KrStr summary;  /* one line that says what failed */
+  KrStr location; /* source file and line; identifies the problem */
+  KrStr stack;    /* one "module+0xoffset" per line, innermost first */
+  KrStr warnings; /* the module's recent warnings, one per line, oldest first */
+} KrProblemReport;
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
+
+#endif /* KRYPTON_UI_ABI_PROBLEMS_H_ */
+
+/* abi/dialogs.h */
+#ifndef KRYPTON_UI_ABI_DIALOGS_H_
+#define KRYPTON_UI_ABI_DIALOGS_H_
+
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* The browser's own messages and questions, drawn by the module. The host
+ * keeps the dialog and its rules; the module draws it and reports what the
+ * user does. */
+
+typedef enum KrDialogPlacement {
+  KR_DIALOG_ANCHORED = 0, /* a card beside area; the user may ignore it */
+  KR_DIALOG_PAGE = 1,     /* covers the page, in area, until it's answered;
+                             the host dims it */
+  KR_DIALOG_WINDOW = 2    /* covers the whole window until it's answered */
+} KrDialogPlacement;
+
+typedef enum KrDialogFlags {
+  KR_DIALOG_ALERT = 1u << 0, /* announce the text as soon as it opens */
+  KR_DIALOG_CLOSE_BUTTON = 1u << 1,
+  KR_DIALOG_CLOSE_ON_ESCAPE = 1u << 2,
+  KR_DIALOG_CLOSE_ON_OUTSIDE_PRESS = 1u << 3,
+  /* Take the keyboard on opening, and again when an update adds the flag.
+   * Without it, only a press in the dialog takes the keyboard. */
+  KR_DIALOG_TAKE_FOCUS = 1u << 4
+} KrDialogFlags;
+
+typedef enum KrDialogFieldKind {
+  KR_DIALOG_FIELD_PARAGRAPH = 0,
+  KR_DIALOG_FIELD_CHECKBOX = 1,
+  KR_DIALOG_FIELD_CHOICE = 2, /* one of choices, in a drop-down */
+  KR_DIALOG_FIELD_TEXT = 3,   /* a one-line editor */
+  KR_DIALOG_FIELD_COMMAND = 4, /* a row that acts at once */
+  KR_DIALOG_FIELD_SEPARATOR = 5
+} KrDialogFieldKind;
+
+typedef enum KrDialogFieldFlags {
+  KR_DIALOG_FIELD_DISABLED = 1u << 0,
+  KR_DIALOG_FIELD_CHECKED = 1u << 1,
+  KR_DIALOG_FIELD_SECONDARY = 1u << 2, /* quieter text */
+  KR_DIALOG_FIELD_FOOTNOTE = 1u << 3   /* below the commands */
+} KrDialogFieldFlags;
+
+typedef enum KrDialogSpanFlags {
+  KR_DIALOG_SPAN_EMPHASIZED = 1u << 0,
+  KR_DIALOG_SPAN_LINK = 1u << 1
+} KrDialogSpanFlags;
+
+/* A styled part of a field's label, in UTF-8 bytes. Spans are ordered and
+ * don't overlap. */
+typedef struct KrDialogSpan {
+  size_t struct_size;
+  size_t start;
+  size_t length;
+  uint32_t flags; /* KrDialogSpanFlags */
+  uint32_t reserved;
+  KrStr accessible_name; /* a link's name; empty uses its text */
+} KrDialogSpan;
+
+/* An update can't change what a field of an open dialog holds: the user's
+ * answer stays. */
+typedef struct KrDialogField {
+  size_t struct_size;
+  uint64_t id; /* nonzero, and stable while the dialog is open */
+  uint32_t kind;  /* KrDialogFieldKind */
+  uint32_t flags; /* KrDialogFieldFlags */
+  KrStr heading;  /* above a paragraph */
+  KrStr label;
+  KrStr value; /* TEXT: what the editor holds */
+  KrStr accessible_name;
+  KrImageId icon;
+  const KrDialogSpan* spans;
+  size_t span_count;
+  size_t span_size;
+  const KrStr* choices;
+  size_t choice_count;
+  size_t selected; /* an index into choices */
+} KrDialogField;
+
+typedef enum KrDialogButtonRole {
+  KR_DIALOG_BUTTON_ACCEPT = 0,
+  KR_DIALOG_BUTTON_CANCEL = 1,
+  KR_DIALOG_BUTTON_EXTRA = 2 /* set apart from the other two */
+} KrDialogButtonRole;
+
+typedef enum KrDialogButtonFlags {
+  KR_DIALOG_BUTTON_DISABLED = 1u << 0,
+  KR_DIALOG_BUTTON_PROMINENT = 1u << 1,
+  KR_DIALOG_BUTTON_DEFAULT = 1u << 2, /* Enter presses it */
+  KR_DIALOG_BUTTON_LINK = 1u << 3     /* EXTRA only: opens a page */
+} KrDialogButtonFlags;
+
+typedef struct KrDialogButton {
+  size_t struct_size;
+  uint32_t role;  /* KrDialogButtonRole, each at most once */
+  uint32_t flags; /* KrDialogButtonFlags */
+  KrStr label;
+  KrStr accessible_name;
+} KrDialogButton;
+
+typedef struct KrDialog {
+  size_t struct_size;
+  KrDialogId id;
+  uint32_t placement; /* KrDialogPlacement */
+  uint32_t flags;     /* KrDialogFlags */
+  KrRect area; /* client DIPs: the anchor or the page; unused for WINDOW */
+  KrStr title;
+  KrStr accessible_title;
+  KrStr subtitle;
+  KrImageId icon;
+  const KrDialogField* fields;
+  size_t field_count;
+  size_t field_size;
+  const KrDialogButton* buttons;
+  size_t button_count;
+  size_t button_size;
+  uint64_t initial_focus; /* a field; 0 leaves the choice to the module */
+} KrDialog;
+
+typedef enum KrDialogActionKind {
+  KR_DIALOG_ACCEPT = 0,
+  KR_DIALOG_CANCEL = 1,
+  KR_DIALOG_EXTRA = 2,
+  KR_DIALOG_CLOSE = 3, /* the close button */
+  KR_DIALOG_ESCAPE = 4,
+  KR_DIALOG_OUTSIDE_PRESS = 5,
+  KR_DIALOG_SET_CHECKED = 6, /* field, value: 0 or 1 */
+  KR_DIALOG_SELECT = 7,      /* field, value: an index into choices */
+  KR_DIALOG_SET_TEXT = 8,    /* field, text */
+  KR_DIALOG_ACTIVATE = 9,    /* field: a COMMAND */
+  KR_DIALOG_OPEN_LINK = 10,  /* field, value: an index into spans */
+  /* The module can't show this dialog after all. The host shows its own. */
+  KR_DIALOG_UNAVAILABLE = 11
+} KrDialogActionKind;
+
+typedef struct KrDialogAction {
+  size_t struct_size;
+  KrDialogId dialog;
+  uint64_t field;
+  uint32_t kind; /* KrDialogActionKind */
+  uint32_t value;
+  KrStr text;
+} KrDialogAction;
+
+typedef enum KrDialogStyleFlags {
+  KR_DIALOG_STYLE_DARK = 1u << 0
+} KrDialogStyleFlags;
+
+/* How the module draws dialogs, for the ones the host still draws itself. The
+ * colors are opaque. */
+typedef struct KrDialogStyle {
+  size_t struct_size;
+  uint32_t flags; /* KrDialogStyleFlags */
+  KrColor background;
+  KrColor text;
+  KrColor secondary_text;
+  KrColor border;
+  KrColor separator;
+  KrColor button;
+  KrColor button_hover;
+  KrColor button_border;
+  KrColor field;
+  KrColor field_border;
+  KrColor accent; /* prominent buttons, checked boxes and focus rings */
+  KrColor accent_text;
+  KrColor link;
+  float dialog_radius; /* DIPs */
+  float button_radius;
+} KrDialogStyle;
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
+
+#endif /* KRYPTON_UI_ABI_DIALOGS_H_ */
+
+/* abi/find.h */
+#ifndef KRYPTON_UI_ABI_FIND_H_
+#define KRYPTON_UI_ABI_FIND_H_
+
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* The bar that searches the page, drawn by the module. The host searches and
+ * keeps what each tab looks for; the module draws the bar and reports what the
+ * user does. */
+
+typedef enum KrFindOption {
+  KR_FIND_MATCH_CASE = 1u << 0,
+  KR_FIND_WHOLE_WORD = 1u << 1,
+  KR_FIND_REGEX = 1u << 2,       /* the text is a regular expression */
+  KR_FIND_IN_SELECTION = 1u << 3 /* only in the text the user selected */
+} KrFindOption;
+
+typedef enum KrFindResult {
+  KR_FIND_NO_SEARCH = 0, /* nothing to report yet */
+  KR_FIND_COUNTED = 1,   /* matches and active are valid */
+  KR_FIND_INVALID_PATTERN = 2,
+  KR_FIND_NO_SELECTION = 3 /* IN_SELECTION, but nothing was selected */
+} KrFindResult;
+
+typedef struct KrFindBar {
+  size_t struct_size;
+  KrRect area;         /* client DIPs: the page the bar belongs to */
+  KrRect active_match; /* client DIPs: keep this visible; empty if none */
+  KrStr text;
+  /* Changes when the host replaces the text. Otherwise the field keeps what
+   * the user typed, which may be newer than text. */
+  uint64_t text_serial;
+  /* Changes when the bar must take the keyboard and select its text. The bar
+   * otherwise opens without taking it. */
+  uint64_t focus_serial;
+  uint32_t options;   /* KrFindOption */
+  uint32_t supported; /* KrFindOption: what this page can be searched with */
+  uint32_t result;    /* KrFindResult */
+  uint32_t matches;
+  uint32_t active; /* from 1; 0 if none is active yet */
+  uint32_t reserved;
+} KrFindBar;
+
+typedef enum KrFindActionKind {
+  KR_FIND_SEARCH = 0, /* the text or the options changed */
+  KR_FIND_NEXT = 1,   /* value: 1 skips the matches already in view */
+  KR_FIND_PREVIOUS = 2,
+  KR_FIND_CLOSE = 3,    /* keep the active match selected */
+  KR_FIND_ACTIVATE = 4, /* click the active match, and close */
+  KR_FIND_SCROLL = 5,   /* value: KrFindScroll */
+  KR_FIND_FOCUS = 6,    /* value: 1 when the bar has the keyboard */
+  /* The module can't show the bar after all. The host shows its own. */
+  KR_FIND_UNAVAILABLE = 7
+} KrFindActionKind;
+
+typedef enum KrFindScroll {
+  KR_FIND_SCROLL_PAGE_UP = 0,
+  KR_FIND_SCROLL_PAGE_DOWN = 1,
+  KR_FIND_SCROLL_START = 2,
+  KR_FIND_SCROLL_END = 3
+} KrFindScroll;
+
+typedef struct KrFindAction {
+  size_t struct_size;
+  uint32_t kind;  /* KrFindActionKind */
+  uint32_t value;
+  uint32_t options; /* KrFindOption: SEARCH, NEXT and PREVIOUS */
+  uint32_t reserved;
+  KrStr text; /* SEARCH, NEXT and PREVIOUS */
+} KrFindAction;
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
+
+#endif /* KRYPTON_UI_ABI_FIND_H_ */
+
 /* abi/host.h */
 #ifndef KRYPTON_UI_ABI_HOST_H_
 #define KRYPTON_UI_ABI_HOST_H_
@@ -2765,11 +3126,14 @@ struct KrAddressState;
 struct KrAgentCommand;
 struct KrAppearancePrefs;
 struct KrBoost;
+struct KrDialogAction;
+struct KrDialogStyle;
 struct KrFolderCommand;
 struct KrGlassBackdropRequest;
 struct KrLayoutPrefs;
 struct KrMultiPageCommand;
 struct KrOnboardingResult;
+struct KrProblemReport;
 struct KrRoutingRule;
 struct KrSettingsEdit;
 struct KrShellMetrics;
@@ -3077,7 +3441,8 @@ typedef struct KrBrowser {
    * authoritative deltas on success. */
   KrResult (*edit_container)(void* self, const struct KrContainerEdit* edit);
   /* Open a blank foreground tab in the specified Space and container. The
-   * captured profile must still own the Space and contain the editable id. */
+   * captured profile must still own the Space and contain the editable id. An
+   * empty id opens it without a container, even if the Space has a default. */
   KrResult (*new_tab_in_container)(void* self,
                                    KrSpaceId space,
                                    KrProfileId profile,
@@ -3145,6 +3510,48 @@ typedef struct KrBrowser {
   void (*linux_keyboard_changed)(void* self,
                                  uint64_t generation,
                                  uint32_t flags /* KrLinuxKeyboardFlags */);
+  /* Optional. The module's own code failed. Called where it failed, before the
+   * module cleans up, so a dump taken now shows the cause. Copy the record and
+   * return; with KR_PROBLEM_FATAL, save it first. Don't call the module, run a
+   * message loop or close the window from this callback. */
+  void (*report_problem)(void* self, const struct KrProblemReport* report);
+  /* Optional. The module refused a tab change, so its list no longer matches
+   * the window's. Reply after this callback returns, through the UI table's
+   * set_tabs. */
+  void (*request_tabs)(void* self);
+  /* Required for show_dialog. The user acted on a dialog. Copy the record,
+   * and act after this callback returns: ignore a dialog that has closed since.
+   * The dialog stays on screen until the UI table's dismiss_dialog. */
+  void (*dialog_action)(void* self, const struct KrDialogAction* action);
+  /* Optional. Called when the window's shell is created and whenever the look,
+   * theme or accent changes it. Copy the record before returning. */
+  void (*set_dialog_style)(void* self, const struct KrDialogStyle* style);
+  /* Required for show_find_bar. The user acted on the bar. Copy the record,
+   * and act after this callback returns. */
+  void (*find_action)(void* self, const struct KrFindAction* action);
+  /* Optional. The user pressed the chrome while an extension's popup is open,
+   * which KR_ACTION_ACTIVE on the extension's action says. The press leaves
+   * the popup's window active. Close the popup after this callback returns. */
+  void (*dismiss_extension_popup)(void* self);
+  /* Optional. A tab is dragged over the page. MOVE returns whether the tab can
+   * join the page as a split. The host then draws the tab at the pointer, and
+   * its place while the pointer is near a side of the pages, until a DROP or
+   * CANCEL. The module draws neither. DROP returns whether the tab joins. */
+  bool (*drag_tab_over_page)(void* self, const struct KrTabPageDrag* drag);
+  /* Optional. The Media section shows other items, or a preview opened, moved
+   * or closed. Copy the record before returning. A module whose UI table lacks
+   * set_library_media_preview gets pictures of the newest items instead. */
+  void (*set_library_media_view)(void* self,
+                                 const struct KrLibraryMediaView* view);
+  /* Optional. Names the container of the tab that the next navigate or
+   * accept_suggestion_snapshot call opens, and holds for that one call. The
+   * rules of new_tab_in_container apply: an empty id opens the tab without a
+   * container, even if the Space has a default. On an error, don't make the
+   * call that this was for. */
+  KrResult (*set_next_tab_container)(void* self,
+                                     KrSpaceId space,
+                                     KrProfileId profile,
+                                     KrStr id);
 } KrBrowser;
 
 #ifdef __cplusplus
@@ -3175,6 +3582,7 @@ struct KrBoost;
 struct KrBrowser;
 struct KrBrowserTask;
 struct KrDefaultBrowserState;
+struct KrDialog;
 struct KrDictationUpdate;
 struct KrDownload;
 struct KrFolder;
@@ -3619,6 +4027,35 @@ typedef struct KrShellUI {
    * answer. Ignore an older generation, and a call while the page has the
    * keyboard. Called outside module callbacks. */
   void (*linux_keyboard_taken)(void* self, uint64_t generation);
+  /* Optional. Answers request_tabs with every tab in the window's order and
+   * the active one, zero for none. Replaces the module's list at once: known
+   * tabs keep their page color, and missing ones go as through tab_removed.
+   * element_size is the stride of tabs. An invalid list changes nothing. */
+  KrResult (*set_tabs)(void* self,
+                       const struct KrTab* tabs,
+                       size_t count,
+                       size_t element_size,
+                       KrTabId active);
+  /* Optional, and needs the host's dialog_action. Shows a dialog, or updates
+   * the open one with this id: fields keep their controls by id, and an editor
+   * keeps what the user typed unless its value changed since the last call.
+   * On an error nothing is shown, and the host shows its own dialog. */
+  KrResult (*show_dialog)(void* self, const struct KrDialog* dialog);
+  /* The host closed, answered or hid a dialog. Unknown ids are ignored. */
+  void (*dismiss_dialog)(void* self, KrDialogId dialog);
+  /* Show the bar that searches the page, or update it. One bar per window;
+   * it stays until hide_find_bar. Returns KR_ERR_UNSUPPORTED without the host
+   * table's find_action. */
+  KrResult (*show_find_bar)(void* self, const struct KrFindBar* bar);
+  void (*hide_find_bar)(void* self);
+  /* Optional. Opens the address field over anchor, which is the bar of one of
+   * the pages of a split, for the page that is active now. */
+  void (*focus_address_at)(void* self, bool select_all, KrRect anchor);
+  /* The large picture of the media view's preview, or 0 when it has none. A
+   * call for another item than the current preview is ignored. */
+  KrResult (*set_library_media_preview)(void* self,
+                                        KrLibraryItemId item,
+                                        KrImageId image);
 } KrShellUI;
 
 typedef struct KrCreateParams {

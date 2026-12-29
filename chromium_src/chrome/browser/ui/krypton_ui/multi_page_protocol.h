@@ -6,5 +6,7 @@
 namespace krypton_ui {
 [[nodiscard]] bool HasCompleteMultiPageProtocol(const KrShellUI& api);
 [[nodiscard]] bool HasSnapLayoutProtocol(const KrShellUI& api);
+// Whether pages can go to any side of each other.
+[[nodiscard]] bool HasPlacementProtocol(const KrShellUI& api);
 }  // namespace krypton_ui
 #endif

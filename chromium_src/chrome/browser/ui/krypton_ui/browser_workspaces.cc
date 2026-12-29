@@ -41,6 +41,7 @@
 #include "chrome/browser/ui/krypton_ui/site_customization.h"
 #include "chrome/browser/ui/krypton_ui/site_data_menu_model.h"
 #include "chrome/browser/ui/krypton_ui/site_info_menu.h"
+#include "chrome/browser/ui/krypton_ui/site_permission_menu.h"
 #include "chrome/browser/ui/krypton_ui/site_permissions.h"
 #include "chrome/browser/ui/krypton_ui/space_hosts.h"
 #include "chrome/browser/ui/krypton_ui/space_profiles.h"
@@ -1163,7 +1164,8 @@ std::unique_ptr<ui::MenuModel> BrowserAdapter::CreateSiteDataMenu(
             }
           },
           owner, tab, state),
-      site_customization_ ? site_customization_->SiteBoostsMenu() : nullptr);
+      site_customization_ ? site_customization_->SiteBoostsMenu() : nullptr,
+      CreateSitePermissionMenu(*browser_, *tab));
 }
 
 uint32_t BrowserAdapter::ThemeScheme() const {

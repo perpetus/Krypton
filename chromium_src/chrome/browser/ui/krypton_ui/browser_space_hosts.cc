@@ -330,6 +330,13 @@ void BrowserAdapter::OnBrowserWindowInitialized() {
     return;
   }
   browser_initialized_ = true;
+  // Containers need the finished window; Attach runs while it is being made.
+  if (containers_) {
+    containers_->Start();
+  }
+  if (startup_problem_) {
+    ShowProblem(*std::exchange(startup_problem_, std::nullopt));
+  }
   UpdateQuickWindowShortcut();
   if (hosted_) {
     // These services now exist. A new host stays inactive until the coordinator

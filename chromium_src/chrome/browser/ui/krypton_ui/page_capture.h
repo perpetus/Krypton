@@ -14,8 +14,10 @@
 #include "base/memory/weak_ptr.h"
 #include "base/timer/timer.h"
 #include "base/values.h"
+#include "chrome/browser/ui/krypton_ui/dialog_style.h"
 #include "content/public/browser/devtools_agent_host.h"
 #include "content/public/browser/devtools_agent_host_client.h"
+#include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/web_contents_observer.h"
 #include "ui/gfx/geometry/point.h"
 #include "ui/gfx/geometry/rect.h"
@@ -36,7 +38,7 @@ enum class PageCaptureMode { kArea, kElement, kFullPage };
 enum class PageCaptureAction { kPreview, kCopy, kDownload, kEasel };
 struct PageCaptureOptions {
   bool add_to_easel = false;
-  bool dark = false;
+  DialogStyle style;
 };
 class PageCaptureUI;
 
@@ -67,6 +69,7 @@ class PageCapture final : public content::WebContentsObserver,
   void HoverBox(const base::DictValue* result);
   void HoverDone(std::optional<gfx::Rect> bounds);
   void CaptureRegion(gfx::Rect bounds, PageCaptureAction action);
+  void RegionCopied(const content::CopyFromSurfaceResult& result);
   void CaptureFullPage();
   void Send(std::string_view method, base::DictValue params, Reply reply);
   void SendHover(std::string_view method,

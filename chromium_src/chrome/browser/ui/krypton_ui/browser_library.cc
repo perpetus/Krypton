@@ -29,6 +29,13 @@ void BrowserAdapter::BindLibrary(KrBrowser& host) {
                ? owner.sidebar_->LoadMoreHistory(generation)
                : KR_ERR_UNSUPPORTED;
   };
+  host.set_library_media_view = [](void* self,
+                                   const KrLibraryMediaView* view) noexcept {
+    auto& owner = *static_cast<BrowserAdapter*>(self);
+    if (!owner.closed_ && owner.sidebar_) {
+      std::ignore = owner.sidebar_->SetLibraryMediaView(view);
+    }
+  };
   host.set_library_item_enabled = [](void* self, uint32_t section,
                                      KrLibraryItemId id,
                                      bool enabled) noexcept {

@@ -123,7 +123,8 @@ typedef struct KrLibrarySectionState {
 enum KrLibraryItemFlags {
   KR_LIBRARY_ITEM_VIDEO = 1u << 0,  /* media tile gets a play badge */
   KR_LIBRARY_ITEM_FILE = 1u << 1,   /* image is a file icon, not a picture */
-  KR_LIBRARY_ITEM_ENABLED = 1u << 2 /* boosts: switched on */
+  KR_LIBRARY_ITEM_ENABLED = 1u << 2, /* boosts: switched on */
+  KR_LIBRARY_ITEM_PLAYS = 1u << 3    /* media: the host can play this video */
 };
 /* Media files, boosts and history rows. Consecutive items sharing a nonempty
  * group (a date or site) are drawn under one heading. */
@@ -140,6 +141,8 @@ typedef struct KrLibraryItem {
   KrStr site; /* Canonical URL host for History and Archive */
   KrStr folder_key; /* Opaque stable folder identity for Media */
   KrStr folder_name;
+  KrStr file_path; /* Media: the file's full path, for dragging it out */
+  KrStr opener;    /* Media: the app that opens the file. May be empty. */
 } KrLibraryItem;
 typedef enum KrLibraryCommand {
   KR_LIBRARY_OPEN = 0,   /* open or reopen the item */
@@ -152,8 +155,30 @@ typedef enum KrLibraryCommand {
   KR_LIBRARY_CLEAR_DOWNLOADS = 7,
   KR_LIBRARY_EDIT_BOOST = 8,
   KR_LIBRARY_COPY_BOOST = 9,
-  KR_LIBRARY_OPEN_BACKGROUND = 10
+  KR_LIBRARY_OPEN_BACKGROUND = 10,
+  KR_LIBRARY_DISABLE = 11,        /* media: end the opt-in; item is 0 */
+  KR_LIBRARY_SHOW_IN_FOLDER = 12, /* media */
+  KR_LIBRARY_COPY_FILE = 13       /* media */
 } KrLibraryCommand;
+
+/* What the Media section shows now. The host loads pictures only for these
+ * items, sends them as each item's image, and may drop the others. */
+typedef struct KrLibraryMediaView {
+  size_t struct_size;
+  const KrLibraryItemId* items; /* borrowed for the call */
+  size_t item_count;
+  int32_t item_pixels; /* longest side of a picture in the grid, in pixels */
+  /* The item shown large, or 0. Its picture arrives through the UI table's
+   * set_library_media_preview, no larger than this many pixels. */
+  KrLibraryItemId preview;
+  int32_t preview_width;
+  int32_t preview_height;
+  /* Where the preview's video plays, in frame client DIPs. Empty: it doesn't.
+   * Only for items with KR_LIBRARY_ITEM_PLAYS. */
+  KrRect player;
+  float player_radius;
+  void* player_owner; /* the native window that the video stays above */
+} KrLibraryMediaView;
 
 typedef enum KrLibraryHistorySource {
   KR_LIBRARY_HISTORY_SOURCE_HISTORY = 0,

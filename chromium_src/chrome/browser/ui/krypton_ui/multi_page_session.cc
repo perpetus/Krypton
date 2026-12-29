@@ -32,7 +32,8 @@ class MultiPageTabData : public content::WebContentsUserData<MultiPageTabData> {
 WEB_CONTENTS_USER_DATA_KEY_IMPL(MultiPageTabData);
 bool Valid(const SplitSessionData& state) {
   if (!state.group || state.count < 2 || state.count > 4 ||
-      state.index >= state.count || state.layout > KR_SPLIT_MAIN_BOTTOM)
+      state.index >= state.count || state.layout > KR_SPLIT_CUSTOM ||
+      (state.topology != 0) != (state.layout == KR_SPLIT_CUSTOM))
     return false;
   for (const float weight : state.weights) {
     if (!std::isfinite(weight) || weight < 0.07f || weight > 0.93f)
@@ -63,11 +64,13 @@ std::optional<SplitSessionData> DecodeSplitSessionData(
   const auto fields = base::SplitStringPiece(
       encoded, ";", base::KEEP_WHITESPACE, base::SPLIT_WANT_ALL);
   SplitSessionData state;
-  if (fields.size() != 8 || fields[0] != "1" ||
+  // The ninth field is only there for a layout that the user arranged.
+  if (fields.size() < 8 || fields.size() > 9 || fields[0] != "1" ||
       !base::StringToUint64(fields[1], &state.group) ||
       !base::StringToUint(fields[2], &state.count) ||
       !base::StringToUint(fields[3], &state.index) ||
-      !base::StringToUint(fields[4], &state.layout))
+      !base::StringToUint(fields[4], &state.layout) ||
+      (fields.size() == 9 && !base::StringToUint(fields[8], &state.topology)))
     return std::nullopt;
   for (size_t i = 0; i < state.weights.size(); ++i) {
     double value = 0;
@@ -86,6 +89,8 @@ std::string EncodeSplitSessionData(const SplitSessionData& state) {
                         base::NumberToString(state.layout);
   for (const auto weight : state.weights)
     encoded += ";" + base::NumberToString(weight);
+  if (state.topology)
+    encoded += ";" + base::NumberToString(state.topology);
   return encoded;
 }
 bool IsTransientGlance(const content::WebContents* contents) {

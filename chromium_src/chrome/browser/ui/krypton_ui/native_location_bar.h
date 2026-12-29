@@ -134,6 +134,8 @@ class NativeLocationBar final : public LocationBar {
                                   std::optional<size_t> deleted_selection);
    void ScheduleSuggestions();
    void PublishSelection();
+   // Shows what was typed again, without the text of a highlighted row.
+   void RestoreTypedText();
    void DeleteSuggestionBySnapshot(uint32_t request, uint64_t generation,
                                    uint64_t edit_revision, size_t index);
    void DeletePopupLine(size_t source, size_t display_index);

@@ -63,6 +63,11 @@ bool OwnsForegroundWindow(const views::Widget* widget) {
   return false;
 }
 
+bool KeepAboveWindow(const views::Widget* widget, void* window) {
+  // The module opens videos in their own app here instead.
+  return false;
+}
+
 std::optional<ui::KeyEvent> KeyPressFromModule(const void* native_message) {
   NSEvent* event = (__bridge NSEvent*)native_message;
   if (event.type != NSEventTypeKeyDown) {

@@ -146,6 +146,7 @@ enum KrVoiceModelSize {
 };
 typedef struct KrLocalModelWithVoiceVariant {
   KrLocalModel model;
+  /* The language of either kind of pack. Only voice rows have a family. */
   KrStr language_tag, language_name, model_family;
   uint32_t voice_size; /* KrVoiceModelSize for voice rows, zero otherwise. */
 } KrLocalModelWithVoiceVariant;

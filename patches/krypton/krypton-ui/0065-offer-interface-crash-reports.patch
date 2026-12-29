@@ -1,0 +1,61 @@
+Offer reports of interface crashes after the next start.
+
+A crash inside the interface that Krypton survives, or the one that ended it, is
+kept for the next start, when the interface works again. Krypton's own window
+then offers to report it on GitHub, and the existing crash report window follows
+separately. Problems the user muted are a Local State list.
+
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -9,6 +9,7 @@
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
+ #include "chrome/browser/ui/krypton_ui/interface_prefs.h"
+ #include "chrome/browser/ui/krypton_ui/layout_prefs.h"
++#include "chrome/browser/ui/krypton_ui/problem_prefs.h"
+ #include "chrome/browser/ui/krypton_ui/release_notes_prefs.h"
+ #endif
+ 
+@@ -1806,6 +1807,7 @@
+   registry->RegisterStringPref(krypton_ui::kLastReleaseNotesVersionPref,
+                                std::string());
+   registry->RegisterBooleanPref(krypton_ui::kLegacyInterfacePref, false);
++  registry->RegisterListPref(krypton_ui::kMutedProblemsPref);
+ #endif
+   krypton::privacy::RegisterLocalState(registry);
+   // Call outs to individual subsystems that register Local State (browser-wide)
+--- a/chrome/browser/ui/startup/infobar_utils.cc
++++ b/chrome/browser/ui/startup/infobar_utils.cc
+@@ -22,6 +22,7 @@
+ #include "chrome/browser/obsolete_system/obsolete_system.h"
+ #include "chrome/browser/profiles/profile.h"
+ #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
++#include "chrome/browser/ui/krypton_ui/buildflags.h"
+ #include "chrome/browser/ui/session_crashed_bubble.h"
+ #include "chrome/browser/ui/startup/automation_infobar_delegate.h"
+ #include "chrome/browser/ui/startup/bad_flags_prompt.h"
+@@ -72,6 +73,10 @@
+ #include "chrome/browser/ui/startup/startup_launch_infobar_manager_impl.h"  // nogncheck
+ #endif
+ 
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++#include "chrome/browser/ui/krypton_ui/problem_dialogs.h"
++#endif
++
+ namespace {
+ bool ShouldShowBadFlagsSecurityWarnings() {
+ #if !BUILDFLAG(IS_CHROMEOS)
+@@ -233,9 +238,14 @@
+     return;
+   }
+ 
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  krypton_ui::ShowLastRunReports(*browser, is_post_crash_launch,
++                                 &MaybeShowHeliumCrashDialog);
++#else
+   if (is_post_crash_launch) {
+     MaybeShowHeliumCrashDialog(browser);
+   }
++#endif
+ 
+   // The below info bars are only added to the first profile which is
+   // launched. Other profiles might be restoring the browsing sessions

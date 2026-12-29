@@ -31,6 +31,8 @@ struct SplitSessionData {
   uint32_t index = 0;
   uint32_t layout = 0;
   std::array<float, 3> weights{0.5f, 0.5f, 0.5f};
+  // KrSplitGroup::topology, for a layout that the user arranged.
+  uint32_t topology = 0;
   friend bool operator==(const SplitSessionData&,
                          const SplitSessionData&) = default;
 };

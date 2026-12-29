@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "base/auto_reset.h"
@@ -158,6 +159,19 @@ void BrowserContainers::Bind(KrBrowser& host) {
     return containers ? containers->NewTab(space, profile, id)
                       : KR_ERR_UNSUPPORTED;
   };
+  host.set_next_tab_container = [](void* self, KrSpaceId space,
+                                   KrProfileId profile, KrStr id) noexcept {
+    auto& containers = static_cast<BrowserAdapter*>(self)->containers_;
+    if (!containers) {
+      return KR_ERR_UNSUPPORTED;
+    }
+    containers->next_tab_.reset();
+    const auto result = containers->CheckNewTab(space, profile, id);
+    if (result == KR_OK) {
+      containers->next_tab_.emplace(Read(id));
+    }
+    return result;
+  };
   host.request_space_default_container = [](void* self,
                                             KrSpaceId space) noexcept {
     auto& containers = static_cast<BrowserAdapter*>(self)->containers_;
@@ -191,6 +205,8 @@ void BrowserContainers::Start() {
                           weak_factory_.GetWeakPtr()));
   PublishCatalogChange(Observe(*owner_->browser_->GetProfile()),
                        /*snapshot=*/true);
+  // The Spaces were published before the window could take their defaults.
+  SpaceProfilesPublished();
 }
 
 std::optional<base::FilePath> BrowserContainers::ProfilePath(
@@ -618,9 +634,9 @@ bool BrowserContainers::CanUseDraftContainer(std::string_view id) const {
   return id.empty() || Editable(owner_->CatalogProfile(), id);
 }
 
-KrResult BrowserContainers::NewTab(KrSpaceId space,
-                                   KrProfileId profile,
-                                   KrStr id) {
+KrResult BrowserContainers::CheckNewTab(KrSpaceId space,
+                                        KrProfileId profile,
+                                        KrStr id) const {
   if (!CanPublish() || !owner_->GetLiveWindow() || !owner_->presented_) {
     return KR_ERR_UNSUPPORTED;
   }
@@ -628,14 +644,51 @@ KrResult BrowserContainers::NewTab(KrSpaceId space,
   auto& current = *owner_->browser_->GetProfile();
   if (!path || *path != current.GetPath() ||
       SpaceProfileIdFor(*path) != profile || owner_->active_space_ != space ||
-      !id.data || !Editable(current, Read(id))) {
+      (id.size && (!id.data || !Editable(current, Read(id))))) {
     return KR_ERR_INVALID_ARGUMENT;
+  }
+  return KR_OK;
+}
+
+KrResult BrowserContainers::NewTab(KrSpaceId space,
+                                   KrProfileId profile,
+                                   KrStr id) {
+  if (const auto result = CheckNewTab(space, profile, id); result != KR_OK) {
+    return result;
   }
   return owner_->session_.Defer(base::BindOnce(
              &BrowserContainers::OpenTab, weak_factory_.GetWeakPtr(), space,
-             *path, std::string(Read(id))))
+             owner_->browser_->GetProfile()->GetPath(), std::string(Read(id))))
              ? KR_OK
              : KR_ERR_UNSUPPORTED;
+}
+
+base::OnceClosure BrowserAdapter::InChosenContainer(base::OnceClosure open) {
+  return containers_ ? containers_->InChosenContainer(std::move(open))
+                     : std::move(open);
+}
+
+base::OnceClosure BrowserContainers::InChosenContainer(base::OnceClosure open) {
+  auto id = std::exchange(next_tab_, std::nullopt);
+  if (!id || !open) {
+    return open;
+  }
+  return base::BindOnce(
+      [](base::WeakPtr<BrowserContainers> self, std::string id,
+         base::OnceClosure open) {
+        if (!self || !self->owner_->GetLiveWindow() ||
+            (!id.empty() &&
+             !Editable(*self->owner_->browser_->GetProfile(), id))) {
+          return;
+        }
+        self->opening_tab_ = std::move(id);
+        std::move(open).Run();
+        // Opening an address can close the window.
+        if (self) {
+          self->opening_tab_.reset();
+        }
+      },
+      weak_factory_.GetWeakPtr(), std::move(*id), std::move(open));
 }
 
 void BrowserContainers::OpenTab(KrSpaceId space,
@@ -647,12 +700,15 @@ void BrowserContainers::OpenTab(KrSpaceId space,
     return;
   }
   auto config = Partition(*owner_->browser_->GetProfile(), id);
-  if (!config) {
+  if (!id.empty() && !config) {
     return;
   }
+  // Without a container the tab must also skip the Space's default, which
+  // SpacePartition gives to typed New Tab pages.
   NavigateParams params(&*owner_->browser_,
                         chrome::GetNewTabURL(&*owner_->browser_),
-                        ui::PAGE_TRANSITION_TYPED);
+                        id.empty() ? ui::PAGE_TRANSITION_AUTO_TOPLEVEL
+                                   : ui::PAGE_TRANSITION_TYPED);
   params.disposition = WindowOpenDisposition::kNewForegroundTab;
   params.storage_partition_config = std::move(config);
   params.web_app_navigation_data.emplace();
@@ -695,6 +751,9 @@ BrowserContainers::SpacePartition(const NavigateParams& params) {
     return std::nullopt;
   }
   auto& profile = *params.browser->GetProfile();
+  if (owner->containers_ && owner->containers_->opening_tab_) {
+    return Partition(profile, *owner->containers_->opening_tab_);
+  }
   return Partition(
       profile, ReadWorkspaceContainer(owner->WindowPrefs(), space,
                                       profile.GetBaseName().AsUTF8Unsafe()));

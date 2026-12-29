@@ -7,6 +7,7 @@
 #include "chrome/browser/ui/krypton_ui/include/krypton_ui/abi/core/types.h"
 
 struct KrLibraryHistoryQuery;
+struct KrLibraryMediaView;
 
 class BrowserWindowInterface;
 namespace ui {
@@ -14,6 +15,7 @@ class MenuModel;
 }
 namespace krypton_ui {
 class WindowSession;
+class NativeImages;
 class SidebarDownloads;
 class LibraryFavicons;
 class SidebarLibrary {
@@ -21,7 +23,8 @@ class SidebarLibrary {
   SidebarLibrary(BrowserWindowInterface& browser,
                  WindowSession& session,
                  SidebarDownloads& downloads,
-                 LibraryFavicons& favicons);
+                 LibraryFavicons& favicons,
+                 NativeImages& images);
   ~SidebarLibrary();
   SidebarLibrary(const SidebarLibrary&) = delete;
   SidebarLibrary& operator=(const SidebarLibrary&) = delete;
@@ -30,6 +33,8 @@ class SidebarLibrary {
   void Command(uint32_t section, uint64_t item, uint32_t command);
   KrResult SetHistoryQuery(const KrLibraryHistoryQuery* query);
   KrResult LoadMoreHistory(uint64_t generation);
+  KrResult SetMediaView(const KrLibraryMediaView* view);
+  void UpdateImageScale(float scale);
   std::unique_ptr<ui::MenuModel> CreateMenu(uint64_t item);
 
  private:

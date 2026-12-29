@@ -36,10 +36,13 @@
 #include "chrome/browser/ui/exclusive_access/fullscreen_controller.h"
 #include "chrome/browser/ui/krypton_ui/browser_adapter.h"
 #include "chrome/browser/ui/krypton_ui/layout_prefs.h"
-#include "chrome/browser/ui/krypton_ui/multi_page_menu.h"
 #include "chrome/browser/ui/krypton_ui/multi_page_protocol.h"
 #include "chrome/browser/ui/krypton_ui/multi_page_session.h"
 #include "chrome/browser/ui/krypton_ui/native_backdrop.h"
+#include "chrome/browser/ui/krypton_ui/split_chrome.h"
+#include "chrome/browser/ui/krypton_ui/split_divider.h"
+#include "chrome/browser/ui/krypton_ui/split_menu.h"
+#include "chrome/browser/ui/krypton_ui/split_motion.h"
 #include "chrome/browser/ui/krypton_ui/workspace_session.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
@@ -101,178 +104,12 @@
 #include "url/gurl.h"
 
 namespace krypton_ui {
-bool BrowserAdapter::MultiPageEnabled() const {
-  return multi_page_capable_;
-}
-bool BrowserAdapter::SnapLayoutsEnabled() const {
-  const auto* api = session_.api();
-  return MultiPageEnabled() && api && HasSnapLayoutProtocol(*api);
-}
-bool BrowserAdapter::PrepareMultiPageSelection(content::WebContents* contents) {
-  if (!multi_page_) {
-    return false;
-  }
-  if (auto* selected = contents
-                           ? tabs::TabInterface::MaybeGetFromContents(contents)
-                           : nullptr;
-      selected && !tabs_.contains(Identity(*selected))) {
-    // BrowserView can observe activation before our insertion observer. Publish
-    // missing identities in model order before any group/Glance update.
-    auto* model = browser_->GetTabStripModel();
-    for (int index = 0; index < model->count(); ++index) {
-      auto* tab = model->GetTabAtIndex(index);
-      if (!tabs_.contains(Identity(*tab))) {
-        Insert(*tab, base::checked_cast<size_t>(index));
-      }
-    }
-  }
-  return multi_page_->PrepareSelection(contents);
-}
-content::WebContents* BrowserAdapter::OpenGlance(
-    NavigateParams& params,
-    base::OnceCallback<void(content::NavigationHandle&)> callback,
-    bool automatic) {
-  if (!MultiPageEnabled()) {
-    VLOG(1) << "Glance adapter rejected: multi_page_enabled=false";
-    return nullptr;
-  }
-  if (!multi_page_) {
-    multi_page_ = std::make_unique<MultiPageController>(*this);
-  }
-  return multi_page_->OpenGlance(params, std::move(callback), automatic);
-}
-bool BrowserAdapter::JoinNativeSplit(KrTabId pivot,
-                                     KrTabId other,
-                                     KrSplitLayout layout) {
-  if (!MultiPageEnabled()) {
-    return false;
-  }
-  // Callers can be inside a tab strip mutation, and follow the request with
-  // their own activation. Join once the current task has finished.
-  return session_.Defer(base::BindOnce(
-      [](base::WeakPtr<BrowserAdapter> self, KrTabId pivot, KrTabId other,
-         KrSplitLayout layout) {
-        if (!self || !self->MultiPageEnabled()) {
-          return;
-        }
-        if (!self->multi_page_) {
-          self->multi_page_ = std::make_unique<MultiPageController>(*self);
-        }
-        (void)self->multi_page_->JoinSplit(pivot, other, layout);
-      },
-      weak_factory_.GetWeakPtr(), pivot, other, layout));
-}
-bool BrowserAdapter::ShowSplitChooser() {
-  const auto* api = session_.api();
-  return MultiPageEnabled() && api &&
-         api->show_split_chooser(api->self) == KR_OK;
-}
-
-bool BrowserAdapter::ShowSplitOptions(KrTabId tab) {
-  const auto* api = session_.api();
-  if (!MultiPageEnabled() || !api ||
-      !KR_HAS_SLOT(api, KrShellUI, show_split_options) ||
-      !api->show_split_options) {
-    return false;
-  }
-  auto point = display::Screen::Get()->GetCursorScreenPoint();
-  views::View::ConvertPointFromScreen(&*view_, &point);
-  const KrRect anchor{static_cast<float>(point.x()),
-                      static_cast<float>(point.y()), 1, 1};
-  return session_.Defer(base::BindOnce(
-      [](base::WeakPtr<BrowserAdapter> self, KrTabId tab, KrRect anchor) {
-        if (!self || !self->FindTab(tab)) {
-          return;
-        }
-        if (const auto* api = self->session_.api();
-            api && KR_HAS_SLOT(api, KrShellUI, show_split_options) &&
-            api->show_split_options) {
-          std::ignore = api->show_split_options(api->self, tab, anchor);
-        }
-      },
-      weak_factory_.GetWeakPtr(), tab, anchor));
-}
-KrResult BrowserAdapter::MultiPageCommand(const KrMultiPageCommand& command) {
-  if (!MultiPageEnabled()) {
-    return KR_ERR_UNSUPPORTED;
-  }
-  if (!KR_HAS_FIELD(&command, KrMultiPageCommand, url) ||
-      (!command.url.data && command.url.size) || command.member_count > 4 ||
-      (command.member_count &&
-       (!command.members || command.member_size < offsetof(KrSplitMember, tab) +
-                                                      sizeof(KrTabId))) ||
-      (command.edit && !KR_HAS_FIELD(command.edit, KrSplitEdit, weight))) {
-    return KR_ERR_INVALID_ARGUMENT;
-  }
-  struct Queued {
-    KrMultiPageCommand command;
-    std::array<KrSplitMember, 4> members{};
-    std::optional<KrSplitEdit> edit;
-    std::string url;
-  } queued{.command = command};
-  if (command.member_count) {
-    if (command.member_size >
-        static_cast<size_t>(std::numeric_limits<std::ptrdiff_t>::max()) /
-            command.member_count) {
-      return KR_ERR_INVALID_ARGUMENT;
-    }
-    const auto* bytes = reinterpret_cast<const std::byte*>(command.members);
-    for (size_t i = 0; i < command.member_count; ++i) {
-      size_t size = 0;
-      std::memcpy(&size, bytes + i * command.member_size, sizeof(size));
-      if (size < offsetof(KrSplitMember, tab) + sizeof(KrTabId) ||
-          size > command.member_size) {
-        return KR_ERR_INVALID_ARGUMENT;
-      }
-      std::memcpy(&queued.members[i], bytes + i * command.member_size,
-                  std::min(size, sizeof(KrSplitMember)));
-      queued.members[i].struct_size = sizeof(KrSplitMember);
-    }
-  }
-  if (command.edit) {
-    queued.edit.emplace();
-    std::memcpy(&*queued.edit, command.edit,
-                std::min(command.edit->struct_size, sizeof(KrSplitEdit)));
-    queued.edit->struct_size = sizeof(KrSplitEdit);
-  }
-  queued.url.assign(command.url.data ? command.url.data : "", command.url.size);
-  return session_.Defer(base::BindOnce(
-             [](base::WeakPtr<BrowserAdapter> self, Queued queued) {
-               if (!self || !self->MultiPageEnabled()) {
-                 return;
-               }
-               queued.command.members = queued.members.data();
-               queued.command.member_size = sizeof(KrSplitMember);
-               queued.command.edit = queued.edit ? &*queued.edit : nullptr;
-               queued.command.url = {queued.url.data(), queued.url.size()};
-               if (!self->multi_page_) {
-                 self->multi_page_ =
-                     std::make_unique<MultiPageController>(*self);
-               }
-               (void)self->multi_page_->Command(queued.command);
-             },
-             weak_factory_.GetWeakPtr(), std::move(queued)))
-             ? KR_OK
-             : KR_ERR_PLATFORM;
-}
 namespace {
 gfx::Rect Bounds(KrRect rect) {
   // Enclose shared boundaries consistently: neighboring pane edges meet the
   // divider at exactly the same DIP, including fractional scale factors.
   return gfx::ToEnclosedRect(
       gfx::RectF(rect.x, rect.y, rect.width, rect.height));
-}
-MultiPageController* ControllerFor(content::WebContents* contents) {
-  if (!base::FeatureList::IsEnabled(kKryptonMultiPage)) {
-    return nullptr;
-  }
-  auto* tab =
-      contents ? tabs::TabInterface::MaybeGetFromContents(contents) : nullptr;
-  auto* browser = tab ? tab->GetBrowserWindowInterface() : nullptr;
-  auto* view =
-      browser ? BrowserView::GetBrowserViewForBrowser(browser) : nullptr;
-  return view && view->krypton_ui() ? view->krypton_ui()->multi_page()
-                                    : nullptr;
 }
 }  // namespace
 
@@ -886,356 +723,38 @@ BEGIN_METADATA(GlanceToolbarView)
 END_METADATA
 
 // Host-owned chrome: revealing controls never requests native or DOM focus.
-class PaneDragHandle final : public views::View {
-  METADATA_HEADER(PaneDragHandle, views::View)
- public:
-  explicit PaneDragHandle(base::WeakPtr<MultiPageController> owner)
-      : owner_(std::move(owner)) {
-    SetFocusBehavior(FocusBehavior::NEVER);
-    GetViewAccessibility().SetName(u"Drag to move pane");
-    SetTooltipText(u"Drag to move pane");
+namespace {
+// A split that takes more pages can't keep an arrangement that the user made.
+KrSplitLayout ChoosableLayout(KrSplitLayout layout) {
+  return layout == KR_SPLIT_CUSTOM ? KR_SPLIT_GRID : layout;
+}
+bool CanLayOut(const KrShellUI& api,
+               const KrSplitGroup& group,
+               float divider_width) {
+  if (!HasPlacementProtocol(api)) {
+    return false;
   }
-  ~PaneDragHandle() override { Cancel(); }
-  void Style(SkColor color, float stroke, float gap) {
-    if (color_ == color && stroke_ == stroke && gap_ == gap) {
-      return;
-    }
-    color_ = color;
-    stroke_ = stroke;
-    gap_ = gap;
-    SchedulePaint();
+  std::array<KrPaneBounds, 4> panes{};
+  std::array<KrDividerBounds, 3> dividers{};
+  for (auto& pane : panes) {
+    pane.struct_size = sizeof(pane);
   }
-  void SetIdentity(KrTabId tab, KrSplitGroupId group, uint64_t revision) {
-    if (tab_ != tab || group_ != group || revision_ != revision) {
-      Cancel();
-    }
-    tab_ = tab;
-    group_ = group;
-    revision_ = revision;
+  for (auto& divider : dividers) {
+    divider.struct_size = sizeof(divider);
   }
-  bool pressed() const { return pressed_; }
-  bool OnMousePressed(const ui::MouseEvent& event) override {
-    if (!event.IsOnlyLeftMouseButton() || event.IsControlDown() ||
-        event.IsAltDown() || event.IsShiftDown()) {
-      return false;
-    }
-    Cancel();
-    start_ = event.location();
-    pressed_ = true;
-    dragging_ = false;
-    return true;
-  }
-  bool OnMouseDragged(const ui::MouseEvent& event) override {
-    if (!pressed_) {
-      return false;
-    }
-    if (!event.IsOnlyLeftMouseButton() || event.IsControlDown() ||
-        event.IsAltDown() || event.IsShiftDown()) {
-      Cancel();
-      return true;
-    }
-    if (!dragging_ && ExceededDragThreshold(event.location() - start_)) {
-      dragging_ = owner_ && owner_->BeginPaneDrag(tab_, group_, revision_);
-      if (!dragging_) {
-        Cancel();
-        return true;
-      }
-    }
-    if (dragging_ && owner_) {
-      auto screen = event.location();
-      ConvertPointToScreen(this, &screen);
-      owner_->UpdatePaneDrag(tab_, group_, revision_, screen);
-    }
-    return true;
-  }
-  void OnMouseReleased(const ui::MouseEvent& event) override {
-    const bool drop = std::exchange(pressed_, false) && dragging_;
-    dragging_ = false;
-    if (!drop || !owner_ || !event.IsLeftMouseButton() ||
-        event.IsControlDown() || event.IsAltDown() || event.IsShiftDown()) {
-      Cancel();
-      return;
-    }
-    auto screen = event.location();
-    ConvertPointToScreen(this, &screen);
-    owner_->DropPane(tab_, group_, revision_, screen);
-  }
-  void OnMouseCaptureLost() override { Cancel(); }
-  ui::Cursor GetCursor(const ui::MouseEvent&) override {
-    return ui::Cursor(ui::mojom::CursorType::kMove);
-  }
+  KrSplitGeometry geometry{
+      sizeof(KrSplitGeometry), panes.data(),    panes.size(),
+      sizeof(KrPaneBounds),    dividers.data(), dividers.size(),
+      sizeof(KrDividerBounds)};
+  const KrSplitLayoutRequest request{sizeof(KrSplitLayoutRequest),
+                                     &group,
+                                     {0, 0, 1000, 1000},
+                                     divider_width,
+                                     false};
+  return api.layout_split(api.self, &request, &geometry) == KR_OK;
+}
+}  // namespace
 
- protected:
-  void VisibilityChanged(views::View* starting_from, bool visible) override {
-    views::View::VisibilityChanged(starting_from, visible);
-    if (!IsDrawn()) {
-      Cancel();
-    }
-  }
-  void OnPaint(gfx::Canvas* canvas) override {
-    cc::PaintFlags flags;
-    flags.setAntiAlias(true);
-    flags.setColor(color_);
-    const auto center = gfx::RectF(GetLocalBounds()).CenterPoint();
-    for (int row = 0; row < 2; ++row) {
-      for (int column = -1; column <= 1; ++column) {
-        canvas->DrawCircle(
-            {center.x() + column * gap_, center.y() + (row - 0.5f) * gap_},
-            stroke_ / 2, flags);
-      }
-    }
-  }
-
- private:
-  void Cancel() {
-    pressed_ = dragging_ = false;
-    if (owner_) {
-      owner_->CancelPaneDrag(tab_, group_, revision_);
-    }
-  }
-  base::WeakPtr<MultiPageController> owner_;
-  KrTabId tab_ = 0;
-  KrSplitGroupId group_ = 0;
-  uint64_t revision_ = 0;
-  gfx::Point start_;
-  bool pressed_ = false, dragging_ = false;
-  SkColor color_ = SK_ColorTRANSPARENT;
-  float stroke_ = 0, gap_ = 0;
-};
-
-BEGIN_METADATA(PaneDragHandle)
-END_METADATA
-
-class PaneHeader final : public views::View {
-  METADATA_HEADER(PaneHeader, views::View)
- public:
-  PaneHeader(base::WeakPtr<MultiPageController> owner,
-             base::RepeatingClosure menu)
-      : owner_(std::move(owner)) {
-    SetFocusBehavior(FocusBehavior::NEVER);
-    SetNotifyEnterExitOnChild(true);
-    layout_ = SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kHorizontal));
-    drag_ = AddChildView(std::make_unique<PaneDragHandle>(owner_));
-    expand_ = AddChildView(std::make_unique<views::LabelButton>(
-        base::BindRepeating(&PaneHeader::Expand, base::Unretained(this)),
-        u"\u2922"));
-    expand_->GetViewAccessibility().SetName(u"Expand pane");
-    menu_ = AddChildView(
-        std::make_unique<views::LabelButton>(std::move(menu), u"\u22ef"));
-    menu_->GetViewAccessibility().SetName(u"Pane options");
-    SetPaintToLayer();
-    layer()->SetFillsBoundsOpaquely(false);
-    Reveal(false);
-  }
-  gfx::Rect Update(KrTabId tab,
-                   KrSplitGroupId group,
-                   uint64_t revision,
-                   const NativeBackdrop& theme,
-                   const KrMultiPageMetrics& metrics,
-                   float radius,
-                   gfx::Rect slot) {
-    tab_ = tab;
-    group_ = group;
-    revision_ = revision;
-    drag_->SetIdentity(tab, group, revision);
-    drag_->Style(theme.glance_button_icon(), metrics.outline_width,
-                 metrics.divider_width);
-    if (background_color_ != theme.glance_button() || radius_ != radius) {
-      background_color_ = theme.glance_button();
-      radius_ = radius;
-      SetBackground(
-          views::CreateRoundedRectBackground(background_color_, radius));
-    }
-    expand_->SetEnabledTextColors(theme.glance_button_icon());
-    menu_->SetEnabledTextColors(theme.glance_button_icon());
-    const int side = std::min(slot.height(), slot.width() / 3);
-    const int padding =
-        std::clamp(base::ClampRound(metrics.glance_controls_padding), 0,
-                   (slot.width() - 3 * side) / 2);
-    if (side_ != side || padding_ != padding) {
-      side_ = side;
-      padding_ = padding;
-      layout_->set_inside_border_insets(gfx::Insets::VH(0, padding));
-      const gfx::Size button_size(side, side);
-      drag_->SetPreferredSize(button_size);
-      expand_->SetPreferredSize(button_size);
-      menu_->SetPreferredSize(button_size);
-    }
-    // Fit within the centered slot without moving off the pane's top edge.
-    const int width = 3 * side + 2 * padding;
-    return {slot.x() + (slot.width() - width) / 2, slot.y(), width, side};
-  }
-  void OnMouseEntered(const ui::MouseEvent&) override { Reveal(true); }
-  void OnMouseExited(const ui::MouseEvent&) override {
-    const auto* focus = GetFocusManager();
-    if (!drag_->pressed() && !(focus && Contains(focus->GetFocusedView()))) {
-      Reveal(false);
-    }
-  }
-
- private:
-  void Reveal(bool reveal) {
-    // The hit region remains stable; hidden buttons cannot receive keys.
-    expand_->SetVisible(reveal);
-    menu_->SetVisible(reveal);
-    drag_->SetVisible(reveal);
-    layer()->SetOpacity(reveal ? 1.f : 0.f);
-  }
-  void Expand() {
-    if (owner_) {
-      owner_->ExpandPane(tab_, group_, revision_);
-    }
-  }
-  base::WeakPtr<MultiPageController> owner_;
-  raw_ptr<views::BoxLayout> layout_ = nullptr;
-  raw_ptr<PaneDragHandle> drag_ = nullptr;
-  raw_ptr<views::LabelButton> expand_ = nullptr, menu_ = nullptr;
-  KrTabId tab_ = 0;
-  KrSplitGroupId group_ = 0;
-  uint64_t revision_ = 0;
-  SkColor background_color_ = SK_ColorTRANSPARENT;
-  float radius_ = 0;
-  int side_ = -1;
-  int padding_ = -1;
-};
-
-BEGIN_METADATA(PaneHeader)
-END_METADATA
-
-class PaneDivider final : public views::View {
-  METADATA_HEADER(PaneDivider, views::View)
- public:
-  PaneDivider(base::WeakPtr<MultiPageController> owner, size_t index)
-      : owner_(std::move(owner)), index_(index) {
-    SetFocusBehavior(FocusBehavior::ALWAYS);
-    views::FocusRing::Install(this);
-    GetViewAccessibility().SetRole(ax::mojom::Role::kSplitter);
-    GetViewAccessibility().SetName(u"Resize split panes");
-  }
-  void Update(KrDividerBounds bounds,
-              bool rtl,
-              KrSplitGroupId group,
-              uint64_t revision) {
-    if (dragging_ && (group != group_ || revision != revision_)) {
-      dragging_ = false;
-    }
-    bounds_ = bounds;
-    rtl_ = rtl;
-    if (!dragging_) {
-      group_ = group;
-      revision_ = revision;
-    }
-  }
-  bool OnMousePressed(const ui::MouseEvent& event) override {
-    if (!event.IsOnlyLeftMouseButton()) {
-      return false;
-    }
-    RequestFocus();
-    dragging_ = true;
-    resized_ = false;
-    return true;
-  }
-  bool OnMouseDragged(const ui::MouseEvent& event) override {
-    return Resize(event, false);
-  }
-  void OnMouseReleased(const ui::MouseEvent& event) override {
-    (void)Resize(event, true);
-  }
-  void OnMouseCaptureLost() override {
-    if (!std::exchange(dragging_, false) || !resized_ || !owner_) {
-      return;
-    }
-    // Losing capture completes the gesture too (for example on Alt+Tab).
-    // Persist its last accepted weight even if layout is still coalesced.
-    (void)owner_->ResizeDivider(index_, pending_weight_, true, group_,
-                                revision_);
-  }
-  ui::Cursor GetCursor(const ui::MouseEvent&) override {
-    return ui::Cursor(bounds_.horizontal
-                          ? ui::mojom::CursorType::kRowResize
-                          : ui::mojom::CursorType::kColumnResize);
-  }
-  bool OnKeyPressed(const ui::KeyEvent& event) override {
-    const bool decrease =
-        event.key_code() == (bounds_.horizontal ? ui::VKEY_UP : ui::VKEY_LEFT);
-    const bool increase = event.key_code() ==
-                          (bounds_.horizontal ? ui::VKEY_DOWN : ui::VKEY_RIGHT);
-    if ((!decrease && !increase) || !owner_) {
-      return false;
-    }
-    const auto& available = bounds_.available;
-    const float extent = bounds_.horizontal
-                             ? available.height - bounds_.bounds.height
-                             : available.width - bounds_.bounds.width;
-    if (extent <= 0) {
-      return true;
-    }
-    float weight = bounds_.horizontal
-                       ? (bounds_.bounds.y - available.y) / extent
-                       : (bounds_.bounds.x - available.x) / extent;
-    weight += increase ? 0.02f : -0.02f;
-    if (rtl_ && !bounds_.horizontal) {
-      weight = 1 - weight;
-    }
-    const auto revision =
-        owner_->ResizeDivider(index_, weight, true, group_, revision_);
-    if (revision) {
-      revision_ = *revision;
-    }
-    return revision.has_value();
-  }
-
- private:
-  bool Resize(const ui::MouseEvent& event, bool complete) {
-    if (!owner_ || !parent()) {
-      return false;
-    }
-    auto point = event.location();
-    views::View::ConvertPointToTarget(this, parent(), &point);
-    const auto& available = bounds_.available;
-    const float extent = bounds_.horizontal
-                             ? available.height - bounds_.bounds.height
-                             : available.width - bounds_.bounds.width;
-    if (extent <= 0) {
-      return false;
-    }
-    float weight = (bounds_.horizontal ? point.y() - available.y
-                                       : point.x() - available.x) /
-                   extent;
-    if (rtl_ && !bounds_.horizontal) {
-      weight = 1 - weight;
-    }
-    if (!dragging_) {
-      return false;
-    }
-    const auto revision =
-        owner_->ResizeDivider(index_, weight, complete, group_, revision_);
-    if (revision) {
-      revision_ = *revision;
-    }
-    dragging_ = revision.has_value() && !complete;
-    if (revision) {
-      pending_weight_ = weight;
-      resized_ = true;
-    }
-    return revision.has_value();
-  }
-  base::WeakPtr<MultiPageController> owner_;
-  size_t index_;
-  KrDividerBounds bounds_{};
-  bool rtl_ = false;
-  bool dragging_ = false;
-  bool resized_ = false;
-  float pending_weight_ = 0.5f;
-  KrSplitGroupId group_ = 0;
-  uint64_t revision_ = 0;
-};
-BEGIN_METADATA(PaneDivider)
-END_METADATA
-
-// The focused page's outline, drawn in the gap just outside its pane so it
-// covers no page content. Colour and width are resolved by the module.
 class PaneOutline final : public views::View {
   METADATA_HEADER(PaneOutline, views::View)
  public:
@@ -1276,256 +795,6 @@ class PaneOutline final : public views::View {
 BEGIN_METADATA(PaneOutline)
 END_METADATA
 
-namespace {
-
-class PanePreviewCard final : public views::View {
-  METADATA_HEADER(PanePreviewCard, views::View)
-
- public:
-  PanePreviewCard() {
-    SetPaintToLayer();
-    layer()->SetFillsBoundsOpaquely(false);
-    SetCanProcessEventsWithinSubtree(false);
-    GetViewAccessibility().SetIsIgnored(true);
-
-    auto* layout = SetLayoutManager(std::make_unique<views::BoxLayout>(
-        views::BoxLayout::Orientation::kVertical, gfx::Insets(8)));
-    layout->set_main_axis_alignment(
-        views::BoxLayout::MainAxisAlignment::kCenter);
-    layout->set_cross_axis_alignment(
-        views::BoxLayout::CrossAxisAlignment::kCenter);
-    auto* badge = AddChildView(std::make_unique<views::View>());
-    auto* badge_layout =
-        badge->SetLayoutManager(std::make_unique<views::BoxLayout>(
-            views::BoxLayout::Orientation::kHorizontal, gfx::Insets::VH(4, 8),
-            6));
-    badge_layout->set_cross_axis_alignment(
-        views::BoxLayout::CrossAxisAlignment::kCenter);
-    icon_ = badge->AddChildView(std::make_unique<views::ImageView>());
-    icon_->SetImageSize(gfx::Size(16, 16));
-    title_ = badge->AddChildView(std::make_unique<views::Label>());
-    title_->SetHorizontalAlignment(gfx::ALIGN_TO_HEAD);
-    title_->SetElideBehavior(gfx::ELIDE_TAIL);
-    badge_layout->SetFlexForView(title_, 1);
-    badge->GetViewAccessibility().SetIsIgnored(true);
-    icon_->GetViewAccessibility().SetIsIgnored(true);
-    title_->GetViewAccessibility().SetIsIgnored(true);
-    badge_ = badge;
-  }
-
-  void SetPage(content::WebContents& page) {
-    const auto& title = page.GetTitle();
-    title_->SetText(gfx::TruncateString(
-        title.empty() ? base::UTF8ToUTF16(page.GetVisibleURL().host()) : title,
-        48, gfx::WORD_BREAK));
-    const auto* driver = favicon::ContentFaviconDriver::FromWebContents(&page);
-    const auto icon = driver ? driver->GetFavicon() : gfx::Image();
-    icon_->SetImage(ui::ImageModel::FromImage(icon));
-    icon_->SetVisible(!icon.IsEmpty());
-  }
-
-  void SetStyle(const NativeBackdrop& theme,
-                const gfx::RoundedCornersF& radii,
-                float width,
-                bool dragged,
-                bool displaced) {
-    const bool high_contrast = GetNativeTheme()->forced_colors() !=
-                               ui::ColorProviderKey::ForcedColors::kNone;
-    const SkColor accent = GetColorProvider()->GetColor(ui::kColorAccent);
-    const SkColor fill =
-        dragged ? SkColorSetA(accent, 76) : SkColorSetA(SK_ColorBLACK, 38);
-    const SkColor outline =
-        dragged || (displaced && high_contrast) ? accent : SK_ColorTRANSPARENT;
-    const SkColor background =
-        high_contrast && dragged ? accent : theme.glance_button();
-    const SkColor foreground =
-        high_contrast && dragged
-            ? GetColorProvider()->GetColor(ui::kColorSysOnPrimary)
-            : theme.glance_button_icon();
-    badge_->SetVisible(dragged || displaced);
-    if (badge_color_ != background) {
-      badge_color_ = background;
-      badge_->SetBackground(views::CreateRoundedRectBackground(background, 6));
-    }
-    title_->SetEnabledColor(foreground);
-    if (radii_ != radii || width_ != width || fill_ != fill ||
-        outline_ != outline) {
-      radii_ = radii;
-      width_ = width;
-      fill_ = fill;
-      outline_ = outline;
-      SchedulePaint();
-    }
-  }
-
-  void MoveTo(gfx::Rect target, bool animate, base::TimeDelta duration) {
-    if (bounds() == target) {
-      return;
-    }
-    gfx::RectF previous =
-        layer()->transform().MapRect(gfx::RectF(GetLocalBounds()));
-    previous.Offset(layer()->bounds().x(), layer()->bounds().y());
-    ResetMotion();
-    SetBoundsRect(target);
-    if (!animate || previous.IsEmpty() || target.IsEmpty()) {
-      return;
-    }
-    // Retarget from the current composited position, including RTL mirroring.
-    gfx::Transform start;
-    start.Translate(previous.x() - layer()->bounds().x(),
-                    previous.y() - layer()->bounds().y());
-    start.Scale(previous.width() / width(), previous.height() / height());
-    layer()->SetTransform(start);
-    ui::ScopedLayerAnimationSettings settings(layer()->GetAnimator());
-    settings.SetTransitionDuration(duration);
-    settings.SetTweenType(gfx::Tween::EASE_OUT);
-    layer()->SetTransform(gfx::Transform());
-  }
-
-  void ResetMotion() {
-    layer()->GetAnimator()->StopAnimatingProperty(
-        ui::LayerAnimationElement::TRANSFORM);
-    layer()->SetTransform(gfx::Transform());
-  }
-
- private:
-  void OnPaint(gfx::Canvas* canvas) override {
-    const auto path = [&](float inset) {
-      gfx::RectF rect(GetLocalBounds());
-      rect.Inset(inset);
-      const auto radius = [inset](float value) {
-        const float r = std::max(0.f, value - inset);
-        return SkVector{r, r};
-      };
-      const SkVector corners[] = {
-          radius(radii_.upper_left()), radius(radii_.upper_right()),
-          radius(radii_.lower_right()), radius(radii_.lower_left())};
-      SkRRect rounded;
-      rounded.setRectRadii(gfx::RectFToSkRect(rect), corners);
-      return SkPath::RRect(rounded);
-    };
-    cc::PaintFlags flags;
-    flags.setAntiAlias(true);
-    flags.setColor(fill_);
-    canvas->DrawPath(path(0), flags);
-    if (SkColorGetA(outline_) && width_ > 0 &&
-        width_ < std::min(width(), height())) {
-      flags.setStyle(cc::PaintFlags::kStroke_Style);
-      flags.setStrokeWidth(width_);
-      flags.setColor(outline_);
-      canvas->DrawPath(path(width_ / 2), flags);
-    }
-  }
-
-  raw_ptr<views::View> badge_ = nullptr;
-  raw_ptr<views::ImageView> icon_ = nullptr;
-  raw_ptr<views::Label> title_ = nullptr;
-  gfx::RoundedCornersF radii_;
-  float width_ = 0;
-  SkColor fill_ = SK_ColorTRANSPARENT;
-  SkColor outline_ = SK_ColorTRANSPARENT;
-  SkColor badge_color_ = SK_ColorTRANSPARENT;
-};
-
-BEGIN_METADATA(PanePreviewCard)
-END_METADATA
-
-}  // namespace
-
-class PaneDropPreview final : public views::View, public views::WidgetObserver {
-  METADATA_HEADER(PaneDropPreview, views::View)
-
- public:
-  PaneDropPreview(base::RepeatingClosure cancel, base::RepeatingClosure moved)
-      : cancel_(std::move(cancel)), moved_(std::move(moved)) {
-    SetPaintToLayer();
-    layer()->SetFillsBoundsOpaquely(false);
-    layer()->SetMasksToBounds(true);
-    SetCanProcessEventsWithinSubtree(false);
-    GetViewAccessibility().SetIsIgnored(true);
-    for (auto& card : cards_) {
-      card = AddChildView(std::make_unique<PanePreviewCard>());
-      card->SetVisible(false);
-    }
-    SetVisible(false);
-  }
-
-  void Begin(views::Widget& widget, gfx::Rect page, size_t dragged) {
-    widget_.Observe(&widget);
-    SetBoundsRect(page);
-    ReorderChildView(cards_[dragged], children().size() - 1);
-  }
-
-  void SetPage(size_t index, content::WebContents& page, gfx::Rect bounds) {
-    cards_[index]->SetPage(page);
-    cards_[index]->MoveTo(Local(bounds), false, {});
-    cards_[index]->SetVisible(!bounds.IsEmpty());
-  }
-
-  void Place(size_t from,
-             gfx::Rect origin,
-             gfx::Rect bounds,
-             const NativeBackdrop& theme,
-             const KrMultiPageMetrics& metrics,
-             const gfx::RoundedCornersF& radii,
-             bool dragged,
-             bool displaced) {
-    auto& card = *cards_[from];
-    if (!GetVisible()) {
-      card.MoveTo(Local(origin), false, {});
-    }
-    card.SetStyle(theme, radii, metrics.outline_width, dragged, displaced);
-    card.MoveTo(
-        Local(bounds),
-        RichGlanceMotion(*this) && !gfx::Animation::PrefersReducedMotion(),
-        base::Milliseconds(metrics.glance_button_motion_ms));
-    card.SetVisible(!bounds.IsEmpty());
-  }
-
-  void Hide() {
-    SetVisible(false);
-    for (auto& card : cards_) {
-      card->ResetMotion();
-    }
-  }
-
-  void End() {
-    widget_.Reset();
-    Hide();
-    for (auto& card : cards_) {
-      card->SetVisible(false);
-    }
-  }
-
- private:
-  gfx::Rect Local(gfx::Rect bounds) const {
-    return bounds - this->bounds().OffsetFromOrigin();
-  }
-
-  // The host applied a new page area. Proposed layouts only describe it.
-  void OnBoundsChanged(const gfx::Rect& previous_bounds) override {
-    if (widget_.IsObserving()) {
-      moved_.Run();
-    }
-  }
-
-  void OnWidgetActivationChanged(views::Widget* widget, bool active) override {
-    if (!active) {
-      cancel_.Run();
-    }
-  }
-
-  void OnWidgetDestroying(views::Widget* widget) override { cancel_.Run(); }
-
-  const base::RepeatingClosure cancel_;
-  const base::RepeatingClosure moved_;
-  std::array<raw_ptr<PanePreviewCard>, 4> cards_{};
-  base::ScopedObservation<views::Widget, views::WidgetObserver> widget_{this};
-};
-
-BEGIN_METADATA(PaneDropPreview)
-END_METADATA
-
 MultiPageController::Group::Group() {
   for (auto& member : members) {
     member.struct_size = sizeof(member);
@@ -1546,13 +815,16 @@ KrSplitGroup MultiPageController::Group::Record() {
           sizeof(KrSplitMember),
           weights.data(),
           weights.size(),
-          sizeof(KrSplitWeight)};
+          sizeof(KrSplitWeight),
+          topology,
+          0};
 }
 void MultiPageController::Group::Adopt(const KrSplitGroup& record) {
   id = record.id;
   space = record.space;
   revision = record.revision;
   layout = record.layout;
+  topology = record.topology;
   count = record.member_count;
   selected = record.active_tab;
 }
@@ -1568,6 +840,7 @@ MultiPageController::MultiPageController(BrowserAdapter& owner)
   CHECK(HasCompleteModule(owner.session_.api()));
   const auto* api = owner.session_.api();
   CHECK_EQ(api->get_multi_page_metrics(api->self, &metrics_), KR_OK);
+  placement_ = HasPlacementProtocol(*api);
   for (size_t i = 0; i < 2; ++i) {
     containers_[i] = view_->GetKryptonNativeContainer(i);
     if (auto* contents = containers_[i]->contents_view()->web_contents()) {
@@ -1584,7 +857,7 @@ MultiPageController::MultiPageController(BrowserAdapter& owner)
   }
 }
 MultiPageController::~MultiPageController() {
-  ClearPaneDrag();
+  ResetDrag();
   weak_factory_.InvalidateWeakPtrs();
   glance_genie_.reset();
   UpdateGlanceParent(nullptr, {}, false);
@@ -1645,6 +918,22 @@ ContentsContainerView* MultiPageController::InactiveContainer() const {
   return containers_[selected_container_ == 0 ? 1 : 0];
 }
 
+tabs::TabInterface* MultiPageController::CopyAsRegularTab(
+    tabs::TabInterface& tab) {
+  auto* model = owner_->browser_->GetTabStripModel();
+  auto* contents =
+      chrome::DuplicateTabAt(&*owner_->browser_, model->GetIndexOfTab(&tab));
+  if (!contents) {
+    return nullptr;
+  }
+  auto* copy = tabs::TabInterface::GetFromContents(contents);
+  owner_->AssignEssential(*copy, 0);
+  owner_->AssignWorkspace(*copy, owner_->active_space_);
+  model->SetTabPinned(model->GetIndexOfTab(copy), false);
+  owner_->PublishTab(*copy);
+  return copy;
+}
+
 KrResult MultiPageController::CreateGroup(std::span<const KrTabId> selected,
                                           KrSplitLayout layout,
                                           KrTabId active) {
@@ -1688,16 +977,10 @@ KrResult MultiPageController::CreateGroup(std::span<const KrTabId> selected,
   for (size_t i = 0; i < selected.size(); ++i) {
     auto* tab = Tab(selected[i]);
     if (copies[i].copy) {
-      auto* copied =
-          chrome::DuplicateTabAt(&*owner_->browser_, model->GetIndexOfTab(tab));
-      if (!copied) {
+      tab = CopyAsRegularTab(*tab);
+      if (!tab) {
         return KR_ERR_PLATFORM;
       }
-      tab = tabs::TabInterface::GetFromContents(copied);
-      owner_->AssignEssential(*tab, 0);
-      owner_->AssignWorkspace(*tab, owner_->active_space_);
-      model->SetTabPinned(model->GetIndexOfTab(tab), false);
-      owner_->PublishTab(*tab);
     }
     // The native split collection and Krypton's bounded group must never own
     // the same tab. Unsplit the native collection without recreating either
@@ -1806,14 +1089,14 @@ KrResult MultiPageController::EditGroup(KrSplitGroupId id,
   if (auto* selected = owner_->browser_->GetActiveTabInterface()) {
     (void)PrepareSelection(selected->GetContents());
   }
-  ScheduleLayout();
+  // A divider follows the pointer. Everything else moves to its new place.
+  ScheduleLayout(edit.kind != KR_SPLIT_RESIZE);
   return KR_OK;
 }
 void MultiPageController::Publish(Group& group) {
   owner_->OnArchiveTabChanged();
-  if (pane_drag_ && pane_drag_->group == group.id &&
-      pane_drag_->revision != group.revision) {
-    ClearPaneDrag();
+  if (drag_ && drag_->group == group.id && drag_->revision != group.revision) {
+    ResetDrag();
   }
   const auto* api = owner_->session_.api();
   const auto record = group.Record();
@@ -1830,6 +1113,7 @@ void MultiPageController::Persist(Group& group) {
     SplitSessionData data{group.id, base::checked_cast<uint32_t>(group.count),
                           base::checked_cast<uint32_t>(i),
                           static_cast<uint32_t>(group.layout)};
+    data.topology = group.topology;
     for (size_t j = 0; j < 3; ++j) {
       data.weights[j] = group.weights[j].value;
     }
@@ -1848,8 +1132,8 @@ void MultiPageController::Dissolve(KrSplitGroupId id) {
   if (found == groups_.end()) {
     return;
   }
-  if (pane_drag_ && pane_drag_->group == id) {
-    ClearPaneDrag();
+  if (drag_ && drag_->group == id) {
+    ResetDrag();
   }
   const auto previous = found->second;
   const auto* api = owner_->session_.api();
@@ -1871,7 +1155,25 @@ void MultiPageController::Dissolve(KrSplitGroupId id) {
   groups_.erase(id);
 }
 
-void MultiPageController::ScheduleLayout() {
+std::vector<views::View*> MultiPageController::MovingParts() const {
+  std::vector<views::View*> parts;
+  for (size_t slot = 0; slot < SplitChrome::kSlots; ++slot) {
+    // A page that has just come to its container has no old place.
+    if (containers_[slot] && bound_tabs_[slot] &&
+        laid_out_tabs_[slot] == bound_tabs_[slot]) {
+      parts.push_back(containers_[slot]);
+    }
+  }
+  if (split_chrome_) {
+    split_chrome_->AddMovingParts(parts);
+  }
+  if (outline_) {
+    parts.push_back(outline_);
+  }
+  return parts;
+}
+void MultiPageController::ScheduleLayout(bool glide) {
+  glide_ |= glide;
   if (layout_scheduled_) {
     return;
   }
@@ -1883,7 +1185,19 @@ void MultiPageController::ScheduleLayout() {
                          return;
                        }
                        self->layout_scheduled_ = false;
+                       SplitMotion motion;
+                       const bool glide =
+                           std::exchange(self->glide_, false) &&
+                           self->active_ && self->view_->GetWidget() &&
+                           self->glance_.phase == KR_GLANCE_CLOSED;
+                       if (glide) {
+                         motion.Capture(self->MovingParts());
+                       }
                        self->view_->InvalidateLayout();
+                       if (glide) {
+                         self->view_->GetWidget()->LayoutRootViewIfNecessary();
+                         motion.Play();
+                       }
                      },
                      weak_factory_.GetWeakPtr()));
 }
@@ -1972,7 +1286,6 @@ void MultiPageController::BindVisible(tabs::TabInterface* selected) {
           tab ? tab->GetContents() : nullptr);
       bound_tabs_[slot] = id;
     }
-    pane_containers_[pane] = slot;
     containers_[slot]->SetVisible(Tab(id) != nullptr);
     if (id == selected_id) {
       selected_container_ = slot;
@@ -2003,24 +1316,28 @@ void MultiPageController::BindVisible(tabs::TabInterface* selected) {
   owner_->UpdatePageCornerOverlays();
   EnsureChrome();
 }
-void MultiPageController::OpenPaneMenu(size_t slot) {
-  if (slot >= pane_controls_.size() || !bound_tabs_[slot]) {
-    return;
+std::optional<size_t> MultiPageController::SlotFor(KrTabId tab) const {
+  const auto pages = std::span(bound_tabs_).first(SplitChrome::kSlots);
+  const auto found = tab ? std::ranges::find(pages, tab) : pages.end();
+  return found == pages.end()
+             ? std::nullopt
+             : std::optional(static_cast<size_t>(found - pages.begin()));
+}
+bool MultiPageController::IsPageFullscreen() const {
+  return ExclusiveAccessManager::From(&*owner_->browser_)
+      ->fullscreen_controller()
+      ->IsTabFullscreen();
+}
+SplitChrome& MultiPageController::EnsureSplitChrome() {
+  if (!split_chrome_) {
+    split_chrome_ =
+        std::make_unique<SplitChrome>(*view_, weak_factory_.GetWeakPtr());
+    split_chrome_->SetFullAddress(
+        owner_->WindowPrefs().GetBoolean(kSplitFullAddressPref));
+    split_chrome_->SetTheme(*owner_->backdrop_,
+                            view_->GetBackgroundRadii().upper_left());
   }
-  auto* tab = Tab(bound_tabs_[slot]);
-  if (!tab) {
-    return;
-  }
-  Focus(tab->GetContents());
-  if (!tab->IsActivated()) {
-    return;
-  }
-  pane_menu_leases_[slot].RunAndReset();
-  pane_menus_[slot] =
-      std::make_unique<MultiPageMenuModel>(*owner_->browser_, *tab);
-  pane_menu_leases_[slot] = owner_->RequestPageMenu(
-      *pane_menus_[slot],
-      pane_controls_[slot]->GetBoundsInScreen().bottom_left());
+  return *split_chrome_;
 }
 void MultiPageController::EnsureChrome() {
   if (visible_ && !outline_) {
@@ -2031,24 +1348,39 @@ void MultiPageController::EnsureChrome() {
     for (size_t i = 0; i < visible_->count - 1; ++i) {
       if (!dividers_[i]) {
         dividers_[i] = view_->AddChildView(
-            std::make_unique<PaneDivider>(weak_factory_.GetWeakPtr(), i));
+            std::make_unique<SplitDivider>(weak_factory_.GetWeakPtr(), i));
       }
     }
-    for (size_t i = 0; i < pane_count_; ++i) {
-      const auto slot = pane_containers_[i];
-      if (pane_controls_[slot]) {
+  }
+  if (visible_ || split_chrome_) {
+    auto& chrome = EnsureSplitChrome();
+    std::vector<KrTabId> pages;
+    for (size_t slot = 0; slot < SplitChrome::kSlots; ++slot) {
+      auto* tab =
+          visible_ && bound_tabs_[slot] ? Tab(bound_tabs_[slot]) : nullptr;
+      if (!tab) {
+        chrome.Unbind(slot);
         continue;
       }
-      auto header = std::make_unique<PaneHeader>(
-          weak_factory_.GetWeakPtr(),
-          base::BindRepeating(
-              [](base::WeakPtr<MultiPageController> self, size_t slot) {
-                if (self) {
-                  self->OpenPaneMenu(slot);
-                }
-              },
-              weak_factory_.GetWeakPtr(), slot));
-      pane_controls_[slot] = view_->AddChildView(std::move(header));
+      // Pages move by their layers.
+      if (!containers_[slot]->layer()) {
+        containers_[slot]->SetPaintToLayer();
+        containers_[slot]->layer()->SetFillsBoundsOpaquely(false);
+      }
+      chrome.Bind(slot, bound_tabs_[slot], *tab->GetContents());
+      pages.push_back(bound_tabs_[slot]);
+    }
+    owner_->WatchPageColors(
+        pages, base::BindRepeating(
+                   [](base::WeakPtr<MultiPageController> self, KrTabId tab,
+                      uint32_t color) {
+                     if (self && self->split_chrome_) {
+                       self->split_chrome_->SetPageColor(tab, color);
+                     }
+                   },
+                   weak_factory_.GetWeakPtr()));
+    if (glance_.phase == KR_GLANCE_CLOSED) {
+      chrome.Raise();
     }
   }
   if (glance_.phase != KR_GLANCE_CLOSED && !glance_toolbar_) {
@@ -2165,13 +1497,36 @@ bool MultiPageController::PrepareSelection(content::WebContents* contents) {
   const auto parent = glance_.phase != KR_GLANCE_CLOSED && id == glance_.child
                           ? glance_.parent
                           : id;
+  DropStaleDrag(parent);
   auto* group = GroupFor(parent);
-  if (!group && glance_.phase == KR_GLANCE_CLOSED) {
+  // A tab that joins a single page needs this controller's layout for as long
+  // as the user drags it.
+  const bool staged = drag_ && drag_->staged;
+  if (!group && glance_.phase == KR_GLANCE_CLOSED && !staged) {
     if (!active_) {
       return false;
     }
     const base::AutoReset<bool> binding(&binding_, true);
-    ClearPaneDrag();
+    if (split_chrome_) {
+      split_chrome_->Hide();
+      owner_->WatchPageColors({}, {});
+      for (size_t slot = 0; slot < SplitChrome::kSlots; ++slot) {
+        if (containers_[slot] && containers_[slot]->layer() &&
+            containers_[slot] != dimmed_parent_) {
+          containers_[slot]->layer()->GetAnimator()->StopAnimating();
+          containers_[slot]->layer()->SetOpacity(1);
+          containers_[slot]->SetTransform(gfx::Transform());
+        }
+      }
+      containers_[0]->SetRoundedCorners(view_->GetBackgroundRadii());
+      containers_[1]->SetRoundedCorners(gfx::RoundedCornersF());
+      // The first view may show the page already. Attaching it again would
+      // make it blink.
+      if (visible_ &&
+          containers_[0]->contents_view()->web_contents() == contents) {
+        bound_tabs_[0] = 0;
+      }
+    }
     visible_.reset();
     ReleaseHidden();
     // Native single-page layout does not manage our lazily added chrome.
@@ -2189,11 +1544,6 @@ bool MultiPageController::PrepareSelection(content::WebContents* contents) {
         divider->SetVisible(false);
       }
     }
-    for (const auto& control : pane_controls_) {
-      if (control) {
-        control->SetVisible(false);
-      }
-    }
     active_ = false;
     EnsureContainer(0)->SetVisible(true);
     view_->SetActiveIndex(0);
@@ -2202,6 +1552,7 @@ bool MultiPageController::PrepareSelection(content::WebContents* contents) {
     // notifying this controller, so retaining an identity here would let a
     // later removal/replacement of that old tab hide or overwrite a new page.
     bound_tabs_.fill(0);
+    laid_out_tabs_.fill(0);
     selected_container_ = 0;
     for (size_t slot = 0; slot < containers_.size(); ++slot) {
       if (containers_[slot]) {
@@ -2319,15 +1670,15 @@ void MultiPageController::AppendLayout(gfx::Rect available,
   // Restore native masks before applying any split/Glance pane geometry.
   owner_->UpdatePageCornerOverlays();
   const auto* api = owner_->session_.api();
-  const bool fullscreen = ExclusiveAccessManager::From(&*owner_->browser_)
-                              ->fullscreen_controller()
-                              ->IsTabFullscreen();
+  const bool fullscreen = IsPageFullscreen();
+  // While the user drags a page, the others show what a drop would do.
+  auto* const shown = preview_ ? &*preview_ : visible_ ? &*visible_ : nullptr;
   KrSplitGeometry geometry{sizeof(KrSplitGeometry), pane_bounds_.data(),
                            pane_bounds_.size(),     sizeof(KrPaneBounds),
                            divider_bounds_.data(),  divider_bounds_.size(),
                            sizeof(KrDividerBounds)};
-  if (visible_) {
-    const auto record = visible_->Record();
+  if (shown) {
+    const auto record = shown->Record();
     const KrSplitLayoutRequest request{
         sizeof(KrSplitLayoutRequest),
         &record,
@@ -2342,7 +1693,8 @@ void MultiPageController::AppendLayout(gfx::Rect available,
     geometry.divider_count = 0;
     pane_bounds_[0] = {
         sizeof(KrPaneBounds),
-        glance_.parent,
+        glance_.phase != KR_GLANCE_CLOSED ? glance_.parent
+                                          : bound_tabs_[selected_container_],
         {static_cast<float>(available.x()), static_cast<float>(available.y()),
          static_cast<float>(available.width()),
          static_cast<float>(available.height())}};
@@ -2356,18 +1708,44 @@ void MultiPageController::AppendLayout(gfx::Rect available,
   KrRect prompt_bounds{};
   ContentsContainerView* glance_parent = nullptr;
   gfx::Size parent_size;
+  const auto& radii = view_->GetBackgroundRadii();
+  const bool bars = visible_ && !fullscreen;
+  std::vector<SplitChrome::Pane> panes;
+  std::optional<gfx::Rect> selected_pane, drop_place;
   for (size_t pane = 0; pane < geometry.pane_count; ++pane) {
-    const auto slot = pane_containers_[pane];
-    bounds[slot] = Bounds(pane_bounds_[pane].bounds);
-    visible[slot] = true;
-  }
-  if (glance_.phase != KR_GLANCE_CLOSED && !fullscreen) {
-    KrRect parent{};
-    for (size_t i = 0; i < geometry.pane_count; ++i) {
-      if (pane_bounds_[i].tab == glance_.parent) {
-        parent = pane_bounds_[i].bounds;
+    const auto tab = pane_bounds_[pane].tab;
+    const auto rect = Bounds(pane_bounds_[pane].bounds);
+    if (drag_ && drag_->tab == tab && !fullscreen) {
+      drop_place = rect;
+    }
+    const auto slot = SlotFor(tab);
+    if (!slot) {
+      continue;
+    }
+    bounds[*slot] = bars ? SplitChrome::PageBounds(rect) : rect;
+    visible[*slot] = true;
+    if (shown) {
+      // Each page is a rounded card of its own, with its bar if it has one.
+      containers_[*slot]->SetRoundedCorners(
+          bars ? gfx::RoundedCornersF(0, 0, radii.lower_right(),
+                                      radii.lower_left())
+               : radii);
+    }
+    // The page under Glance is the one that the user returns to.
+    const bool selected = glance_.phase != KR_GLANCE_CLOSED
+                              ? tab == glance_.parent
+                              : *slot == selected_container_;
+    if (bars) {
+      panes.push_back({*slot, rect, selected});
+      if (selected) {
+        selected_pane = rect;
       }
     }
+  }
+  if (glance_.phase != KR_GLANCE_CLOSED && !fullscreen) {
+    const auto parent_slot = SlotFor(glance_.parent);
+    const gfx::RectF page(parent_slot ? bounds[*parent_slot] : gfx::Rect());
+    const KrRect parent{page.x(), page.y(), page.width(), page.height()};
     KrGlanceGeometry glance_geometry{.struct_size = sizeof(KrGlanceGeometry)};
     const auto glance_layout =
         glance_controls_ ? api->layout_glance_card : api->layout_glance;
@@ -2388,10 +1766,8 @@ void MultiPageController::AppendLayout(gfx::Rect available,
       card.Offset(-backdrop_bounds.x(), -backdrop_bounds.y());
       glance_backdrop_->Update(card, view_->GetBackgroundRadii().upper_left(),
                                owner_->backdrop_->glance_shadow(), metrics_);
-      for (size_t i = 0; i < geometry.pane_count; ++i) {
-        if (pane_bounds_[i].tab == glance_.parent) {
-          glance_parent = containers_[pane_containers_[i]];
-        }
+      if (parent_slot) {
+        glance_parent = containers_[*parent_slot];
       }
       parent_size = backdrop_bounds.size();
       containers_[4]->SetRoundedCorners(view_->GetBackgroundRadii());
@@ -2423,38 +1799,24 @@ void MultiPageController::AppendLayout(gfx::Rect available,
     bounds[selected_container_] = available;
     geometry.divider_count = 0;
   }
-  if (visible_) {
-    // Each page in a group is its own rounded card, like a single page.
-    for (size_t pane = 0; pane < geometry.pane_count; ++pane) {
-      containers_[pane_containers_[pane]]->SetRoundedCorners(
-          view_->GetBackgroundRadii());
-    }
-  }
   if (outline_) {
-    // Outline the selected page, or the parent page while Glance is open.
-    std::optional<size_t> focused;
-    if (visible_ && !fullscreen) {
-      for (size_t pane = 0; pane < geometry.pane_count; ++pane) {
-        if (glance_.phase != KR_GLANCE_CLOSED
-                ? pane_bounds_[pane].tab == glance_.parent
-                : pane_containers_[pane] == selected_container_) {
-          focused = pane;
-        }
-      }
-    }
+    // A page that the user moves shows its place instead.
+    const bool show = selected_pane && !(drag_ && !drag_->joins);
     gfx::Rect outline;
-    if (focused) {
-      outline = Bounds(pane_bounds_[*focused].bounds);
+    if (show) {
+      outline = *selected_pane;
       outline.Outset(base::ClampCeil(metrics_.outline_width));
     }
     OutlineChanged();
-    layout.child_layouts.emplace_back(outline_.get(), focused.has_value(),
-                                      outline);
+    layout.child_layouts.emplace_back(outline_.get(), show, outline);
   }
   if (glance_close_animating_) {
     glance_parent = nullptr;
   }
   surface_bounds_ = bounds;
+  for (size_t i = 0; i < laid_out_tabs_.size(); ++i) {
+    laid_out_tabs_[i] = visible[i] ? bound_tabs_[i] : 0;
+  }
   if (!glance_parent) {
     UpdateGlanceParent(nullptr, {}, false);
   } else if (glance_animated_generation_ != glance_.generation ||
@@ -2476,7 +1838,8 @@ void MultiPageController::AppendLayout(gfx::Rect available,
                                       toolbar_bounds);
   }
   for (size_t i = 0; i < dividers_.size(); ++i) {
-    const bool show = i < geometry.divider_count;
+    // The dividers of a preview don't resize anything.
+    const bool show = visible_ && !preview_ && i < geometry.divider_count;
     if (dividers_[i]) {
       if (show) {
         dividers_[i]->Update(divider_bounds_[i], base::i18n::IsRTL(),
@@ -2487,64 +1850,28 @@ void MultiPageController::AppendLayout(gfx::Rect available,
           show ? Bounds(divider_bounds_[i].bounds) : gfx::Rect());
     }
   }
-  for (size_t slot = 0; slot < pane_controls_.size(); ++slot) {
-    if (!pane_controls_[slot]) {
-      continue;
-    }
-    gfx::Rect control;
-    bool show = false;
-    if (visible_ && !fullscreen) {
-      for (size_t pane = 0; pane < geometry.pane_count; ++pane) {
-        if (pane_containers_[pane] == slot) {
-          control = pane_controls_[slot]->Update(
-              bound_tabs_[slot], visible_->id, visible_->revision,
-              *owner_->backdrop_, metrics_,
-              view_->GetBackgroundRadii().upper_left(),
-              Bounds(pane_bounds_[pane].controls));
-          show = !control.IsEmpty() && glance_.phase == KR_GLANCE_CLOSED;
-        }
+  if (split_chrome_) {
+    split_chrome_->SetTheme(*owner_->backdrop_, radii.upper_left());
+    split_chrome_->Append(
+        panes, available, base::ClampRound(metrics_.divider_width),
+        glance_.phase == KR_GLANCE_CLOSED, drop_place, layout);
+    for (const auto& divider : dividers_) {
+      if (divider) {
+        divider->SetInk(split_chrome_->ink());
       }
     }
-    layout.child_layouts.emplace_back(pane_controls_[slot].get(), show,
-                                      control);
-  }
-  // Views may propose layouts it never applies, so the drag is re-anchored
-  // only when the preview's bounds actually change (OnPaneDropPreviewMoved).
-  if (drop_preview_) {
-    layout.child_layouts.emplace_back(drop_preview_.get(),
-                                      drop_preview_->GetVisible(), available);
-  }
-}
-void MultiPageController::OnPaneDropPreviewMoved() {
-  if (!pane_drag_) {
-    return;
-  }
-  pane_drag_->page = drop_preview_->bounds();
-  const bool fullscreen = ExclusiveAccessManager::From(&*owner_->browser_)
-                              ->fullscreen_controller()
-                              ->IsTabFullscreen();
-  const bool current = visible_ && !fullscreen &&
-                       glance_.phase == KR_GLANCE_CLOSED &&
-                       pane_drag_->group == visible_->id &&
-                       pane_drag_->revision == visible_->revision;
-  // A drag that no longer matches the page only hides its preview here. The
-  // next pointer move or the drop revalidates it (PaneDropIndex).
-  if (pane_drag_->target &&
-      (!current || !ShowPaneDropPreview(*pane_drag_->target))) {
-    pane_drag_->target.reset();
-    drop_preview_->Hide();
   }
 }
 gfx::Rect MultiPageController::ActiveBounds() const {
   return active_ ? surface_bounds_[selected_container_] : gfx::Rect();
 }
-std::optional<uint64_t> MultiPageController::ResizeDivider(
+std::optional<uint64_t> MultiPageController::ResizeSplit(
     size_t index,
     float weight,
     bool complete,
     KrSplitGroupId expected_group,
     uint64_t expected_revision) {
-  if (!visible_ || index >= visible_->count - 1 ||
+  if (!visible_ || drag_ || index >= visible_->count - 1 ||
       visible_->id != expected_group) {
     return std::nullopt;
   }
@@ -2561,177 +1888,6 @@ std::optional<uint64_t> MultiPageController::ResizeDivider(
     return std::nullopt;
   }
   return groups_.at(id).revision;
-}
-
-void MultiPageController::ExpandPane(KrTabId id,
-                                     KrSplitGroupId group,
-                                     uint64_t revision) {
-  const auto info = Describe(id);
-  if (!info || info->id != group || info->revision != revision) {
-    return;
-  }
-  if (DetachMember(id)) {
-    if (auto* tab = Tab(id)) {
-      Focus(tab->GetContents());
-    }
-  }
-}
-bool MultiPageController::BeginPaneDrag(KrTabId id,
-                                        KrSplitGroupId group,
-                                        uint64_t revision) {
-  ClearPaneDrag();
-  const auto info = Describe(id);
-  if (!info || info->id != group || info->revision != revision || !visible_ ||
-      visible_->id != group || glance_.phase != KR_GLANCE_CLOSED ||
-      !view_->GetWidget() || !view_->GetWidget()->IsActive()) {
-    return false;
-  }
-  std::array<content::WebContents*, 4> pages{};
-  gfx::Rect page;
-  for (size_t slot = 0; slot < visible_->count; ++slot) {
-    auto* tab = Tab(visible_->members[slot].tab);
-    if (!tab || pane_bounds_[slot].tab != visible_->members[slot].tab) {
-      return false;
-    }
-    pages[slot] = tab->GetContents();
-    page.Union(Bounds(pane_bounds_[slot].bounds));
-  }
-  if (page.IsEmpty()) {
-    return false;
-  }
-  if (!drop_preview_) {
-    drop_preview_ = view_->AddChildView(std::make_unique<PaneDropPreview>(
-        base::BindRepeating(&MultiPageController::ClearPaneDrag,
-                            weak_factory_.GetWeakPtr()),
-        base::BindRepeating(&MultiPageController::OnPaneDropPreviewMoved,
-                            weak_factory_.GetWeakPtr())));
-  }
-  view_->ReorderChildView(drop_preview_, view_->children().size() - 1);
-  pane_drag_ = PaneDrag{id, group, revision, page, std::nullopt};
-  drop_preview_->Begin(*view_->GetWidget(), page, info->index);
-  for (size_t slot = 0; slot < visible_->count; ++slot) {
-    drop_preview_->SetPage(slot, *pages[slot],
-                           Bounds(pane_bounds_[slot].bounds));
-  }
-  return true;
-}
-std::optional<size_t> MultiPageController::PaneDropIndex(
-    KrTabId id,
-    KrSplitGroupId group,
-    uint64_t revision,
-    gfx::Point screen) const {
-  const auto info = Describe(id);
-  if (!info || info->id != group || info->revision != revision || !visible_ ||
-      visible_->id != group || glance_.phase != KR_GLANCE_CLOSED ||
-      !view_->GetWidget() || !view_->GetWidget()->IsActive()) {
-    return std::nullopt;
-  }
-  views::View::ConvertPointFromScreen(view_, &screen);
-  if (!pane_drag_->page.Contains(screen) ||
-      Bounds(pane_bounds_[info->index].bounds).Contains(screen)) {
-    return std::nullopt;
-  }
-  if (pane_drag_->target) {
-    // Keep the announced target across the divider until the pointer has
-    // moved into its neighbour. Release uses the same rule as the preview.
-    auto target = Bounds(pane_bounds_[*pane_drag_->target].bounds);
-    target.Outset(std::max(2, base::ClampCeil(metrics_.divider_width / 2)));
-    if (target.Contains(screen)) {
-      return pane_drag_->target;
-    }
-  }
-  for (size_t index = 0; index < visible_->count; ++index) {
-    if (index != info->index &&
-        Bounds(pane_bounds_[index].bounds).Contains(screen)) {
-      return index;
-    }
-  }
-  return std::nullopt;
-}
-
-bool MultiPageController::ShowPaneDropPreview(size_t target) {
-  auto reordered = *visible_;
-  const auto before = reordered.Record();
-  Group next;
-  next.count = next.members.size();
-  auto after = next.Record();
-  const KrSplitEdit edit{
-      sizeof(KrSplitEdit), KR_SPLIT_MOVE, pane_drag_->revision, pane_drag_->tab,
-      reordered.space,     target,        reordered.layout,     0.5f};
-  const auto* api = owner_->session_.api();
-  if (api->reduce_split(api->self, &before, &edit, &after) != KR_OK) {
-    drop_preview_->Hide();
-    return false;
-  }
-  const auto original = std::span(reordered.members).first(reordered.count);
-  for (size_t to = 0; to < after.member_count; ++to) {
-    const auto from = static_cast<size_t>(
-        std::ranges::find(original, next.members[to].tab, &KrSplitMember::tab) -
-        original.begin());
-    DCHECK_LT(from, original.size());
-    // Moving a member leaves the layout and weights unchanged. Move each
-    // identity to the exact rectangle the reducer gives it on drop.
-    drop_preview_->Place(from, Bounds(pane_bounds_[from].bounds),
-                         Bounds(pane_bounds_[to].bounds), *owner_->backdrop_,
-                         metrics_, view_->GetBackgroundRadii(),
-                         next.members[to].tab == pane_drag_->tab, from != to);
-  }
-  drop_preview_->SetVisible(true);
-  return true;
-}
-
-bool MultiPageController::UpdatePaneDrag(KrTabId id,
-                                         KrSplitGroupId group,
-                                         uint64_t revision,
-                                         gfx::Point screen) {
-  if (!pane_drag_ || pane_drag_->tab != id || pane_drag_->group != group ||
-      pane_drag_->revision != revision) {
-    return false;
-  }
-  const auto index = PaneDropIndex(id, group, revision, screen);
-  if (pane_drag_->target == index) {
-    return index.has_value();
-  }
-  if (index && ShowPaneDropPreview(*index)) {
-    pane_drag_->target = index;
-    return true;
-  }
-  pane_drag_->target.reset();
-  drop_preview_->Hide();
-  return false;
-}
-void MultiPageController::ClearPaneDrag() {
-  if (pane_drag_) {
-    pane_drag_.reset();
-    drop_preview_->End();
-  }
-}
-void MultiPageController::CancelPaneDrag(KrTabId id,
-                                         KrSplitGroupId group,
-                                         uint64_t revision) {
-  if (pane_drag_ && pane_drag_->tab == id && pane_drag_->group == group &&
-      pane_drag_->revision == revision) {
-    ClearPaneDrag();
-  }
-}
-void MultiPageController::DropPane(KrTabId id,
-                                   KrSplitGroupId group,
-                                   uint64_t revision,
-                                   gfx::Point screen) {
-  if (!pane_drag_ || pane_drag_->tab != id || pane_drag_->group != group ||
-      pane_drag_->revision != revision) {
-    return;
-  }
-  const auto index = PaneDropIndex(id, group, revision, screen);
-  const auto info = Describe(id);
-  ClearPaneDrag();
-  if (index && info &&
-      EditGroup(group, {sizeof(KrSplitEdit), KR_SPLIT_MOVE, revision, id,
-                        info->space, *index, info->layout, 0.5f}) == KR_OK) {
-    if (auto* tab = Tab(id)) {
-      Focus(tab->GetContents());
-    }
-  }
 }
 
 uint64_t MultiPageController::GlancePromptGeneration() const {
@@ -3218,8 +2374,8 @@ void MultiPageController::PromoteGlance(bool split) {
       members[i] = group->members[i].tab;
     }
     members[group->count] = previous.child;
-    (void)CreateGroup(std::span(members).first(group->count + 1), group->layout,
-                      previous.child);
+    (void)CreateGroup(std::span(members).first(group->count + 1),
+                      ChoosableLayout(group->layout), previous.child);
   } else if (split) {
     const std::array members{previous.parent, previous.child};
     (void)CreateGroup(members, KR_SPLIT_COLUMNS, previous.child);
@@ -3300,8 +2456,8 @@ KrResult MultiPageController::JoinSplit(KrTabId pivot,
     members[i] = group->members[i].tab;
   }
   members[group->count] = other;
-  return CreateGroup(std::span(members).first(group->count + 1), group->layout,
-                     focus);
+  return CreateGroup(std::span(members).first(group->count + 1),
+                     ChoosableLayout(group->layout), focus);
 }
 void MultiPageController::ScheduleGlancePresentation(
     ContentsContainerView* parent,
@@ -3596,6 +2752,10 @@ void MultiPageController::UpdateGlanceParent(ContentsContainerView* parent,
 
 void MultiPageController::ThemeChanged() {
   OutlineChanged();
+  if (split_chrome_) {
+    split_chrome_->SetTheme(*owner_->backdrop_,
+                            view_->GetBackgroundRadii().upper_left());
+  }
   if (glance_controls_) {
     glance_controls_->UpdateTheme(*owner_->backdrop_);
   }
@@ -3714,8 +2874,8 @@ bool MultiPageController::HandleKey(unsigned int key,
                                     bool control,
                                     bool alt,
                                     bool shift) {
-  if (pane_drag_ && !control && !alt && key == 0x1b) {
-    ClearPaneDrag();
+  if (drag_ && !control && !alt && key == 0x1b) {
+    ClearDrag();
     return true;
   }
   if (shift) {
@@ -3864,7 +3024,8 @@ void MultiPageController::RestoreGroups() {
     }
     const auto& first = entries.front().second;
     bool valid = entries.size() == first.count &&
-                 (first.layout <= KR_SPLIT_GRID || HasSnapLayouts());
+                 (first.layout <= KR_SPLIT_GRID ||
+                  first.layout == KR_SPLIT_CUSTOM || HasSnapLayouts());
     std::array<KrSplitMember, 4> members{};
     KrSpaceId space = 0;
     std::optional<bool> pinned;
@@ -3872,8 +3033,8 @@ void MultiPageController::RestoreGroups() {
       auto* tab = Tab(tab_id);
       if (!tab || tab->IsSplit() || state.count != first.count ||
           state.layout != first.layout || state.weights != first.weights ||
-          state.index >= first.count || members[state.index].tab ||
-          EssentialForTab(tab->GetContents()) ||
+          state.topology != first.topology || state.index >= first.count ||
+          members[state.index].tab || EssentialForTab(tab->GetContents()) ||
           (pinned && *pinned != tab->IsPinned())) {
         valid = false;
         break;
@@ -3903,20 +3064,30 @@ void MultiPageController::RestoreGroups() {
         selected = active_id;
       }
     }
-    const KrSplitCreateRequest create{sizeof(KrSplitCreateRequest),
-                                      id,
-                                      space,
-                                      members.data(),
-                                      first.count,
-                                      sizeof(KrSplitMember),
-                                      selected,
-                                      static_cast<KrSplitLayout>(first.layout)};
+    const KrSplitCreateRequest create{
+        sizeof(KrSplitCreateRequest),
+        id,
+        space,
+        members.data(),
+        first.count,
+        sizeof(KrSplitMember),
+        selected,
+        ChoosableLayout(static_cast<KrSplitLayout>(first.layout))};
     if (api->make_split(api->self, &create, &output) != KR_OK) {
       continue;
     }
     restored.Adopt(output);
+    auto saved_layout = restored;
+    saved_layout.layout = static_cast<KrSplitLayout>(first.layout);
+    saved_layout.topology = first.topology;
     for (size_t i = 0; i < 3; ++i) {
-      restored.weights[i].value = first.weights[i];
+      saved_layout.weights[i].value = first.weights[i];
+    }
+    // The saved arrangement comes from a file. The pages stay in a grid if the
+    // module can't lay it out.
+    if (first.layout != KR_SPLIT_CUSTOM ||
+        CanLayOut(*api, saved_layout.Record(), metrics_.divider_width)) {
+      restored = saved_layout;
     }
     groups_.insert_or_assign(id, restored);
     for (size_t i = 0; i < restored.count; ++i) {
@@ -3947,101 +3118,5 @@ void MultiPageController::ScheduleRestore() {
                        self->RestoreGroups();
                      },
                      weak_factory_.GetWeakPtr()));
-}
-bool AllowMultiPageSelection(tabs::TabInterface* current,
-                             tabs::TabInterface* target) {
-  auto* controller = current ? ControllerFor(current->GetContents()) : nullptr;
-  return !controller || controller->BeforeSelection(target);
-}
-bool AllowMultiPageClose(content::WebContents* contents) {
-  auto* controller = ControllerFor(contents);
-  return !controller || controller->BeforeClose(contents);
-}
-bool ShouldAnimateGlanceClose(content::WebContents* contents) {
-  const auto* controller = ControllerFor(contents);
-  return controller && controller->ShouldAnimateGlanceClose(contents);
-}
-bool DeferGlanceDestruction(content::WebContents* contents) {
-  auto* controller = ControllerFor(contents);
-  return controller && controller->DeferGlanceDestruction(contents);
-}
-void MultiPageBeforeUnloadResult(content::WebContents* contents, bool proceed) {
-  if (auto* controller = ControllerFor(contents)) {
-    controller->BeforeUnloadResult(contents, proceed);
-  }
-}
-void ReleaseMultiPageMemberForNativeSplit(tabs::TabInterface* tab) {
-  auto* controller = tab ? ControllerFor(tab->GetContents()) : nullptr;
-  if (controller) {
-    (void)controller->DetachMember(
-        base::checked_cast<KrTabId>(tab->GetHandle().raw_value()));
-  }
-}
-MultiPageVisibilityChange MultiPageSelectionVisibility(
-    tabs::TabInterface* current,
-    tabs::TabInterface* target) {
-  auto* controller = current ? ControllerFor(current->GetContents()) : nullptr;
-  return controller ? controller->SelectionVisibility(target)
-                    : MultiPageVisibilityChange{};
-}
-bool RedirectNativeSplit(tabs::TabInterface* pivot,
-                         tabs::TabInterface* other,
-                         bool stacked) {
-  if (!pivot || !other || pivot == other ||
-      !base::FeatureList::IsEnabled(kKryptonMultiPage)) {
-    return false;
-  }
-  auto* browser = pivot->GetBrowserWindowInterface();
-  if (!browser || other->GetBrowserWindowInterface() != browser) {
-    return false;
-  }
-  // Native drops encode the requested side through tab-strip insertion order.
-  // Preserve that order when creating a new Krypton pair.
-  auto* model = browser->GetTabStripModel();
-  if (model->GetIndexOfTab(other) < model->GetIndexOfTab(pivot)) {
-    std::swap(pivot, other);
-  }
-  auto* view =
-      browser ? BrowserView::GetBrowserViewForBrowser(browser) : nullptr;
-  return view && view->krypton_ui() &&
-         view->krypton_ui()->JoinNativeSplit(
-             base::checked_cast<KrTabId>(pivot->GetHandle().raw_value()),
-             base::checked_cast<KrTabId>(other->GetHandle().raw_value()),
-             stacked ? KR_SPLIT_ROWS : KR_SPLIT_COLUMNS);
-}
-bool MultiPageSplitFull(tabs::TabInterface* tab) {
-  const auto* controller = tab ? ControllerFor(tab->GetContents()) : nullptr;
-  const auto group = controller
-                         ? controller->Describe(base::checked_cast<KrTabId>(
-                               tab->GetHandle().raw_value()))
-                         : std::nullopt;
-  return group && group->count >= 4;
-}
-bool ShowMultiPageSplitChooser(BrowserWindowInterface* browser) {
-  if (!browser || !base::FeatureList::IsEnabled(kKryptonMultiPage)) {
-    return false;
-  }
-  auto* view = BrowserView::GetBrowserViewForBrowser(browser);
-  return view && view->krypton_ui() && view->krypton_ui()->ShowSplitChooser();
-}
-void SetMultiPageSplitLayout(content::WebContents* source, uint32_t layout) {
-  auto* tab = tabs::TabInterface::MaybeGetFromContents(source);
-  auto* browser = tab ? tab->GetBrowserWindowInterface() : nullptr;
-  auto* view =
-      browser ? BrowserView::GetBrowserViewForBrowser(browser) : nullptr;
-  auto* adapter = view ? view->krypton_ui() : nullptr;
-  if (adapter && adapter->SnapLayoutsEnabled()) {
-    (void)adapter->MultiPageCommand(
-        {.struct_size = sizeof(KrMultiPageCommand),
-         .kind = KR_MULTI_PAGE_SET_SPLIT_LAYOUT,
-         .tab = base::checked_cast<KrTabId>(tab->GetHandle().raw_value()),
-         .layout = static_cast<KrSplitLayout>(layout)});
-  }
-}
-bool PinMultiPageGroup(tabs::TabInterface* tab, bool pinned) {
-  auto* controller = tab ? ControllerFor(tab->GetContents()) : nullptr;
-  return controller && !controller->editing_group() &&
-         controller->PinGroup(
-             base::checked_cast<KrTabId>(tab->GetHandle().raw_value()), pinned);
 }
 }  // namespace krypton_ui

@@ -24,11 +24,11 @@ namespace krypton_ui {
 class CaptureOverlayView;
 class PageCaptureKeys;
 
-// Browser-owned, transient capture overlay above the page.
-// It dims the page and shows a face whose eyes follow the pointer, element
-// hover, drag selection with handles, and visible/full-page shortcuts. Neither
-// the page nor an injected script can impersonate these controls or read the
-// captured image. It paints only on input and runs no timers while idle.
+// Browser-owned, transient capture overlay above the page, in the interface's
+// look. It dims the page and offers a part of the page, an area to drag, the
+// visible area and the full page. Neither the page nor an injected script can
+// impersonate these controls or read the captured image. It paints only on
+// input and runs no timers while idle.
 class PageCaptureUI {
  public:
   PageCaptureUI(

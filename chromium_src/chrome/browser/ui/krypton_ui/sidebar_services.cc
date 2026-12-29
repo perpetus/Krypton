@@ -17,7 +17,7 @@ class SidebarServices::Impl {
        TabIdentity identity)
       : downloads(browser, session, images),
         media(browser, session, std::move(identity)),
-        library(browser, session, downloads, favicons) {}
+        library(browser, session, downloads, favicons, images) {}
   SidebarDownloads downloads;
   SidebarMedia media;
   SidebarLibrary library;
@@ -50,6 +50,7 @@ void SidebarServices::DismissQuickWindowDownload(KrDownloadId id) {
 }
 void SidebarServices::UpdateDownloadImageScale(float scale) {
   impl_->downloads.UpdateImageScale(scale);
+  impl_->library.UpdateImageScale(scale);
 }
 void SidebarServices::MediaCommand(KrMediaId id, uint32_t command) {
   impl_->media.Command(id, command);
@@ -70,6 +71,9 @@ KrResult SidebarServices::SetHistoryQuery(const KrLibraryHistoryQuery* query) {
 }
 KrResult SidebarServices::LoadMoreHistory(uint64_t generation) {
   return impl_->library.LoadMoreHistory(generation);
+}
+KrResult SidebarServices::SetLibraryMediaView(const KrLibraryMediaView* view) {
+  return impl_->library.SetMediaView(view);
 }
 std::unique_ptr<ui::MenuModel> SidebarServices::CreateMenu(uint32_t kind,
                                                            uint64_t target) {

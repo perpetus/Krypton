@@ -2,16 +2,21 @@
 #include "chrome/browser/ui/krypton_ui/dictation_controller.h"
 #include <utility>
 #include "base/functional/bind.h"
+#include "base/location.h"
+#include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
+#include "base/task/sequenced_task_runner.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/krypton_speech/recognizer_client.h"
 #include "chrome/browser/permissions/system/system_permission_settings.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/krypton_ui/local_model_prefs.h"
+#include "chrome/browser/ui/krypton_ui/native_window.h"
+#include "chrome/browser/ui/krypton_ui/voice_pack_prompt.h"
 #include "chrome/browser/ui/krypton_ui/window_session.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/browser/ui/views/frame/browser_view.h"
@@ -127,13 +132,13 @@ DictationController::DictationController(
     WindowSession& session,
     base::RepeatingCallback<bool()> allowed,
     base::RepeatingClosure changed,
-    base::RepeatingClosure show_menu)
+    base::RepeatingCallback<void(std::string_view)> notify)
     : browser_(browser),
       view_(view),
       session_(session),
       allowed_(std::move(allowed)),
       changed_(std::move(changed)),
-      show_menu_(std::move(show_menu)) {
+      notify_(std::move(notify)) {
   if (auto* installer = local::Installer::Get()) {
     installer_ = installer->GetWeakPtr();
     installer_->AddObserver(this);
@@ -200,10 +205,12 @@ std::optional<KrAction> DictationController::Action() {
   if (listening_)
     flags |= KR_ACTION_ACTIVE | KR_ACTION_ATTENTION;
   const int progress = pack ? installer_->Progress(pack->id) : -1;
-  tooltip_ = listening_ ? "Listening locally. Click again or press Esc to stop."
-             : !error_.empty()
-                 ? error_
-                 : "Type with your voice privately on this device";
+  tooltip_ =
+      listening_        ? "Listening locally. Click again or press Esc to stop."
+      : progress >= 0   ? base::StrCat({"Downloading the voice pack: ",
+                                        base::NumberToString(progress), "%"})
+      : !error_.empty() ? error_
+                        : "Type with your voice privately on this device";
   constexpr static char label[] = "Voice typing";
   KrAction action{};
   action.struct_size = sizeof(action);
@@ -241,13 +248,14 @@ void DictationController::Start(uint32_t request) {
   if (!pack) {
     Emit(request, KR_DICTATION_NEEDS_MODEL, {}, false,
          "Choose a supported voice language.");
-    show_menu_.Run();
+    AskForPack();
     return;
   }
   error_.clear();
   Observe(browser_->GetTabStripModel()->GetActiveWebContents());
   widget_ = view_->GetWidget();
-  if (!widget_ || !widget_->IsActive()) {
+  // The search field can sit in a window of its own above the browser's.
+  if (!widget_ || !OwnsForegroundWindow(widget_)) {
     Stop(request);
     return;
   }
@@ -269,7 +277,7 @@ void DictationController::Prepared(uint64_t generation,
     Emit(request, KR_DICTATION_NEEDS_MODEL, {}, false,
          "Download a voice pack to use local voice typing. Nothing downloads "
          "automatically.");
-    show_menu_.Run();
+    AskForPack();
     return;
   }
   const auto* pack = SelectedPack();
@@ -288,6 +296,46 @@ void DictationController::Prepared(uint64_t generation,
   changed_.Run();
   if (request_ == request && recognizer_)
     recognizer_->Start();
+}
+void DictationController::AskForPack() {
+  const auto* pack = SelectedPack();
+  if (installer_ && installer_->IsDownloading()) {
+    const int progress = pack ? installer_->Progress(pack->id) : -1;
+    if (progress < 0) {
+      notify_.Run("Another voice pack is still downloading.");
+      return;
+    }
+    wanted_pack_ = pack->id;
+    notify_.Run(base::StrCat({"The voice pack is still downloading: ",
+                              base::NumberToString(progress), "%"}));
+    return;
+  }
+  if (std::exchange(asking_, true)) {
+    return;
+  }
+  // The interface may be the caller, and the dialog calls it.
+  base::SequencedTaskRunner::GetCurrentDefault()->PostTask(
+      FROM_HERE,
+      base::BindOnce(
+          [](base::WeakPtr<DictationController> self) {
+            if (!self) {
+              return;
+            }
+            self->asking_ = false;
+            if (!self->browser_->GetWindow() ||
+                self->browser_->IsDeleteScheduled()) {
+              return;
+            }
+            ShowVoicePackPrompt(
+                *self->browser_, self->SelectedPack(),
+                base::BindOnce(&DictationController::DownloadPack, self));
+          },
+          weak_factory_.GetWeakPtr()));
+}
+void DictationController::DownloadPack(std::string id) {
+  SelectPack(id);
+  wanted_pack_ = std::move(id);
+  DownloadSelected();
 }
 void DictationController::Stop(uint32_t request) {
   if (request && request != request_)
@@ -398,7 +446,7 @@ void DictationController::DidStartNavigation(
 }
 void DictationController::OnWidgetActivationChanged(views::Widget*,
                                                     bool active) {
-  if (!active)
+  if (!active && !OwnsForegroundWindow(widget_))
     Stop();
 }
 void DictationController::OnWidgetDestroying(views::Widget*) {
@@ -407,10 +455,21 @@ void DictationController::OnWidgetDestroying(views::Widget*) {
 }
 void DictationController::OnSodaInstalled(speech::LanguageCode) {
   changed_.Run();
+  if (!wanted_pack_.empty() && installer_ && installer_->Ready(wanted_pack_)) {
+    wanted_pack_.clear();
+    notify_.Run("Voice typing is ready. Press the microphone and speak.");
+  }
 }
 void DictationController::OnSodaInstallError(speech::LanguageCode,
                                              speech::SodaInstaller::ErrorCode) {
   changed_.Run();
+  if (wanted_pack_.empty() || !installer_) {
+    return;
+  }
+  if (const auto error = installer_->Error(wanted_pack_); !error.empty()) {
+    wanted_pack_.clear();
+    notify_.Run(error);
+  }
 }
 void DictationController::OnSodaProgress(speech::LanguageCode, int) {
   changed_.Run();

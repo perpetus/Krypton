@@ -7,6 +7,7 @@
 #include "chrome/browser/ui/krypton_ui/layout_menus.h"
 #include "chrome/browser/ui/krypton_ui/multi_page_commands.h"
 #include "chrome/browser/ui/krypton_ui/multi_page_menu.h"
+#include "chrome/browser/ui/krypton_ui/split_menu.h"
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 
 namespace krypton_ui {
@@ -36,6 +37,7 @@ std::string_view BrowserCommandGlyph(int command_id) {
     case IDC_CONTENT_CONTEXT_REDO:
       return "\uE7A6";
     case IDC_CONTENT_CONTEXT_COPYLINKLOCATION:
+    case SplitMenuModel::kCopyLink:
     case IDC_CONTENT_CONTEXT_COPYIMAGELOCATION:
     case IDC_CONTENT_CONTEXT_COPYLINKTOTEXT:
       return "\uE71B";
@@ -64,9 +66,11 @@ std::string_view BrowserCommandGlyph(int command_id) {
     case MultiPageMenuModel::kSubmenu:
     case MultiPageMenuModel::kNewSplit:
     case MultiPageMenuModel::kLayoutSubmenu:
+    case SplitMenuModel::kLayouts:
     case MultiPageMenuModel::kColumns:
       return "\uE89A";
     case MultiPageMenuModel::kRows:
+    case SplitMenuModel::kStack:
       return "\uE8A9";
     case MultiPageMenuModel::kGrid:
     case MultiPageMenuModel::kWideLeft:
@@ -80,12 +84,20 @@ std::string_view BrowserCommandGlyph(int command_id) {
     case MultiPageMenuModel::kMainRight:
       return "\uE90D";
     case MultiPageMenuModel::kPrevious:
+    case SplitMenuModel::kMoveStart:
       return "\uE72B";
     case MultiPageMenuModel::kNext:
+    case SplitMenuModel::kMoveEnd:
       return "\uE72A";
+    case SplitMenuModel::kMoveUp:
+      return "\uE74A";
+    case SplitMenuModel::kMoveDown:
+      return "\uE74B";
     case MultiPageMenuModel::kDetach:
+    case SplitMenuModel::kSeparate:
       return "\uE7C3";
     case MultiPageMenuModel::kUnsplit:
+    case SplitMenuModel::kUnsplit:
       return "\uE89F";
     case kOpenLinkInGlance:
       return "\uE8A1";
@@ -128,6 +140,7 @@ std::string_view BrowserCommandGlyph(int command_id) {
     case IDC_ZOOM_MINUS:
       return "\uE738";
     case IDC_ZOOM_PLUS:
+    case SplitMenuModel::kAddMenu:
       return "\uE710";
     case IDC_FULLSCREEN:
       return "\uE740";

@@ -48,6 +48,8 @@ inline constexpr char kShortcutOverridesPref[] =
     "krypton_ui.shortcut_overrides";
 inline constexpr char kGlancePromptAnsweredPref[] =
     "krypton_ui.glance_cross_site_prompt_answered";
+// Whether the bars over split pages show whole addresses.
+inline constexpr char kSplitFullAddressPref[] = "krypton_ui.split.full_address";
 inline constexpr char kQuickWindowIntroDismissedPref[] =
     "krypton_ui.quick_window.intro_dismissed";
 inline constexpr char kQuickWindowWidthPref[] = "krypton_ui.quick_window.width";

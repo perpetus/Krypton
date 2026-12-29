@@ -13,11 +13,14 @@ struct KrAddressState;
 struct KrAgentCommand;
 struct KrAppearancePrefs;
 struct KrBoost;
+struct KrDialogAction;
+struct KrDialogStyle;
 struct KrFolderCommand;
 struct KrGlassBackdropRequest;
 struct KrLayoutPrefs;
 struct KrMultiPageCommand;
 struct KrOnboardingResult;
+struct KrProblemReport;
 struct KrRoutingRule;
 struct KrSettingsEdit;
 struct KrShellMetrics;
@@ -325,7 +328,8 @@ typedef struct KrBrowser {
    * authoritative deltas on success. */
   KrResult (*edit_container)(void* self, const struct KrContainerEdit* edit);
   /* Open a blank foreground tab in the specified Space and container. The
-   * captured profile must still own the Space and contain the editable id. */
+   * captured profile must still own the Space and contain the editable id. An
+   * empty id opens it without a container, even if the Space has a default. */
   KrResult (*new_tab_in_container)(void* self,
                                    KrSpaceId space,
                                    KrProfileId profile,
@@ -393,6 +397,48 @@ typedef struct KrBrowser {
   void (*linux_keyboard_changed)(void* self,
                                  uint64_t generation,
                                  uint32_t flags /* KrLinuxKeyboardFlags */);
+  /* Optional. The module's own code failed. Called where it failed, before the
+   * module cleans up, so a dump taken now shows the cause. Copy the record and
+   * return; with KR_PROBLEM_FATAL, save it first. Don't call the module, run a
+   * message loop or close the window from this callback. */
+  void (*report_problem)(void* self, const struct KrProblemReport* report);
+  /* Optional. The module refused a tab change, so its list no longer matches
+   * the window's. Reply after this callback returns, through the UI table's
+   * set_tabs. */
+  void (*request_tabs)(void* self);
+  /* Required for show_dialog. The user acted on a dialog. Copy the record,
+   * and act after this callback returns: ignore a dialog that has closed since.
+   * The dialog stays on screen until the UI table's dismiss_dialog. */
+  void (*dialog_action)(void* self, const struct KrDialogAction* action);
+  /* Optional. Called when the window's shell is created and whenever the look,
+   * theme or accent changes it. Copy the record before returning. */
+  void (*set_dialog_style)(void* self, const struct KrDialogStyle* style);
+  /* Required for show_find_bar. The user acted on the bar. Copy the record,
+   * and act after this callback returns. */
+  void (*find_action)(void* self, const struct KrFindAction* action);
+  /* Optional. The user pressed the chrome while an extension's popup is open,
+   * which KR_ACTION_ACTIVE on the extension's action says. The press leaves
+   * the popup's window active. Close the popup after this callback returns. */
+  void (*dismiss_extension_popup)(void* self);
+  /* Optional. A tab is dragged over the page. MOVE returns whether the tab can
+   * join the page as a split. The host then draws the tab at the pointer, and
+   * its place while the pointer is near a side of the pages, until a DROP or
+   * CANCEL. The module draws neither. DROP returns whether the tab joins. */
+  bool (*drag_tab_over_page)(void* self, const struct KrTabPageDrag* drag);
+  /* Optional. The Media section shows other items, or a preview opened, moved
+   * or closed. Copy the record before returning. A module whose UI table lacks
+   * set_library_media_preview gets pictures of the newest items instead. */
+  void (*set_library_media_view)(void* self,
+                                 const struct KrLibraryMediaView* view);
+  /* Optional. Names the container of the tab that the next navigate or
+   * accept_suggestion_snapshot call opens, and holds for that one call. The
+   * rules of new_tab_in_container apply: an empty id opens the tab without a
+   * container, even if the Space has a default. On an error, don't make the
+   * call that this was for. */
+  KrResult (*set_next_tab_container)(void* self,
+                                     KrSpaceId space,
+                                     KrProfileId profile,
+                                     KrStr id);
 } KrBrowser;
 
 #ifdef __cplusplus

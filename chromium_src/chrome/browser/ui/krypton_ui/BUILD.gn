@@ -190,6 +190,7 @@ source_set("runtime") {
       "module.cc",
       "module.h",
       "native_client.h",
+      "problem_prefs.h",
     ]
     public_deps += [
       ":runtime_contract",
@@ -574,6 +575,41 @@ if (krypton_ui_enabled) {
   }
 }
 
+# The dialogs that Chromium has windows of its own for. The targets of those
+# windows ask native_windows, which depends on them, to draw one.
+source_set("dialog_headers") {
+  public = [
+    "message_box.h",
+    "page_dialogs.h",
+  ]
+  public_deps = [
+    ":buildflags",
+    "//base",
+    "//chrome/browser/ui:simple_message_box_headers",
+    "//content/public/browser",
+    "//content/public/common",
+    "//ui/gfx:native_ui_types",
+  ]
+}
+
+# The colors and corners of the dialogs that the browser draws.
+source_set("dialog_style") {
+  sources = [
+    "dialog_style.cc",
+    "dialog_style.h",
+  ]
+  public_deps = [
+    ":abi",
+    "//skia",
+  ]
+  deps = [
+    "//base",
+    "//ui/base:features",
+    "//ui/color",
+    "//ui/native_theme",
+  ]
+}
+
 source_set("tab_archive_history_header") {
   public = [ "tab_archive_history.h" ]
   public_deps = [ ":buildflags" ]
@@ -608,6 +644,7 @@ source_set("native_headers") {
       "native_toolbar.h",
       "native_window.h",
       "new_tab_position.h",
+      "problem_dialogs.h",
       "quick_window.h",
       "shortcut_settings.h",
       "sidebar_downloads.h",
@@ -616,7 +653,10 @@ source_set("native_headers") {
       "sidebar_services.h",
       "site_customization.h",
       "site_info_menu.h",
+      "site_permission_menu.h",
       "site_permissions.h",
+      "split_drag.h",
+      "split_page_host.h",
       "system_energy_saver.h",
       "system_hotkey.h",
       "translation_bridge.h",
@@ -697,12 +737,15 @@ source_set("native_windows") {
       "browser_adapter.cc",
       "browser_containers.cc",
       "browser_containers.h",
+      "browser_dialogs.cc",
+      "browser_dialogs.h",
       "browser_folders.cc",
       "browser_icon.h",
       "browser_inbox.cc",
       "browser_inbox.h",
       "browser_interface_theme.cc",
       "browser_library.cc",
+      "browser_recovery.cc",
       "browser_service_callbacks.cc",
       "browser_services.cc",
       "browser_space_hosts.cc",
@@ -712,6 +755,8 @@ source_set("native_windows") {
       "command_bar_extras.cc",
       "contents_layout.cc",
       "control_anchors.cc",
+      "dialog_record.cc",
+      "dialog_record.h",
       "dictation_controller.cc",
       "dictation_controller.h",
       "download_files.cc",
@@ -722,16 +767,29 @@ source_set("native_windows") {
       "library_favicons.h",
       "library_history_query.cc",
       "library_history_query.h",
+      "library_media.cc",
+      "library_media.h",
+      "library_player.cc",
+      "library_player.h",
       "live_folders.cc",
       "live_folders.h",
       "local_model_settings.cc",
       "local_model_settings.h",
+      "media_files.cc",
+      "media_files.h",
+      "media_pictures.cc",
+      "media_pictures.h",
       "menu_glyphs.cc",
       "menu_model_snapshot.cc",
       "multi_page_controller.cc",
+      "multi_page_drag.cc",
+      "multi_page_hooks.cc",
       "multi_page_menu.cc",
+      "multi_page_split_actions.cc",
       "native_backdrop.cc",
       "native_extensions.cc",
+      "native_find_bar.cc",
+      "native_find_bar.h",
       "native_images.cc",
       "native_location_bar.cc",
       "native_menus.cc",
@@ -741,12 +799,19 @@ source_set("native_windows") {
       "onboarding_services.cc",
       "page_capture.cc",
       "page_capture.h",
+      "page_capture_button.cc",
+      "page_capture_button.h",
       "page_capture_icons.cc",
       "page_capture_icons.h",
       "page_capture_keys.h",
       "page_capture_ui.cc",
       "page_capture_ui.h",
       "page_tools.cc",
+      "problem_dialogs.cc",
+      "problem_report.cc",
+      "problem_report.h",
+      "problem_store.cc",
+      "problem_store.h",
       "quick_window.cc",
       "shortcut_settings.cc",
       "sidebar_downloads.cc",
@@ -755,11 +820,32 @@ source_set("native_windows") {
       "sidebar_services.cc",
       "site_customization.cc",
       "site_info_menu.cc",
+      "site_permission_menu.cc",
       "site_permissions.cc",
       "space_hosts.cc",
       "space_hosts.h",
       "space_profiles.cc",
       "space_profiles.h",
+      "split_button.cc",
+      "split_button.h",
+      "split_chrome.cc",
+      "split_chrome.h",
+      "split_chrome_style.h",
+      "split_divider.cc",
+      "split_divider.h",
+      "split_drag.cc",
+      "split_drag_views.cc",
+      "split_drag_views.h",
+      "split_icons.cc",
+      "split_icons.h",
+      "split_menu.cc",
+      "split_menu.h",
+      "split_motion.cc",
+      "split_motion.h",
+      "split_page_bar.cc",
+      "split_page_bar.h",
+      "split_pane_handle.cc",
+      "split_pane_handle.h",
       "start_window_handoff.h",
       "start_window_recorder.h",
       "tab_archive.cc",
@@ -772,10 +858,14 @@ source_set("native_windows") {
       "url_cleaning.cc",
       "url_cleaning.h",
       "url_drop.cc",
+      "voice_pack_prompt.cc",
+      "voice_pack_prompt.h",
     ]
     deps = [
       ":container_commands",
       ":container_open_menu",
+      ":dialog_headers",
+      ":dialog_style",
       ":document_store",
       ":document_webui",
       ":embed_url_rules",
@@ -805,6 +895,7 @@ source_set("native_windows") {
       "//chrome/browser/app_mode",
       "//chrome/browser/browsing_data",
       "//chrome/browser/content_settings",
+      "//chrome/browser/crash_upload_list",
       "//chrome/browser/desktop_to_mobile_promos:utils",
       "//chrome/browser/devtools",
       "//chrome/browser/download",
@@ -1011,15 +1102,18 @@ source_set("native_windows") {
       "//components/collaboration/public",
       "//components/content_settings/browser/ui",
       "//components/content_settings/core/common:features",
+      "//components/crash/core/common:crash_key",
       "//components/enterprise/buildflags",
       "//components/favicon/content",
       "//components/favicon/core",
       "//components/feature_engagement/public",
       "//components/feature_engagement/public:feature_constants",
+      "//components/find_in_page",
       "//components/helium_services",
       "//components/history/core/browser",
       "//components/history/core/common",
       "//components/infobars/content",
+      "//components/input",
       "//components/javascript_dialogs",
       "//components/krypton_privacy_features",
       "//components/language/core/browser",
@@ -1053,13 +1147,16 @@ source_set("native_windows") {
       "//content/public/common",
       "//extensions/common",
       "//gpu/command_buffer/client",
+      "//gpu/config",
       "//ipc",
       "//media/capture:capture_switches",
       "//mojo/public/cpp/bindings",
+      "//net",
       "//services/data_decoder/public/cpp",
       "//services/media_session/public/cpp",
       "//services/media_session/public/mojom",
       "//services/network/public/cpp",
+      "//skia",
       "//third_party/blink/public/common:headers",
       "//third_party/blink/public/mojom/krypton_top_edge",
       "//third_party/re2",
@@ -1070,6 +1167,7 @@ source_set("native_windows") {
       "//ui/base:features",
       "//ui/base:hit_test",
       "//ui/base:types",
+      "//ui/base/clipboard",
       "//ui/base/metadata",
       "//ui/base/mojom:ui_base_types",
       "//ui/color:color_headers",
@@ -1083,7 +1181,6 @@ source_set("native_windows") {
       "//ui/gfx/animation",
       "//ui/gfx/geometry",
       "//ui/shell_dialogs",
-      "//ui/snapshot",
       "//ui/views",
       "//ui/views/controls/webview",
     ]
@@ -1092,6 +1189,7 @@ source_set("native_windows") {
       sources += [
         "browser_icon_win.cc",
         "download_files_win.cc",
+        "media_files_win.cc",
         "native_glass_backdrop.cc",
         "native_window_win.cc",
         "start_window_handoff.cc",
@@ -1124,6 +1222,7 @@ source_set("native_windows") {
         "frame_view_linux.cc",
         "interface_keyboard.cc",
         "interface_keyboard.h",
+        "media_files_linux.cc",
         "native_window_linux.cc",
         "system_hotkey_linux.cc",
       ]
@@ -1138,6 +1237,7 @@ source_set("native_windows") {
     if (is_mac) {
       sources += [
         "download_files_mac.mm",
+        "media_files_mac.mm",
         "native_window_mac.mm",
         "system_hotkey_other.cc",
       ]
@@ -1148,10 +1248,18 @@ source_set("native_windows") {
     }
     if (use_aura) {
       sources += [
+        "dialog_native_widget.cc",
+        "dialog_native_widget.h",
         "hosted_browser_widget_aura.cc",
+        "message_box.cc",
         "page_capture_keys_aura.cc",
+        "page_dialogs.cc",
       ]
-      deps += [ "//ui/aura" ]
+      deps += [
+        "//chrome/browser/ui/blocked_content",
+        "//components/constrained_window",
+        "//ui/aura",
+      ]
     } else {
       sources += [
         "hosted_browser_widget_mac.mm",

@@ -3,6 +3,7 @@
 #define CHROME_BROWSER_UI_KRYPTON_UI_LOCAL_MODEL_SETTINGS_H_
 
 #include <cstdint>
+#include <string>
 
 #include "base/memory/raw_ref.h"
 #include "base/memory/weak_ptr.h"
@@ -30,6 +31,8 @@ class LocalModelSettings final
   void ScanDone();
   void QueuePublish();
   void Publish();
+  // Voice typing uses the pack the user downloaded here once it is ready.
+  void UseDownloadedVoice();
   uint32_t TranslationFlags(bool installed) const;
   uint32_t VoiceFlags(const krypton_voice::ModelPack& pack) const;
   void RunCommand(uint32_t kind, uint32_t id, uint32_t command);
@@ -48,6 +51,9 @@ class LocalModelSettings final
   base::WeakPtr<krypton::translation::Installer> translation_;
   base::WeakPtr<krypton::speech::Installer> voice_;
   PrefChangeRegistrar prefs_;
+  // The voice pack that takes over from the one in use once it is ready, or
+  // empty.
+  std::string voice_to_use_;
   int pending_scans_ = 0;
   bool publish_pending_ = false;
   base::WeakPtrFactory<LocalModelSettings> weak_factory_{this};

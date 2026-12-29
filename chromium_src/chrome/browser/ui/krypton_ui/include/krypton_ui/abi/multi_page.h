@@ -20,7 +20,9 @@ typedef enum KrMultiPageCapability {
   KR_MULTI_PAGE_COMPLETE = (1u << 5) - 1,
   /* Additional snap topologies and show_split_chooser_for_layout. COMPLETE
    * deliberately keeps its original meaning for older ABI-v2 peers. */
-  KR_MULTI_PAGE_SNAP_LAYOUTS = 1u << 5
+  KR_MULTI_PAGE_SNAP_LAYOUTS = 1u << 5,
+  /* KR_SPLIT_PLACE, and with it KR_SPLIT_CUSTOM and a group's topology. */
+  KR_MULTI_PAGE_PLACEMENT = 1u << 6
 } KrMultiPageCapability;
 typedef enum KrSplitLayout {
   KR_SPLIT_COLUMNS = 0,
@@ -32,7 +34,10 @@ typedef enum KrSplitLayout {
   KR_SPLIT_MAIN_LEFT = 6,
   KR_SPLIT_MAIN_RIGHT = 7,
   KR_SPLIT_MAIN_TOP = 8,
-  KR_SPLIT_MAIN_BOTTOM = 9
+  KR_SPLIT_MAIN_BOTTOM = 9,
+  /* An arrangement that a PLACE edit made and no other layout describes. It
+   * can't be chosen; the group's topology holds it. */
+  KR_SPLIT_CUSTOM = 10
 } KrSplitLayout;
 typedef struct KrSplitMember {
   size_t struct_size;
@@ -55,6 +60,10 @@ typedef struct KrSplitGroup {
   KrSplitWeight* weights; /* three normalized binary-tree divider weights */
   size_t weight_count;
   size_t weight_size;
+  /* Appended. How a CUSTOM layout divides its area, and 0 for the others. Only
+   * the module can read it; the host keeps it with the group. */
+  uint32_t topology;
+  uint32_t reserved;
 } KrSplitGroup;
 typedef enum KrSplitEditKind {
   KR_SPLIT_ACTIVATE = 0,
@@ -64,8 +73,20 @@ typedef enum KrSplitEditKind {
   KR_SPLIT_MOVE = 4,
   KR_SPLIT_RESIZE = 5,
   KR_SPLIT_UNSPLIT = 6,
-  KR_SPLIT_SET_WORKSPACE = 7
+  KR_SPLIT_SET_WORKSPACE = 7,
+  /* Puts tab on a side of target, or of the whole split when target is 0. A tab
+   * from outside the group joins it. */
+  KR_SPLIT_PLACE = 8
 } KrSplitEditKind;
+typedef enum KrSplitSide {
+  KR_SPLIT_SIDE_START = 0, /* left, or right in right-to-left windows */
+  KR_SPLIT_SIDE_END = 1,
+  KR_SPLIT_SIDE_TOP = 2,
+  KR_SPLIT_SIDE_BOTTOM = 3,
+  /* The place of target itself, which takes the place of tab. Only for tabs of
+   * the same group. */
+  KR_SPLIT_SIDE_CENTER = 4
+} KrSplitSide;
 typedef struct KrSplitEdit {
   size_t struct_size;
   KrSplitEditKind kind;
@@ -75,6 +96,9 @@ typedef struct KrSplitEdit {
   size_t index;
   KrSplitLayout layout;
   float weight;
+  /* Appended, for PLACE. */
+  uint32_t side; /* KrSplitSide */
+  KrTabId target;
 } KrSplitEdit;
 typedef struct KrSplitCreateRequest {
   size_t struct_size;
@@ -238,6 +262,20 @@ typedef struct KrMultiPageCommand {
   KrStr
       url; /* context-menu HTTP(S) links; never infer intent from a download */
 } KrMultiPageCommand;
+
+typedef enum KrTabPageDragPhase {
+  KR_TAB_PAGE_DRAG_MOVE = 0,
+  KR_TAB_PAGE_DRAG_DROP = 1,
+  KR_TAB_PAGE_DRAG_CANCEL = 2 /* also when the pointer leaves the page */
+} KrTabPageDragPhase;
+/* A tab that the user drags from the module's own chrome over the page. */
+typedef struct KrTabPageDrag {
+  size_t struct_size;
+  KrTabId tab;
+  uint32_t phase; /* KrTabPageDragPhase */
+  float x;        /* the pointer, in client DIPs */
+  float y;
+} KrTabPageDrag;
 
 #ifdef __cplusplus
 } /* extern "C" */

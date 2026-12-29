@@ -38,6 +38,9 @@ namespace krypton_ui {
 void TakeFocusFromModule(const views::Widget* widget);
 // Whether the user is in this window or in one that belongs to it.
 [[nodiscard]] bool OwnsForegroundWindow(const views::Widget* widget);
+// Gives `widget`, a popup, to one of the module's windows, so that it stays
+// above that one. False where the window system can't.
+[[nodiscard]] bool KeepAboveWindow(const views::Widget* widget, void* window);
 
 // KrBrowser.unhandled_key's message, when it's a key press.
 [[nodiscard]] std::optional<ui::KeyEvent> KeyPressFromModule(

@@ -9,7 +9,6 @@
 
 #include "base/containers/flat_map.h"
 #include "base/containers/flat_set.h"
-#include "base/files/file_path.h"
 #include "base/functional/bind.h"
 #include "base/i18n/string_search.h"
 #include "base/i18n/time_formatting.h"
@@ -25,9 +24,9 @@
 #include "chrome/browser/ui/browser_live_tab_context.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/krypton_ui/browser_adapter.h"
-#include "chrome/browser/ui/krypton_ui/layout_prefs.h"
 #include "chrome/browser/ui/krypton_ui/library_favicons.h"
 #include "chrome/browser/ui/krypton_ui/library_history_query.h"
+#include "chrome/browser/ui/krypton_ui/library_media.h"
 #include "chrome/browser/ui/krypton_ui/sidebar_downloads.h"
 #include "chrome/browser/ui/krypton_ui/site_customization.h"
 #include "chrome/browser/ui/krypton_ui/tab_archive.h"
@@ -43,7 +42,6 @@
 #include "components/history/core/browser/history_types.h"
 #include "components/history/core/common/pref_names.h"
 #include "components/keyed_service/core/service_access_type.h"
-#include "components/prefs/pref_change_registrar.h"
 #include "components/prefs/pref_service.h"
 #include "components/sessions/core/tab_restore_service.h"
 #include "components/sessions/core/tab_restore_service_observer.h"
@@ -73,11 +71,13 @@ class SidebarLibrary::Impl final : public history::HistoryServiceObserver,
   Impl(BrowserWindowInterface& browser,
        WindowSession& session,
        SidebarDownloads& downloads,
-       LibraryFavicons& favicons)
+       LibraryFavicons& favicons,
+       NativeImages& images)
       : browser_(browser),
         session_(session),
         downloads_(downloads),
-        favicons_(favicons) {}
+        favicons_(favicons),
+        media_(browser, session, images) {}
   ~Impl() override {
     for (const auto& [key, row] : entries_) {
       favicons_->Remove(row.id);
@@ -94,12 +94,7 @@ class SidebarLibrary::Impl final : public history::HistoryServiceObserver,
       page_limit_ = first_page_size_;
     }
     const bool private_window = browser_->GetProfile()->IsOffTheRecord();
-    prefs_.Init(browser_->GetProfile()->GetPrefs());
-    prefs_.Add(kLibraryMediaEnabledPref,
-               base::BindRepeating(&Impl::MediaChoiceChanged,
-                                   weak_factory_.GetWeakPtr()));
-    SetSection(KR_LIBRARY_MEDIA,
-               MediaEnabled() ? KR_LIBRARY_SECTION_ENABLED : 0);
+    media_.Initialize();
     SetSection(KR_LIBRARY_DOWNLOADS, KR_LIBRARY_SECTION_ENABLED);
     SetSection(KR_LIBRARY_BOOSTS, KR_LIBRARY_SECTION_ENABLED);
     SetSection(KR_LIBRARY_ROUTING, private_window ? KR_LIBRARY_SECTION_HIDDEN
@@ -115,8 +110,7 @@ class SidebarLibrary::Impl final : public history::HistoryServiceObserver,
     if (section > KR_LIBRARY_ROUTING || !Api()) {
       return;
     }
-    if (visible &&
-        (section == KR_LIBRARY_DOWNLOADS || section == KR_LIBRARY_MEDIA)) {
+    if (visible && section == KR_LIBRARY_DOWNLOADS) {
       downloads_->CheckForHistoryFilesRemoval();
     }
     visible_[section] = visible;
@@ -125,8 +119,8 @@ class SidebarLibrary::Impl final : public history::HistoryServiceObserver,
         features->LibraryVisibility(section, visible);
       }
     }
-    if (section == KR_LIBRARY_MEDIA && visible && MediaEnabled()) {
-      RefreshMedia();
+    if (section == KR_LIBRARY_MEDIA) {
+      media_.SetVisible(visible);
     }
     if (section != KR_LIBRARY_HISTORY) {
       return;
@@ -191,23 +185,19 @@ class SidebarLibrary::Impl final : public history::HistoryServiceObserver,
     if (section > KR_LIBRARY_HISTORY || !Api()) {
       return;
     }
+    if (section == KR_LIBRARY_MEDIA) {
+      media_.Command(id, command);
+      return;
+    }
     if (section == KR_LIBRARY_DOWNLOADS &&
         command == KR_LIBRARY_CLEAR_DOWNLOADS && !id) {
       downloads_->ClearFinished();
       return;
     }
-    if (section == KR_LIBRARY_MEDIA && command == KR_LIBRARY_ENABLE &&
-        id == 0) {
-      browser_->GetProfile()->GetPrefs()->SetBoolean(kLibraryMediaEnabledPref,
-                                                     true);
-      MediaChoiceChanged();
-      return;
-    }
     auto* entry = Find(id);
     // Native menu execution is deferred until after popup dismissal. Visibility
     // controls data subscriptions, not whether that captured command may run.
-    if (!entry || entry->section != section ||
-        (section == KR_LIBRARY_MEDIA && !MediaEnabled())) {
+    if (!entry || entry->section != section) {
       return;
     }
     if (section == KR_LIBRARY_HISTORY &&
@@ -221,10 +211,6 @@ class SidebarLibrary::Impl final : public history::HistoryServiceObserver,
     }
     if (command == KR_LIBRARY_OPEN || (command == KR_LIBRARY_OPEN_BACKGROUND &&
                                        section == KR_LIBRARY_HISTORY)) {
-      if (section == KR_LIBRARY_MEDIA) {
-        downloads_->Command(entry->download, KR_DOWNLOAD_OPEN);
-        return;
-      }
       if (!CanOpenTab()) {
         return;
       }
@@ -248,7 +234,24 @@ class SidebarLibrary::Impl final : public history::HistoryServiceObserver,
       }
     }
   }
+  KrResult SetMediaView(LibraryMediaView view) {
+    // Pictures and rows may change at once, which mustn't happen inside a call
+    // from the interface.
+    return session_->Defer(base::BindOnce(
+               [](base::WeakPtr<Impl> self, LibraryMediaView view) {
+                 if (self) {
+                   self->media_.SetView(std::move(view));
+                 }
+               },
+               weak_factory_.GetWeakPtr(), std::move(view)))
+               ? KR_OK
+               : KR_ERR_UNSUPPORTED;
+  }
+  LibraryMedia& media() { return media_; }
   std::unique_ptr<ui::MenuModel> CreateMenu(uint64_t id) {
+    if (!id || LibraryMedia::Owns(id)) {
+      return media_.CreateMenu(id);
+    }
     if ((id >> 60) == 0xc) {
       if (auto* features = Customization()) {
         return features->RoutingMenu(id);
@@ -264,9 +267,6 @@ class SidebarLibrary::Impl final : public history::HistoryServiceObserver,
     if (!entry) {
       return nullptr;
     }
-    if (entry->section == KR_LIBRARY_MEDIA) {
-      return downloads_->CreateMenu(entry->download);
-    }
     if (entry->section == KR_LIBRARY_HISTORY) {
       return std::make_unique<HistoryMenu>(weak_factory_.GetWeakPtr(), *entry);
     }
@@ -281,7 +281,7 @@ class SidebarLibrary::Impl final : public history::HistoryServiceObserver,
   }
 
   struct Entry {
-    uint64_t id = 0, download = 0;
+    uint64_t id = 0;
     uint64_t before = 0;
     uint32_t section = 0, flags = 0;
     bool archive = false;
@@ -289,13 +289,11 @@ class SidebarLibrary::Impl final : public history::HistoryServiceObserver,
     KrImageId image = 0;
     GURL url;
     base::Time time;
-    std::string key, title, subtitle, group, archive_id, folder, folder_name;
+    std::string key, title, subtitle, group, archive_id;
     bool SameData(const Entry& other) const {
-      return download == other.download && section == other.section &&
-             flags == other.flags && url == other.url && time == other.time &&
-             title == other.title && subtitle == other.subtitle &&
-             group == other.group && folder == other.folder &&
-             folder_name == other.folder_name;
+      return section == other.section && flags == other.flags &&
+             url == other.url && time == other.time && title == other.title &&
+             subtitle == other.subtitle && group == other.group;
     }
   };
   class HistoryMenu final : public ui::SimpleMenuModel,
@@ -350,10 +348,6 @@ class SidebarLibrary::Impl final : public history::HistoryServiceObserver,
                    api->set_library_section
                ? api
                : nullptr;
-  }
-  bool MediaEnabled() const {
-    return browser_->GetProfile()->GetPrefs()->GetBoolean(
-        kLibraryMediaEnabledPref);
   }
   bool CanDeleteHistory() const {
     return browser_->GetProfile()->GetPrefs()->GetBoolean(
@@ -462,51 +456,7 @@ class SidebarLibrary::Impl final : public history::HistoryServiceObserver,
       api->set_library_section(api->self, &state);
     }
   }
-  void MediaChoiceChanged() {
-    SetSection(KR_LIBRARY_MEDIA,
-               MediaEnabled() ? KR_LIBRARY_SECTION_ENABLED : 0);
-    if (visible_[KR_LIBRARY_MEDIA] && MediaEnabled()) {
-      RefreshMedia();
-    }
-  }
-  void DownloadsChanged() {
-    if (visible_[KR_LIBRARY_MEDIA] && MediaEnabled()) {
-      RefreshMedia();
-    }
-  }
-  void RefreshMedia() {
-    std::vector<Entry> entries;
-    for (const auto& [id, item] : downloads_->items()) {
-      const auto mime = item->GetMimeType();
-      if (item->GetState() != download::DownloadItem::COMPLETE ||
-          item->GetFileExternallyRemoved() ||
-          !(mime.starts_with("image/") || mime.starts_with("video/"))) {
-        continue;
-      }
-      const auto time = item->GetEndTime().is_null() ? item->GetStartTime()
-                                                     : item->GetEndTime();
-      Entry entry;
-      entry.download = id;
-      entry.section = KR_LIBRARY_MEDIA;
-      entry.flags = KR_LIBRARY_ITEM_FILE |
-                    (mime.starts_with("video/") ? KR_LIBRARY_ITEM_VIDEO : 0);
-      entry.key = "media:" + base::NumberToString(id);
-      entry.title = item->GetFileNameToReportUser().AsUTF8Unsafe();
-      entry.subtitle = item->GetOriginalUrl().host();
-      entry.group = Day(time);
-      entry.time = time;
-      const auto folder = item->GetTargetFilePath().DirName();
-      if (folder.IsAbsolute()) {
-        const auto key =
-            media_folders_.try_emplace(folder, media_folders_.size() + 1)
-                .first->second;
-        entry.folder = base::NumberToString(key);
-        entry.folder_name = folder.BaseName().AsUTF8Unsafe();
-      }
-      entries.push_back(std::move(entry));
-    }
-    Reconcile(KR_LIBRARY_MEDIA, std::move(entries));
-  }
+  void DownloadsChanged() { media_.DownloadsChanged(); }
   void QueryHistory() {
     if (!visible_[KR_LIBRARY_HISTORY] || history_scheduled_) {
       return;
@@ -703,8 +653,10 @@ class SidebarLibrary::Impl final : public history::HistoryServiceObserver,
                                 row.image,
                                 UnixMilliseconds(row.time),
                                 Borrow(row.url.host()),
-                                Borrow(row.folder),
-                                Borrow(row.folder_name)};
+                                /*folder_key=*/{},
+                                /*folder_name=*/{},
+                                /*file_path=*/{},
+                                /*opener=*/{}};
       return api->upsert_library_item(api->self, &value, row.before) == KR_OK;
     }
     return false;
@@ -739,11 +691,6 @@ class SidebarLibrary::Impl final : public history::HistoryServiceObserver,
       } else {
         ++it;
       }
-    }
-    if (section == KR_LIBRARY_MEDIA) {
-      std::ranges::sort(next, [](const auto& a, const auto& b) {
-        return a.time != b.time ? a.time < b.time : a.key < b.key;
-      });
     }
     auto& previous = published_order_[section];
     std::vector<std::string> order;
@@ -832,7 +779,7 @@ class SidebarLibrary::Impl final : public history::HistoryServiceObserver,
   const raw_ref<WindowSession> session_;
   const raw_ref<SidebarDownloads> downloads_;
   const raw_ref<LibraryFavicons> favicons_;
-  PrefChangeRegistrar prefs_;
+  LibraryMedia media_;
   base::ScopedObservation<history::HistoryService,
                           history::HistoryServiceObserver>
       history_observation_{this};
@@ -843,7 +790,6 @@ class SidebarLibrary::Impl final : public history::HistoryServiceObserver,
   base::CallbackListSubscription archive_subscription_;
   std::array<bool, KR_LIBRARY_ROUTING + 1> visible_{};
   base::flat_map<std::string, Entry> entries_;
-  base::flat_map<base::FilePath, size_t> media_folders_;
   std::array<std::vector<std::string>, KR_LIBRARY_HISTORY + 1> published_order_;
   std::array<bool, KR_LIBRARY_HISTORY + 1> order_needs_replay_{};
   LibraryHistoryQuery query_;
@@ -864,8 +810,13 @@ class SidebarLibrary::Impl final : public history::HistoryServiceObserver,
 SidebarLibrary::SidebarLibrary(BrowserWindowInterface& browser,
                                WindowSession& session,
                                SidebarDownloads& downloads,
-                               LibraryFavicons& favicons)
-    : impl_(std::make_unique<Impl>(browser, session, downloads, favicons)) {}
+                               LibraryFavicons& favicons,
+                               NativeImages& images)
+    : impl_(std::make_unique<Impl>(browser,
+                                   session,
+                                   downloads,
+                                   favicons,
+                                   images)) {}
 SidebarLibrary::~SidebarLibrary() = default;
 void SidebarLibrary::Initialize() {
   impl_->Initialize();
@@ -886,5 +837,12 @@ KrResult SidebarLibrary::SetHistoryQuery(const KrLibraryHistoryQuery* query) {
 }
 KrResult SidebarLibrary::LoadMoreHistory(uint64_t generation) {
   return impl_->LoadMoreHistory(generation);
+}
+KrResult SidebarLibrary::SetMediaView(const KrLibraryMediaView* view) {
+  auto copy = LibraryMediaView::Copy(view);
+  return copy ? impl_->SetMediaView(std::move(*copy)) : KR_ERR_INVALID_ARGUMENT;
+}
+void SidebarLibrary::UpdateImageScale(float scale) {
+  impl_->media().SetScale(scale);
 }
 }  // namespace krypton_ui
