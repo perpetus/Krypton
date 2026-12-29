@@ -3,11 +3,13 @@
 
 #include "chrome/browser/ui/krypton_ui/page_dialogs.h"
 
+#include <memory>
 #include <utility>
 
 #include "base/check.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback.h"
+#include "build/build_config.h"
 #include "chrome/browser/ui/blocked_content/popunder_preventer.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/browser_window/public/global_browser_collection.h"
@@ -32,6 +34,11 @@
 #include "ui/views/widget/widget.h"
 #include "ui/views/widget/widget_delegate.h"
 #include "ui/views/window/dialog_delegate.h"
+
+#if BUILDFLAG(IS_OZONE)
+#include "chrome/browser/ui/views/javascript_app_modal_event_blocker.h"
+#include "ui/ozone/public/ozone_platform.h"
+#endif
 
 namespace krypton_ui {
 namespace {
@@ -143,6 +150,7 @@ class PageQuestion final : public ui::DialogModelDelegate,
   // javascript_dialogs::AppModalDialogView:
   void ShowAppModalDialog() override {
     if (widget_) {
+      BlockOtherWindows();
       widget_->Show();
     }
   }
@@ -155,6 +163,7 @@ class PageQuestion final : public ui::DialogModelDelegate,
     }
   }
   void CloseAppModalDialog() override {
+    ReleaseOtherWindows();
     if (widget_) {
       widget_->Close();
     }
@@ -172,18 +181,43 @@ class PageQuestion final : public ui::DialogModelDelegate,
   bool IsShowing() const override { return widget_ && widget_->IsVisible(); }
 
   void OnAccepted() {
+    ReleaseOtherWindows();
     const auto* answer = dialog_model()->HasField(kAnswerId)
                              ? dialog_model()->GetTextfieldByUniqueId(kAnswerId)
                              : nullptr;
     controller_->OnAccept(answer ? answer->text() : std::u16string(),
                           suppressed());
   }
-  void OnCancelled() { controller_->OnCancel(suppressed()); }
-  void OnDestroying() { controller_->OnClose(); }
+  void OnCancelled() {
+    ReleaseOtherWindows();
+    controller_->OnCancel(suppressed());
+  }
+  void OnDestroying() {
+    ReleaseOtherWindows();
+    controller_->OnClose();
+  }
 
   void SetWidget(views::Widget& widget) { widget_ = widget.GetWeakPtr(); }
 
  private:
+  // The question holds back every browser window. Some systems leave the others
+  // to the browser.
+  void BlockOtherWindows() {
+#if BUILDFLAG(IS_OZONE)
+    if (!event_blocker_ && ui::OzonePlatform::GetInstance()
+                               ->GetPlatformProperties()
+                               .app_modal_dialogs_use_event_blocker) {
+      event_blocker_ = std::make_unique<JavascriptAppModalEventBlocker>(
+          widget_->GetNativeWindow());
+    }
+#endif
+  }
+  void ReleaseOtherWindows() {
+#if BUILDFLAG(IS_OZONE)
+    event_blocker_.reset();
+#endif
+  }
+
   [[nodiscard]] bool suppressed() {
     return dialog_model()->HasField(kSuppressId) &&
            dialog_model()->GetCheckboxByUniqueId(kSuppressId)->is_checked();
@@ -193,6 +227,9 @@ class PageQuestion final : public ui::DialogModelDelegate,
       controller_;
   PopunderPreventer popunder_preventer_;
   base::WeakPtr<views::Widget> widget_;
+#if BUILDFLAG(IS_OZONE)
+  std::unique_ptr<JavascriptAppModalEventBlocker> event_blocker_;
+#endif
 };
 
 }  // namespace

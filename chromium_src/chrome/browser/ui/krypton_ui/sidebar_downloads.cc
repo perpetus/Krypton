@@ -12,6 +12,7 @@
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/single_thread_task_runner.h"
+#include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/download/download_item_model.h"
 #include "chrome/browser/download/download_ui_context_menu.h"
@@ -150,7 +151,11 @@ class OwnedDownloadMenu final : public ui::SimpleMenuModel,
     model_->SetDelegate(this);
     Copy(*this, *context_->GetMenuModel());
     if (context_->CanRecycle()) {
+#if BUILDFLAG(IS_WIN)
       AddItem(kRecycleDownload, u"Move to Recycle Bin");
+#else
+      AddItem(kRecycleDownload, u"Move to Trash");
+#endif
     }
   }
   void OnDownloadDestroyed(const ContentId&) override {

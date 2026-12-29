@@ -1832,9 +1832,11 @@ void BrowserAdapter::PublishLayout() {
     const std::string interface_font =
         WindowPrefs().GetString(kInterfaceFontPref);
     appearance.interface_font = Borrow(interface_font);
+#if BUILDFLAG(IS_WIN)
     if (regular_profile) {
       appearance.flags |= KR_APPEARANCE_BROWSER_ICON_AVAILABLE;
     }
+#endif
     api->set_appearance_prefs(api->self, &appearance);
   }
   UpdateFrameMaterial();

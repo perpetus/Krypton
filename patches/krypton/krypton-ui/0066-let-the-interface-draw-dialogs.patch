@@ -100,13 +100,12 @@ the browser can draw take on the interface's colors and corners.
  #endif
  
  namespace {
-@@ -103,6 +108,12 @@
+@@ -103,6 +108,11 @@
  javascript_dialogs::AppModalDialogView* CreateViewsJavaScriptDialog(
      std::unique_ptr<javascript_dialogs::AppModalDialogController> controller) {
    content::WebContents* web_contents = controller->web_contents();
 +#if BUILDFLAG(ENABLE_KRYPTON_UI) && defined(USE_AURA)
-+  // The event blocker needs a window of the dialog's own.
-+  if (!UseEventBlocker() && krypton_ui::CanShowPageDialog(*web_contents)) {
++  if (krypton_ui::CanShowPageDialog(*web_contents)) {
 +    return krypton_ui::CreatePageQuestion(std::move(controller));
 +  }
 +#endif

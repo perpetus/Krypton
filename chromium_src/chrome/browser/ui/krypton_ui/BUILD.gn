@@ -1227,9 +1227,11 @@ source_set("native_windows") {
         "system_hotkey_linux.cc",
       ]
       deps += [
+        "//chrome/browser/ui/views:javascript_app_modal_event_blocker",
         "//extensions/browser",
         "//ui/base:buildflags",
         "//ui/events/ozone/layout",
+        "//ui/ozone",
         "//ui/platform_window",
       ]
       configs += [ "//build/linux:gio_config" ]

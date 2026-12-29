@@ -37,6 +37,9 @@ inputs:
   build-targets:
     description: Ninja targets to build instead of the usual browser
     default: ''
+  release:
+    description: "true also makes the startup files that a test build leaves out"
+    default: 'false'
   package:
     description: "true packs and uploads a finished browser for testing"
     default: 'true'
@@ -167,8 +170,10 @@ runs:
         BUILD_FOR: ${{ inputs.target }}
         PLATFORM_DIR: ${{ inputs.platform-dir || '.' }}
         RUNTIME: ${{ steps.modules.outputs.runtime }}
+        RELEASE: ${{ inputs.release }}
       run: |
         $options = $env:RUNTIME ? @('--interface-runtime', $env:RUNTIME) : @()
+        if ($env:RELEASE -eq 'true') { $options += '--release' }
         python tools/ci/hosted_source.py configure --target $env:BUILD_FOR --platform-dir $env:PLATFORM_DIR @options
     - name: Compare the source with the saved progress
       id: index

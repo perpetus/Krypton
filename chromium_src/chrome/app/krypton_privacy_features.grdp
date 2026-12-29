@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <grit-part>
   <message name="IDS_KRYPTON_PRIVACY_WIDEVINE_TITLE" desc="Optional protected media feature">Protected content (DRM)</message>
-  <message name="IDS_KRYPTON_PRIVACY_WIDEVINE_SUMMARY" desc="Purpose of the optional DRM module">Plays protected video and music on streaming services. Some services use a downloaded module, while others use protection built into Windows.</message>
+  <if expr="is_win">
+    <message name="IDS_KRYPTON_PRIVACY_WIDEVINE_SUMMARY" desc="Purpose of the optional DRM module">Plays protected video and music on streaming services. Some services use a downloaded module, while others use protection built into Windows.</message>
+  </if>
+  <if expr="not is_win">
+    <message name="IDS_KRYPTON_PRIVACY_WIDEVINE_SUMMARY" desc="Purpose of the optional DRM module">Plays protected video and music on streaming services, with a downloaded module.</message>
+  </if>
   <message name="IDS_KRYPTON_PRIVACY_WIDEVINE_SHARED" desc="Network data shared by the optional DRM module">Downloads and update checks for the Widevine module contact Google's update servers, revealing your IP address, operating system, browser and component versions. These requests can also update the certificate revocation list. During playback, the protection system can send device information to the streaming service's license server.</message>
   <message name="IDS_KRYPTON_PRIVACY_WIDEVINE_RISK" desc="Privacy risk of the optional DRM module">Moderate. These protection systems use closed-source code in a sandbox to play media. Their behavior cannot be independently audited.</message>
   <message name="IDS_KRYPTON_PRIVACY_WIDEVINE_OFF" desc="Behavior when the optional DRM module is disabled">Protected streams that require Widevine or PlayReady won't play. A previously downloaded Widevine module is neither loaded nor updated.</message>

@@ -25,17 +25,18 @@ from targets import SOURCE, layout, parse, set_outputs
 
 
 def _command(args):
+    kind = [] if args.release else ['--test-build']
     if args.target.system == 'windows':
         # Every hosted build uses all processors; the limits in
         # flags.krypton.local-links.gn are for a PC that is also in use.
-        command = ['build.py', '--resume', '--automatic-jobs', '--test-build']
+        command = ['build.py', '--resume', '--automatic-jobs', *kind]
         if args.target.cpu == 'arm64':
             command.append('--arm')
         if args.interface_runtime:
             command += ['--krypton-ui-runtime', str(args.interface_runtime.resolve())]
         return command
     return ['build_unix.py', '--platform-dir', str(args.platform_dir.resolve()),
-            '--cpu', args.target.cpu, '--test-build']
+            '--cpu', args.target.cpu, *kind]
 
 
 def _run(args, stop):
@@ -63,6 +64,8 @@ def main():
     parser.add_argument('--platform-dir', type=Path)
     parser.add_argument('--interface-runtime', type=Path,
                         help='prebuilt interface, for windows-x64')
+    parser.add_argument('--release', action='store_true',
+                        help='also make what flags.krypton.test-builds.gn leaves out')
     args = parser.parse_args()
     if args.target.system != 'windows' and not args.platform_dir:
         parser.error(f'{args.target} needs --platform-dir')
