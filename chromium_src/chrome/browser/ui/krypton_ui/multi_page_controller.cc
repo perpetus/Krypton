@@ -1054,6 +1054,21 @@ KrResult MultiPageController::EditGroup(KrSplitGroupId id,
     return KR_ERR_INVALID_ARGUMENT;
   }
   next.Adopt(output);
+  if (next.id && edit.kind == KR_SPLIT_RESIZE) {
+    // The pages and their order stay as they are. This runs for every step of
+    // a divider that follows the pointer, so it does nothing but the resize.
+    groups_.at(id) = next;
+    if (visible_ && visible_->id == id) {
+      visible_ = next;
+    }
+    PublishRecord(groups_.at(id));
+    if (persist) {
+      Persist(groups_.at(id));
+    }
+    // A divider follows the pointer. Everything else moves to its new place.
+    ScheduleLayout(false);
+    return KR_OK;
+  }
   if (!next.id) {
     Dissolve(id);
   } else {
@@ -1089,12 +1104,14 @@ KrResult MultiPageController::EditGroup(KrSplitGroupId id,
   if (auto* selected = owner_->browser_->GetActiveTabInterface()) {
     (void)PrepareSelection(selected->GetContents());
   }
-  // A divider follows the pointer. Everything else moves to its new place.
-  ScheduleLayout(edit.kind != KR_SPLIT_RESIZE);
+  ScheduleLayout();
   return KR_OK;
 }
 void MultiPageController::Publish(Group& group) {
   owner_->OnArchiveTabChanged();
+  PublishRecord(group);
+}
+void MultiPageController::PublishRecord(Group& group) {
   if (drag_ && drag_->group == group.id && drag_->revision != group.revision) {
     ResetDrag();
   }

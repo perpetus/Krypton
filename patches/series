@@ -169,6 +169,11 @@ krypton/krypton-ui/0064-clear-focus-before-detaching-page.patch
 krypton/krypton-ui/0065-offer-interface-crash-reports.patch
 krypton/krypton-ui/0066-let-the-interface-draw-dialogs.patch
 krypton/krypton-ui/0067-find-with-patterns-and-options.patch
+krypton/krypton-ui/0068-place-the-status-bubble-when-it-shows.patch
+krypton/krypton-ui/0069-keep-the-order-of-page-input-windows.patch
+krypton/krypton-ui/0070-take-pictures-without-an-input-window.patch
+krypton/krypton-ui/0071-show-the-window-before-many-tabs.patch
+krypton/krypton-ui/0072-keep-the-keyboard-on-the-toolbar.patch
 krypton/program-names/browser-name.patch
 krypton/program-names/helper-name.patch
 krypton/program-names/library-name.patch

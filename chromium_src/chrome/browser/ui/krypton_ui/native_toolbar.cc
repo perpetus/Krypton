@@ -490,6 +490,13 @@ void NativeToolbar::TakeKeyboard(uint32_t element) {
   RequestNativeFocus(element);
 }
 
+bool NativeToolbar::MoveKeyboard(base::FunctionRef<bool()> move) {
+  keyboard_wanted_ = true;
+  const bool moved = move();
+  keyboard_wanted_ = HasFocus();
+  return moved;
+}
+
 void NativeToolbar::ReturnKeyboardToPage() {
   if (keyboard_wanted_ || !HasFocus()) {
     return;

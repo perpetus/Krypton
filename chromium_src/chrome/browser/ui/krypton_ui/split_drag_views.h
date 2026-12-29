@@ -61,6 +61,8 @@ class SplitDragGhost final : public views::View {
   gfx::ImageSkia icon_;
   std::u16string title_;
   gfx::FontList font_;
+  // Measured once per title. The ghost moves with every step of the pointer.
+  int title_width_ = 0;
   gfx::Point point_;
   SkColor surface_ = SK_ColorWHITE;
   SkColor ink_ = SK_ColorBLACK;

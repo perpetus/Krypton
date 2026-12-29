@@ -1,0 +1,62 @@
+Leave the input window of a page alone while the page only paints for a picture.
+
+A preview of a hidden tab moved the input window of its page to the browser
+window, showed it and took it back.
+
+--- a/content/browser/renderer_host/render_widget_host_view_aura.cc
++++ b/content/browser/renderer_host/render_widget_host_view_aura.cc
+@@ -784,9 +784,11 @@
+                                   std::move(delegated_visible_time_request));
+ 
+ #if BUILDFLAG(IS_WIN)
+-  UpdateLegacyWin();
+-  // WARNING: Do not add any code after this line, since the last call can
+-  // potentially destroy `this`.
++  if (!legacy_window_due_) {
++    UpdateLegacyWin();
++    // WARNING: Do not add any code after this line, since the last call can
++    // potentially destroy `this`.
++  }
+ #endif
+ }
+ 
+@@ -1152,13 +1154,24 @@
+   base::WeakPtr<RenderWidgetHostViewAura> weak_this(
+       weak_ptr_factory_.GetWeakPtr());
+ 
++#if BUILDFLAG(IS_WIN)
++  // A hidden page that only paints, for a picture of it, takes no input. Moving
++  // its input window to the browser window and back costs several milliseconds.
++  if (host()->IsHidden()) {
++    legacy_window_due_ = page_visibility != PageVisibilityState::kVisible;
++  }
++#endif  // BUILDFLAG(IS_WIN)
+   ShowImpl(page_visibility);
+ #if BUILDFLAG(IS_WIN)
+   if (!weak_this) {
+     return;
+   }
+-  if (page_visibility != PageVisibilityState::kVisible &&
+-      legacy_render_widget_host_HWND_) {
++  if (page_visibility == PageVisibilityState::kVisible) {
++    if (std::exchange(legacy_window_due_, false)) {
++      UpdateLegacyWin();
++      // WARNING: The last call can destroy `this`.
++    }
++  } else if (legacy_render_widget_host_HWND_) {
+     legacy_render_widget_host_HWND_->Hide();
+   }
+ #endif  // BUILDFLAG(IS_WIN)
+--- a/content/browser/renderer_host/render_widget_host_view_aura.h
++++ b/content/browser/renderer_host/render_widget_host_view_aura.h
+@@ -862,6 +862,10 @@
+   // Indicates that recreating the HWND instance again would be futile.
+   bool legacy_window_destroyed_ = false;
+ 
++  // Whether the page paints without its input window, which it gets once it is
++  // really shown.
++  bool legacy_window_due_ = false;
++
+   // Contains a copy of the last context menu request parameters. Only set when
+   // we receive a request to show the context menu on a long press.
+   std::unique_ptr<ContextMenuParams> last_context_menu_params_;

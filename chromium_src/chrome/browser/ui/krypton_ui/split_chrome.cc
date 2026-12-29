@@ -5,7 +5,9 @@
 
 #include <algorithm>
 #include <memory>
+#include <vector>
 
+#include "base/containers/span.h"
 #include "chrome/browser/ui/krypton_ui/native_backdrop.h"
 #include "chrome/browser/ui/krypton_ui/split_chrome_style.h"
 #include "chrome/browser/ui/krypton_ui/split_drag_views.h"
@@ -143,16 +145,28 @@ void SplitChrome::Append(std::span<const Pane> panes,
 }
 
 void SplitChrome::Raise() {
-  const auto raise = [&](views::View* view) {
+  std::vector<views::View*> raised;
+  raised.reserve(kSlots + 2);
+  const auto add = [&](views::View* view) {
     if (view) {
-      view_->ReorderChildView(view, view_->children().size() - 1);
+      raised.push_back(view);
     }
   };
-  raise(placeholder_);
+  add(placeholder_);
   for (auto& handle : handles_) {
-    raise(handle);
+    add(handle);
   }
-  raise(ghost_);
+  add(ghost_);
+  // Each move restacks every layer of the pages, so leave them when they are
+  // on top already.
+  const auto& children = view_->children();
+  if (raised.size() <= children.size() &&
+      std::ranges::equal(raised, base::span(children).last(raised.size()))) {
+    return;
+  }
+  for (auto* view : raised) {
+    view_->ReorderChildView(view, view_->children().size() - 1);
+  }
 }
 
 void SplitChrome::Hide() {

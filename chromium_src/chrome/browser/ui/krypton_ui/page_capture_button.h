@@ -56,6 +56,8 @@ class CaptureButton final : public views::Button {
   const std::u16string label_;
   const DialogStyle style_;
   const gfx::FontList font_;
+  // Measured once. The label never changes.
+  const int label_width_;
   bool label_shown_ = true;
 };
 

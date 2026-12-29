@@ -208,8 +208,11 @@ void BrowserServices::PublishSettings() {
     value.inbox_previews = InboxPreviewsActive(prefs);
     if (Managed(local_state, kShowReleaseNotesPref))
       value.managed |= Bit(KR_SETTINGS_RELEASE_NOTES);
+#if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
+    // Only this build ships both interfaces.
     value.controls |= Bit(KR_SETTINGS_LEGACY_INTERFACE);
     value.legacy_interface = local_state.GetBoolean(kLegacyInterfacePref);
+#endif
     value.controls |=
         Bit(KR_SETTINGS_PROFILE) | Bit(KR_SETTINGS_DEFAULT_BROWSER) |
         Bit(KR_SETTINGS_DOWNLOAD_LOCATION) | Bit(KR_SETTINGS_ASK_DOWNLOAD);

@@ -46,7 +46,8 @@ CaptureButton::CaptureButton(PressedCallback callback,
       icon_(icon),
       label_(std::move(label)),
       style_(style),
-      font_(CaptureFont()) {
+      font_(CaptureFont()),
+      label_width_(gfx::GetStringWidth(label_, font_)) {
   // Clicking must not move keyboard focus out of the page.
   SetRequestFocusOnPress(false);
   SetTooltipText(tooltip);
@@ -65,10 +66,10 @@ void CaptureButton::SetLabelShown(bool shown) {
 
 gfx::Size CaptureButton::CalculatePreferredSize(
     const views::SizeBounds& available_size) const {
-  return gfx::Size(has_label() ? kPadding * 2 + kCaptureIconSize + kIconGap +
-                                     gfx::GetStringWidth(label_, font_)
-                               : kHeight,
-                   kHeight);
+  return gfx::Size(
+      has_label() ? kPadding * 2 + kCaptureIconSize + kIconGap + label_width_
+                  : kHeight,
+      kHeight);
 }
 
 void CaptureButton::PaintButtonContents(gfx::Canvas* canvas) {

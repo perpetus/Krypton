@@ -74,8 +74,84 @@ constexpr int kDragThreshold = 4;
 constexpr int kMinSelection = 4;
 constexpr int kCornerHit = 16;
 constexpr int kEdgeHit = 10;
+// How far the handles and the size of a selection reach past it.
+constexpr gfx::Outsets kSelectionReach = gfx::Outsets::VH(48, 160);
 constexpr std::u16string_view kHint =
     u"Drag to select an area, or click a part of the page";
+
+void PaintCard(gfx::Canvas* canvas,
+               const gfx::Rect& rect,
+               float radius,
+               const DialogStyle& style,
+               const gfx::ShadowValues& shadow) {
+  cc::PaintFlags flags;
+  flags.setAntiAlias(true);
+  flags.setColor(style.background);
+  flags.setLooper(gfx::CreateShadowDrawLooper(shadow));
+  canvas->DrawRoundRect(gfx::RectF(rect), radius, flags);
+  cc::PaintFlags border;
+  border.setAntiAlias(true);
+  border.setStyle(cc::PaintFlags::kStroke_Style);
+  border.setStrokeWidth(1);
+  border.setColor(style.border);
+  gfx::RectF edge(rect);
+  edge.Inset(0.5f);
+  canvas->DrawRoundRect(edge, radius, border);
+}
+
+// The background of a bar, with its hint. It keeps what it drew while the rest
+// of the overlay follows the pointer.
+class CaptureCard final : public views::View {
+  METADATA_HEADER(CaptureCard, views::View)
+
+ public:
+  explicit CaptureCard(const DialogStyle& style)
+      : style_(style),
+        font_(CaptureFont()),
+        shadow_(gfx::ShadowValue::MakeMdShadowValues(kCardElevation)) {
+    SetCanProcessEventsWithinSubtree(false);
+    SetVisible(false);
+  }
+
+  // Shows it at `card`, in the parent's coordinates. An empty card hides it.
+  void Place(const gfx::Rect& card, const gfx::Rect& hint) {
+    SetVisible(!card.IsEmpty());
+    if (card.IsEmpty()) {
+      return;
+    }
+    // The margin of a shadow is negative.
+    gfx::Rect bounds = card;
+    bounds.Inset(gfx::ShadowValue::GetMargin(shadow_));
+    SetBoundsRect(bounds);
+    const gfx::Rect inner_card = card - bounds.OffsetFromOrigin();
+    const gfx::Rect inner_hint =
+        hint.IsEmpty() ? hint : hint - bounds.OffsetFromOrigin();
+    if (inner_card != card_ || inner_hint != hint_) {
+      card_ = inner_card;
+      hint_ = inner_hint;
+      SchedulePaint();
+    }
+  }
+
+  // views::View:
+  void OnPaint(gfx::Canvas* canvas) override {
+    PaintCard(canvas, card_, style_.dialog_radius, style_, shadow_);
+    if (!hint_.IsEmpty()) {
+      canvas->DrawStringRectWithFlags(kHint, font_, style_.secondary_text,
+                                      hint_, gfx::Canvas::TEXT_ALIGN_CENTER);
+    }
+  }
+
+ private:
+  const DialogStyle style_;
+  const gfx::FontList font_;
+  const gfx::ShadowValues shadow_;
+  gfx::Rect card_;
+  gfx::Rect hint_;
+};
+
+BEGIN_METADATA(CaptureCard)
+END_METADATA
 
 }  // namespace
 
@@ -102,6 +178,10 @@ class CaptureOverlayView final : public views::View,
     layer()->SetFillsBoundsOpaquely(false);
     GetViewAccessibility().SetRole(ax::mojom::Role::kPane);
     GetViewAccessibility().SetName(std::u16string(kHint));
+    // Under the buttons.
+    bar_card_ = AddChildView(std::make_unique<CaptureCard>(style()));
+    actions_card_ = AddChildView(std::make_unique<CaptureCard>(style()));
+    hint_width_ = gfx::GetStringWidth(kHint, font_);
     using Kind = CaptureButton::Kind;
     const bool easel = options_.add_to_easel;
     const auto add = [&](views::Button::PressedCallback callback, Kind kind,
@@ -156,7 +236,7 @@ class CaptureOverlayView final : public views::View,
     if (!bounds) {
       if (std::exchange(hover_visible_, false)) {
         hover_animation_.Stop();
-        SchedulePaint();
+        PaintAround(hover_shown_);
       }
       return;
     }
@@ -164,7 +244,7 @@ class CaptureOverlayView final : public views::View,
     if (!hover_visible_) {
       hover_visible_ = true;
       hover_shown_ = hover_to_ = target;
-      SchedulePaint();
+      PaintAround(hover_shown_);
       return;
     }
     if (target == hover_to_)
@@ -224,11 +304,6 @@ class CaptureOverlayView final : public views::View,
       canvas->FillRect(bounds, kScrim);
       if (hover_visible_)
         PaintHover(canvas);
-      PaintCard(canvas, bar_, style().dialog_radius);
-      if (!hint_.IsEmpty()) {
-        canvas->DrawStringRectWithFlags(kHint, font_, style().secondary_text,
-                                        hint_, gfx::Canvas::TEXT_ALIGN_CENTER);
-      }
       return;
     }
     canvas->Save();
@@ -237,8 +312,6 @@ class CaptureOverlayView final : public views::View,
     canvas->FillRect(bounds, kScrim);
     canvas->Restore();
     PaintSelection(canvas);
-    if (!actions_.IsEmpty())
-      PaintCard(canvas, actions_, style().dialog_radius);
   }
 
   ui::Cursor GetCursor(const ui::MouseEvent& event) override {
@@ -311,9 +384,14 @@ class CaptureOverlayView final : public views::View,
       SetHover(std::nullopt);
       UpdateChildren();
     }
-    selection_ =
-        grip_ == Grip::kNone ? Between(press_, point) : Adjusted(point);
-    SchedulePaint();
+    const gfx::Rect previous =
+        std::exchange(selection_, grip_ == Grip::kNone ? Between(press_, point)
+                                                       : Adjusted(point));
+    if (selection_ != previous) {
+      gfx::Rect changed = gfx::UnionRects(previous, selection_);
+      changed.Outset(kSelectionReach);
+      SchedulePaintInRect(changed);
+    }
     return true;
   }
 
@@ -348,11 +426,13 @@ class CaptureOverlayView final : public views::View,
 
   // views::AnimationDelegateViews:
   void AnimationProgressed(const gfx::Animation* animation) override {
-    hover_shown_ = gfx::Tween::RectFValueBetween(
-        gfx::Tween::CalculateValue(gfx::Tween::EASE_OUT,
-                                   animation->GetCurrentValue()),
-        hover_from_, hover_to_);
-    SchedulePaint();
+    const gfx::RectF previous = std::exchange(
+        hover_shown_,
+        gfx::Tween::RectFValueBetween(
+            gfx::Tween::CalculateValue(gfx::Tween::EASE_OUT,
+                                       animation->GetCurrentValue()),
+            hover_from_, hover_to_));
+    PaintAround(gfx::UnionRects(previous, hover_shown_));
   }
 
  private:
@@ -371,6 +451,14 @@ class CaptureOverlayView final : public views::View,
   };
 
   const DialogStyle& style() const { return options_.style; }
+
+  // Paints only `changed`, so that the rest of the page's area stays as it is.
+  void PaintAround(const gfx::RectF& changed) {
+    gfx::Rect rect = gfx::ToEnclosingRect(changed);
+    rect.Outset(1);
+    SchedulePaintInRect(rect);
+  }
+
   PageCaptureAction Primary() const {
     return options_.add_to_easel ? PageCaptureAction::kEasel
                                  : PageCaptureAction::kDownload;
@@ -512,10 +600,12 @@ class CaptureOverlayView final : public views::View,
     for (auto* button : buttons)
       button->SetVisible(show);
     bar_ = hint_ = {};
-    if (!show)
+    if (!show) {
+      bar_card_->Place(bar_, hint_);
       return;
+    }
     const int room = width() - kBarInset * 2;
-    const int text = gfx::GetStringWidth(kHint, font_);
+    const int text = hint_width_;
     int lead = text + kHintPadding * 2;
     full_page_button_->SetLabelShown(true);
     visible_button_->SetLabelShown(true);
@@ -531,6 +621,7 @@ class CaptureOverlayView final : public views::View,
       hint_ = gfx::Rect(left + kCardPadding + kHintPadding, kBarInset, text,
                         kCardHeight);
     }
+    bar_card_->Place(bar_, hint_);
   }
 
   // What to do with the selection: below it, or above or inside it when there
@@ -546,8 +637,10 @@ class CaptureOverlayView final : public views::View,
     }
     actions_ = {};
     SchedulePaint();
-    if (!show)
+    if (!show) {
+      actions_card_->Place(actions_, {});
       return;
+    }
     const int card = CardWidth(buttons);
     const int x =
         std::clamp(selection_.right() - card, 0, std::max(0, width() - card));
@@ -558,25 +651,7 @@ class CaptureOverlayView final : public views::View,
         y = std::max(0, selection_.bottom() - kActionsGap - kCardHeight);
     }
     actions_ = PlaceCard(buttons, gfx::Point(x, y), 0);
-  }
-
-  void PaintCard(gfx::Canvas* canvas,
-                 const gfx::Rect& rect,
-                 float radius) const {
-    cc::PaintFlags flags;
-    flags.setAntiAlias(true);
-    flags.setColor(style().background);
-    flags.setLooper(gfx::CreateShadowDrawLooper(
-        gfx::ShadowValue::MakeMdShadowValues(kCardElevation)));
-    canvas->DrawRoundRect(gfx::RectF(rect), radius, flags);
-    cc::PaintFlags border;
-    border.setAntiAlias(true);
-    border.setStyle(cc::PaintFlags::kStroke_Style);
-    border.setStrokeWidth(1);
-    border.setColor(style().border);
-    gfx::RectF edge(rect);
-    edge.Inset(0.5f);
-    canvas->DrawRoundRect(edge, radius, border);
+    actions_card_->Place(actions_, {});
   }
 
   void PaintHover(gfx::Canvas* canvas) {
@@ -645,7 +720,8 @@ class CaptureOverlayView final : public views::View,
       if (!selection_.Contains(place) || place.Intersects(actions_))
         return;
     }
-    PaintCard(canvas, place, style().control_radius);
+    PaintCard(canvas, place, style().control_radius, style(),
+              gfx::ShadowValue::MakeMdShadowValues(kCardElevation));
     canvas->DrawStringRectWithFlags(size, font, style().text, place,
                                     gfx::Canvas::TEXT_ALIGN_CENTER);
   }
@@ -656,6 +732,9 @@ class CaptureOverlayView final : public views::View,
   base::RepeatingClosure full_page_;
   base::RepeatingClosure cancel_;
   const gfx::FontList font_;
+  int hint_width_ = 0;
+  raw_ptr<CaptureCard> bar_card_ = nullptr;
+  raw_ptr<CaptureCard> actions_card_ = nullptr;
   raw_ptr<CaptureButton> full_page_button_ = nullptr;
   raw_ptr<CaptureButton> visible_button_ = nullptr;
   raw_ptr<CaptureButton> leave_ = nullptr;

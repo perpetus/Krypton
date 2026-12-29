@@ -1,0 +1,25 @@
+Keep the keyboard on the toolbar after F6.
+
+Krypton's toolbar returns focus to the page unless the person moved there. The
+keys that go from pane to pane didn't say so, and the keyboard went straight
+back to the page.
+
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -5127,6 +5127,16 @@
+     return enable_wrapping;
+   }
+ 
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  // The toolbar gives focus that it gets by accident back to the page.
++  if (krypton_ui_) {
++    return krypton_ui_->toolbar().MoveKeyboard([&] {
++      return views::WidgetDelegate::RotatePaneFocusFromView(
++          focused_view, forward, enable_wrapping);
++    });
++  }
++#endif
++
+   return views::WidgetDelegate::RotatePaneFocusFromView(focused_view, forward,
+                                                         enable_wrapping);
+ }

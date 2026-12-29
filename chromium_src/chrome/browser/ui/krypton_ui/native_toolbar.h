@@ -10,6 +10,7 @@
 
 #include "base/containers/flat_map.h"
 #include "base/functional/callback.h"
+#include "base/functional/function_ref.h"
 #include "base/memory/raw_ref.h"
 #include "base/memory/weak_ptr.h"
 #include "base/observer_list.h"
@@ -100,6 +101,9 @@ class NativeToolbar final : public views::AccessiblePaneView,
   gfx::Rect GetFindBarBoundingBox(int contents_bottom) override;
   void FocusToolbar() override;
   void RequestFocus() override;
+  // Runs `move`, which moves the keyboard because the person asked for it. This
+  // view keeps the focus if it ends up here.
+  bool MoveKeyboard(base::FunctionRef<bool()> move);
   bool SetPaneFocusAndFocusDefault() override;
   views::AccessiblePaneView* GetAsAccessiblePaneView() override;
   views::BubbleAnchor GetBubbleAnchor(

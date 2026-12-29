@@ -95,6 +95,7 @@ void SplitDragGhost::SetPage(content::WebContents& page, bool picture) {
   if (title_.empty()) {
     title_ = base::UTF8ToUTF16(page.GetVisibleURL().host());
   }
+  title_width_ = gfx::GetStringWidth(title_, font_);
   const auto* driver = favicon::ContentFaviconDriver::FromWebContents(&page);
   icon_ = driver ? driver->GetFavicon().AsImageSkia() : gfx::ImageSkia();
   picture_ = gfx::ImageSkia();
@@ -158,8 +159,7 @@ gfx::Size SplitDragGhost::CardSize() const {
     return {split_style::kGhostWidth, split_style::kGhostHeight};
   }
   const int icon = icon_.isNull() ? 0 : kFaviconSize + kTitleGap;
-  const int text = std::min(gfx::GetStringWidth(title_, font_),
-                            split_style::kGhostTitleWidth);
+  const int text = std::min(title_width_, split_style::kGhostTitleWidth);
   return {2 * kTitlePadding + icon + text, split_style::kBarHeight};
 }
 

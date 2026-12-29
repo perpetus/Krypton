@@ -1,0 +1,105 @@
+Raise the input window of a page only above the windows of other pages.
+
+Every move of a page put its input window above the windows that the browser
+keeps over the page, so those had to be raised again for each step of a resize.
+
+--- a/content/browser/renderer_host/legacy_render_widget_host_win.cc
++++ b/content/browser/renderer_host/legacy_render_widget_host_win.cc
+@@ -8,7 +8,10 @@
+ 
+ #include <windows.h>
+ 
++#include <algorithm>
++#include <array>
+ #include <memory>
++#include <string_view>
+ #include <utility>
+ 
+ #include "base/check.h"
+@@ -139,6 +142,8 @@
+     base::WeakPtr<LegacyRenderWidgetHostHWND> ref(
+         msg_handler_weak_factory_.GetWeakPtr());
+ 
++    // The next SetBounds() call brings the window above its new siblings.
++    raised_ = false;
+     ::SetParent(hwnd(), new_parent);
+     if (!ref) {
+       return;
+@@ -217,15 +222,56 @@
+   // destroy `this`.
+   base::WeakPtr<LegacyRenderWidgetHostHWND> ref(
+       msg_handler_weak_factory_.GetWeakPtr());
+-  ::SetWindowPos(hwnd(), nullptr, bounds_in_pixel.x(), bounds_in_pixel.y(),
+-                 bounds_in_pixel.width(), bounds_in_pixel.height(),
+-                 SWP_NOREDRAW);
++  // Bring the window to the top once. After that it only has to stay above the
++  // input windows of other pages: raising it for every step of a resize also
++  // puts it above windows that the browser keeps over its pages, and those
++  // would then have to be raised again.
++  HWND insert_after = HWND_TOP;
++  UINT flags = SWP_NOREDRAW;
++  if (std::exchange(raised_, true)) {
++    if (HWND covering = FindCoveringPageWindow(bounds_in_pixel)) {
++      if (HWND above = ::GetWindow(covering, GW_HWNDPREV)) {
++        insert_after = above;
++      }
++    } else {
++      flags |= SWP_NOZORDER;
++    }
++  }
++  ::SetWindowPos(hwnd(), insert_after, bounds_in_pixel.x(), bounds_in_pixel.y(),
++                 bounds_in_pixel.width(), bounds_in_pixel.height(), flags);
+   if (!ref) {
+     return;
+   }
+   if (direct_manipulation_helper_) {
+     direct_manipulation_helper_->SetSizeInPixels(bounds_in_pixel.size());
+   }
++}
++
++HWND LegacyRenderWidgetHostHWND::FindCoveringPageWindow(
++    const gfx::Rect& bounds) const {
++  const RECT target = bounds.ToRECT();
++  const HWND parent = ::GetParent(hwnd());
++  HWND covering = nullptr;
++  for (HWND above = ::GetWindow(hwnd(), GW_HWNDPREV); above;
++       above = ::GetWindow(above, GW_HWNDPREV)) {
++    RECT rect;
++    RECT shared;
++    if ((::GetWindowLong(above, GWL_STYLE) & WS_VISIBLE) == 0 ||
++        !::GetWindowRect(above, &rect)) {
++      continue;
++    }
++    ::MapWindowPoints(nullptr, parent, reinterpret_cast<POINT*>(&rect), 2);
++    if (!::IntersectRect(&shared, &rect, &target)) {
++      continue;
++    }
++    std::array<wchar_t, 64> name;
++    const int length = ::GetClassName(above, name.data(), name.size());
++    if (std::wstring_view(name.data(), std::max(length, 0)) ==
++        ui::kLegacyRenderWidgetHostHwnd) {
++      covering = above;
++    }
++  }
++  return covering;
+ }
+ 
+ LegacyRenderWidgetHostHWND::LegacyRenderWidgetHostHWND(
+--- a/content/browser/renderer_host/legacy_render_widget_host_win.h
++++ b/content/browser/renderer_host/legacy_render_widget_host_win.h
+@@ -176,7 +176,15 @@
+   gfx::NativeViewAccessible GetOrCreateBrowserAccessibilityRoot();
+   void CreateDirectManipulationHelper();
+ 
++  // Returns the topmost input window of another page that is above this one and
++  // would cover part of it at `bounds`, in the parent's client coordinates.
++  HWND FindCoveringPageWindow(const gfx::Rect& bounds) const;
++
+   Microsoft::WRL::ComPtr<IAccessible> window_accessible_;
++
++  // Whether the window went to the top of its siblings since its parent
++  // changed.
++  bool raised_ = false;
+ 
+   // Set to true if we turned on mouse tracking.
+   bool mouse_tracking_enabled_ = false;

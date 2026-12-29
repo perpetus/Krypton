@@ -1,0 +1,107 @@
+Show the window before many addresses open.
+
+A start with a long list of addresses opened every tab before its window
+appeared, and the pages then loaded ahead of the window's first picture. The
+first few open as before and the rest follow a few at a time.
+
+--- a/chrome/browser/ui/startup/startup_browser_creator_impl.cc
++++ b/chrome/browser/ui/startup/startup_browser_creator_impl.cc
+@@ -20,10 +20,12 @@
+ #include "base/auto_reset.h"
+ #include "base/check.h"
+ #include "base/command_line.h"
++#include "base/containers/span.h"
+ #include "base/feature_list.h"
+ #include "base/files/file_path.h"
+ #include "base/functional/bind.h"
+ #include "base/not_fatal_until.h"
++#include "base/task/sequenced_task_runner.h"
+ #include "base/time/time.h"
+ #include "base/types/optional_util.h"
+ #include "base/version.h"
+@@ -112,6 +114,53 @@
+ namespace {
+ 
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
++// A start with many addresses opens this many tabs before its window appears.
++// The others follow a few at a time, so that the window draws and answers
++// meanwhile.
++constexpr size_t kTabsWithWindow = 8;
++constexpr size_t kTabsPerStep = 6;
++constexpr base::TimeDelta kStepDelay = base::Milliseconds(30);
++
++// Returns the first of `tabs`, which open before the window appears. That is
++// all of them if any that would follow is more than a plain web page.
++base::span<const StartupTab> TabsWithWindow(base::span<const StartupTab> tabs) {
++  if (tabs.size() <= kTabsWithWindow) {
++    return tabs;
++  }
++  const bool can_follow = std::ranges::all_of(
++      tabs.subspan(kTabsWithWindow), [](const StartupTab& tab) {
++        return tab.type == StartupTab::Type::kNormal &&
++               !tab.is_untrusted_launch && !tab.storage_partition_config &&
++               tab.url.SchemeIsHTTPOrHTTPS();
++      });
++  return can_follow ? tabs.first(kTabsWithWindow) : tabs;
++}
++
++// Opens `tabs` from `next` on behind the active one, in order.
++void OpenFollowingTabs(base::WeakPtr<BrowserWindowInterface> browser,
++                       StartupTabs tabs,
++                       size_t next) {
++  const size_t end = std::min(next + kTabsPerStep, tabs.size());
++  for (; next < end; ++next) {
++    if (!browser || browser->IsDeleteScheduled()) {
++      return;
++    }
++    NavigateParams params(browser.get(), tabs[next].url,
++                          ui::PAGE_TRANSITION_AUTO_TOPLEVEL);
++    params.disposition = ui::mojom::WindowOpenDisposition::kNewBackgroundTab;
++    params.tabstrip_add_types =
++        AddTabTypes::ADD_NONE | AddTabTypes::ADD_FORCE_INDEX;
++    Navigate(&params);
++  }
++  if (next < tabs.size()) {
++    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
++        FROM_HERE,
++        base::BindOnce(&OpenFollowingTabs, std::move(browser), std::move(tabs),
++                       next),
++        kStepDelay);
++  }
++}
++
+ bool ShouldOpenKryptonReleaseNotes(const base::CommandLine& command_line,
+                                    bool onboarding_done) {
+   if (command_line.HasSwitch(switches::kApp) ||
+@@ -449,7 +498,14 @@
+   bool first_tab = true;
+   custom_handlers::ProtocolHandlerRegistry* registry =
+       ProtocolHandlerRegistryFactory::GetForBrowserContext(profile_);
+-  for (auto& tab : tabs) {
++  base::span<const StartupTab> tabs_now = tabs;
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  if (create_new_browser && !process_headless_commands &&
++      process_startup == chrome::startup::IsProcessStartup::kYes) {
++    tabs_now = TabsWithWindow(tabs);
++  }
++#endif
++  for (auto& tab : tabs_now) {
+     // We skip URLs that we'd have to launch an external protocol handler for.
+     // This avoids us getting into an infinite loop asking ourselves to open
+     // a URL, should the handler be (incorrectly) configured to be us. Anyone
+@@ -582,6 +638,15 @@
+   } else {
+     browser->GetWindow()->Show();
+   }
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  if (tabs_now.size() < tabs.size()) {
++    base::SequencedTaskRunner::GetCurrentDefault()->PostDelayedTask(
++        FROM_HERE,
++        base::BindOnce(&OpenFollowingTabs, browser->GetWeakPtr(), tabs,
++                       tabs_now.size()),
++        kStepDelay);
++  }
++#endif
+ 
+   return browser;
+ }

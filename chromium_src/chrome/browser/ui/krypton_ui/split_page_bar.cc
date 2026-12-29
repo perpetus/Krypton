@@ -81,6 +81,7 @@ class SplitAddressButton final : public views::Button {
       return false;
     }
     text_ = std::move(text);
+    text_width_ = gfx::GetStringWidth(text_, font_);
     SetTooltipText(whole);
     GetViewAccessibility().SetValue(whole);
     SchedulePaint();
@@ -94,7 +95,7 @@ class SplitAddressButton final : public views::Button {
   }
 
   [[nodiscard]] int TextWidth() const {
-    return gfx::GetStringWidth(text_, font_) + 2 * split_style::kAddressPadding;
+    return text_width_ + 2 * split_style::kAddressPadding;
   }
 
  protected:
@@ -121,6 +122,8 @@ class SplitAddressButton final : public views::Button {
  private:
   std::u16string text_;
   gfx::FontList font_;
+  // Measured once per text. A bar lays out for every step of a divider.
+  int text_width_ = 0;
   SkColor ink_ = SK_ColorBLACK;
 };
 

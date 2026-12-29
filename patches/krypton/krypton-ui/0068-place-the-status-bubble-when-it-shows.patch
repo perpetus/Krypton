@@ -1,0 +1,87 @@
+Move the status bubble only while it is visible.
+
+The bubble followed every step of a resize while it was hidden, and moving a
+hidden window costs as much as moving a visible one.
+
+--- a/chrome/browser/ui/views/status_bubble_views.cc
++++ b/chrome/browser/ui/views/status_bubble_views.cc
+@@ -308,6 +308,7 @@
+   CancelTimer();
+   SetOpacity(1.0);
+   state_ = BubbleState::kShown;
++  status_bubble_->PlacePopupBeforeShow();
+   GetWidget()->ShowInactive();
+   CancelDestroyTimer();
+ }
+@@ -413,6 +414,7 @@
+   CancelDestroyTimer();
+ 
+   if (state_ == BubbleState::kHidden) {
++    status_bubble_->PlacePopupBeforeShow();
+     GetWidget()->ShowInactive();
+     state_ = BubbleState::kPreFadeIn;
+     StartTimer(kShowDelay);
+@@ -798,6 +800,13 @@
+ 
+ void StatusBubbleViews::RepositionPopup() {
+   if (popup_.get()) {
++    if (!popup_->IsVisible()) {
++      // Moving a hidden popup costs as much as moving a visible one, for every
++      // step of a resize. PlacePopupBeforeShow() places it.
++      placement_due_ = true;
++      return;
++    }
++    placement_due_ = false;
+     gfx::Point top_left;
+     // TODO(flackr): Get the non-transformed point so that the status bubble
+     // popup window's position is consistent with the base_view_'s window.
+@@ -808,6 +817,18 @@
+   }
+ }
+ 
++void StatusBubbleViews::PlacePopupBeforeShow() {
++  if (!popup_ || !std::exchange(placement_due_, false)) {
++    return;
++  }
++  gfx::Point top_left;
++  views::View::ConvertPointToScreen(base_view_, &top_left);
++  popup_->SetBounds(gfx::Rect(top_left + position_.OffsetFromOrigin(), size_));
++  if (view_ && contains_mouse_) {
++    AvoidMouse(last_mouse_moved_location_);
++  }
++}
++
+ int StatusBubbleViews::GetPreferredHeight() {
+   return GetFont().GetHeight() + kTotalVerticalPadding;
+ }
+@@ -821,7 +842,7 @@
+   // Initializing the `popup_` views::Widget can trigger a window manager work
+   // area change that calls into this function while `view_` is still null, so
+   // check both `popup_` and `view_`.
+-  if (popup_.get() && view_ && contains_mouse_) {
++  if (popup_.get() && view_ && contains_mouse_ && !placement_due_) {
+     AvoidMouse(last_mouse_moved_location_);
+   }
+ }
+--- a/chrome/browser/ui/views/status_bubble_views.h
++++ b/chrome/browser/ui/views/status_bubble_views.h
+@@ -93,6 +93,9 @@
+   // Destroys the popup and view.
+   void DestroyPopup();
+ 
++  // Gives a hidden popup the place that RepositionPopup() left out.
++  void PlacePopupBeforeShow();
++
+   // Attempt to move the status bubble out of the way of the cursor, allowing
+   // users to see links in the region normally occupied by the status bubble.
+   void AvoidMouse(const gfx::Point& location);
+@@ -143,6 +146,9 @@
+   // Whether the view contains the mouse.
+   bool contains_mouse_ = false;
+ 
++  // Whether the hidden popup isn't where it should be when it shows.
++  bool placement_due_ = false;
++
+   // How vertically offset the bubble is from its root position_.
+   int offset_ = 0;
+ 

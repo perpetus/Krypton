@@ -216,6 +216,8 @@ class MultiPageController final : public SplitPageHost {
                                    const KrSplitEdit& edit,
                                    bool persist = true);
   void Publish(Group& group);
+  // Tells the module only that the shares of the pages changed.
+  void PublishRecord(Group& group);
   void Persist(Group& group);
   void Dissolve(KrSplitGroupId id);
   void RequestCloseGlance(KrTabId departure = 0, bool close_parent = false);
