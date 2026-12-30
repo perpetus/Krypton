@@ -101,10 +101,11 @@ Yes. Krypton supports standard Web Store extensions.
 
 ### Is there a Mac, Linux or phone version?
 
-Not yet. Linux and macOS versions are in development, in
-[krypton-linux](https://github.com/perpetus/krypton-linux) and
-[krypton-macos](https://github.com/perpetus/krypton-macos). There's nothing to
-install yet.
+Krypton runs on Linux with Wayland:
+[download it here](https://github.com/perpetus/krypton-linux/releases/latest). A macOS
+version is in development, in
+[krypton-macos](https://github.com/perpetus/krypton-macos). There's no phone version
+yet.
 
 ## Repositories
 
@@ -114,8 +115,8 @@ install yet.
 | [KryptonRS](https://github.com/perpetus/KryptonRS) | The default interface, written in Rust. |
 | [KryptonUI](https://github.com/perpetus/KryptonUI) | The legacy interface, written in C++ and WinUI 3. |
 | [KryptonUpdater](https://github.com/perpetus/KryptonUpdater) | The Windows installers and signed automatic updates. |
-| [krypton-windows](https://github.com/perpetus/krypton-windows) | Every release: installers, checksums, source archives and update packages. |
-| [krypton-linux](https://github.com/perpetus/krypton-linux) | Build settings and workflows for Linux, in development. |
+| [krypton-windows](https://github.com/perpetus/krypton-windows) | Every Windows release: installers, checksums, source archives and update packages. |
+| [krypton-linux](https://github.com/perpetus/krypton-linux) | Every Linux release: packages, build settings and workflows. |
 | [krypton-macos](https://github.com/perpetus/krypton-macos) | Build settings and workflows for macOS, in development. |
 
 Krypton is an independent project in active development.
