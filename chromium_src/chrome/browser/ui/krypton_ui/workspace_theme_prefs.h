@@ -3,7 +3,9 @@
 #ifndef CHROME_BROWSER_UI_KRYPTON_UI_WORKSPACE_THEME_PREFS_H_
 #define CHROME_BROWSER_UI_KRYPTON_UI_WORKSPACE_THEME_PREFS_H_
 
+#include <map>
 #include <optional>
+#include <string>
 
 #include "chrome/browser/ui/krypton_ui/workspace_prefs.h"
 #include "krypton_ui/abi/theme.h"
@@ -19,6 +21,13 @@ void RegisterWorkspaceThemePrefs(user_prefs::PrefRegistrySyncable* registry);
 [[nodiscard]] bool SaveWorkspaceTheme(PrefService& prefs,
                                       const KrWorkspaceTheme& theme);
 void RemoveWorkspaceTheme(PrefService& prefs, KrSpaceId space);
+// A Space's own theme as text, or an empty one if it has none.
+[[nodiscard]] std::string WorkspaceThemeText(const PrefService& prefs,
+                                             KrSpaceId space);
+// Takes over themes that WorkspaceThemeText() made, in one write. A Space
+// without text loses its theme, and one whose text isn't valid keeps it.
+void ReplaceWorkspaceThemes(PrefService& prefs,
+                            const std::map<KrSpaceId, std::string>& texts);
 
 // Drafts belong to one window. Only a committed draft enters profile prefs;
 // other windows retain their own drafts until their editors are dismissed.

@@ -1159,7 +1159,10 @@ enum KrSuggestionFlags {
   KR_SUGGESTION_RICH_IMAGE = 1u << 3, /* larger suggestion image */
   /* Choosing it activates an already open tab; description is the action
      label shown at the row's end rather than after the contents. */
-  KR_SUGGESTION_TAB_SWITCH = 1u << 4
+  KR_SUGGESTION_TAB_SWITCH = 1u << 4,
+  /* Accepting it finishes the text, as a suggested "!w" does. The field stays
+   * open. Sent only while KR_ADDRESS_SHOWS_KEYWORDS is set. */
+  KR_SUGGESTION_COMPLETES = 1u << 5
 };
 
 enum KrSuggestionTextStyle {
@@ -1195,7 +1198,12 @@ typedef struct KrSuggestion {
 enum KrAddressFlags {
   KR_ADDRESS_OPEN = 1u << 0,
   KR_ADDRESS_FOCUSED = 1u << 1,
-  KR_ADDRESS_NEW_TAB = 1u << 2
+  KR_ADDRESS_NEW_TAB = 1u << 2,
+  /* The module shows the keyword of a KrAddressEdit. Without this flag the
+   * host leaves the field alone while a keyword is in use. */
+  KR_ADDRESS_SHOWS_KEYWORDS = 1u << 3,
+  /* The field shows a keyword now, so text holds only the words after it. */
+  KR_ADDRESS_KEYWORD = 1u << 4
 };
 typedef struct KrAddressState {
   size_t struct_size;
@@ -1237,6 +1245,11 @@ typedef struct KrAddressEdit {
   KrStr text;
   uint32_t selection_start;
   uint32_t selection_end;
+  /* Optional. The site that the words are searched on, picked with a keyword
+   * such as "!w". The module shows its icon and name in place of the search
+   * icon. An empty name means that no keyword is in use. */
+  KrStr keyword_name;
+  KrImageId keyword_icon; /* 0: draw a neutral one */
 } KrAddressEdit;
 
 enum KrAddressKey {
@@ -1247,7 +1260,10 @@ enum KrAddressKey {
   KR_ADDRESS_KEY_TAB,
   KR_ADDRESS_KEY_ESCAPE,
   KR_ADDRESS_KEY_DELETE_MATCH,
-  KR_ADDRESS_KEY_CONTROL
+  KR_ADDRESS_KEY_CONTROL,
+  /* Backspace at the start of a field that shows a keyword. The host drops the
+   * keyword and keeps the words. */
+  KR_ADDRESS_KEY_BACKSPACE
 };
 enum KrAddressKeyModifiers {
   KR_ADDRESS_KEY_SHIFT = 1u << 0,
@@ -1284,7 +1300,8 @@ enum KrSettingsSection {
   KR_SETTINGS_KEYBOARD_SHORTCUTS = 10,
   KR_SETTINGS_LINKS = 11,
   KR_SETTINGS_BROWSER_ICON = 12,
-  KR_SETTINGS_CONTAINERS = 13
+  KR_SETTINGS_CONTAINERS = 13,
+  KR_SETTINGS_SYNC = 14
 };
 
 /* Native settings: fixed semantic capabilities, never arbitrary pref names.
@@ -1302,7 +1319,9 @@ enum KrSettingsControl {
   KR_SETTINGS_RELEASE_NOTES,
   KR_SETTINGS_ARCHIVE_INACTIVE_TABS = 8,
   KR_SETTINGS_INBOX_PREVIEWS = 9,
-  KR_SETTINGS_LEGACY_INTERFACE = 10
+  KR_SETTINGS_LEGACY_INTERFACE = 10,
+  KR_SETTINGS_KRYPTON_SERVICES = 11,
+  KR_SETTINGS_BANGS = 12
 };
 enum KrBrowserSetting {
   KR_SETTING_STARTUP,
@@ -1310,7 +1329,9 @@ enum KrBrowserSetting {
   KR_SETTING_RELEASE_NOTES = 2, /* 0 off, 1 on */
   KR_SETTING_ARCHIVE_INACTIVE_TABS = 3,
   KR_SETTING_INBOX_PREVIEWS = 4,  /* 0 off, 1 on */
-  KR_SETTING_LEGACY_INTERFACE = 5 /* 0 off, 1 on; applies at the next start */
+  KR_SETTING_LEGACY_INTERFACE = 5, /* 0 off, 1 on; applies at the next start */
+  KR_SETTING_KRYPTON_SERVICES = 6, /* 0 off, 1 on */
+  KR_SETTING_BANGS = 7             /* 0 off, 1 on */
 };
 enum KrSettingsAction {
   KR_SETTINGS_ACTION_MAKE_DEFAULT,
@@ -1359,6 +1380,10 @@ typedef struct KrSettingsSnapshot {
   /* Optional. Whether the next start loads the legacy interface module. The
    * host offers KR_SETTINGS_ACTION_RESTART while another one is running. */
   bool legacy_interface;
+  /* Optional, valid with their bits in controls. Krypton services off turns
+   * bangs and sync off too, and keeps what the user chose for them. */
+  bool krypton_services;
+  bool bangs; /* the user's choice, also while the services are off */
 } KrSettingsSnapshot;
 typedef struct KrSettingsEdit {
   uint32_t struct_size;
@@ -1893,7 +1918,8 @@ typedef enum KrOnboardingStep {
   KR_ONBOARDING_STEP_SEARCH = 4,
   KR_ONBOARDING_STEP_PRIVACY = 5,
   KR_ONBOARDING_STEP_DEFAULT_BROWSER = 6,
-  KR_ONBOARDING_STEP_READY = 7
+  KR_ONBOARDING_STEP_READY = 7,
+  KR_ONBOARDING_STEP_SYNC = 8 /* optional; shown after IMPORT */
 } KrOnboardingStep;
 enum KrOnboardingFlags {
   KR_ONBOARDING_FIRST_RUN = 1u << 0 /* first window of a new profile */
@@ -1953,6 +1979,9 @@ typedef struct KrSearchEngine {
   KrStr name;
   KrStr keyword;
   KrImageId icon; /* 0: none */
+  /* Listed in the address field's own menu: built in or added by the user, and
+   * not merely noticed on a visited site. */
+  bool in_address_menu;
 } KrSearchEngine;
 typedef enum KrOnboardingOutcome {
   KR_ONBOARDING_COMPLETED = 0,
@@ -3113,6 +3142,116 @@ typedef struct KrFindAction {
 
 #endif /* KRYPTON_UI_ABI_FIND_H_ */
 
+/* abi/sync.h */
+#ifndef KRYPTON_UI_ABI_SYNC_H_
+#define KRYPTON_UI_ABI_SYNC_H_
+
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Sync through a folder that the user picks, such as one that a cloud drive
+ * keeps on all their devices. Everything in it is encrypted on the device. The
+ * host syncs and stores; the module shows the state and reports what the user
+ * asks for. Off until the user turns it on. */
+
+typedef enum KrSyncStatus {
+  KR_SYNC_OFF = 0,
+  KR_SYNC_SETTING_UP = 1, /* creating or joining, until it works or fails */
+  KR_SYNC_ON = 2,
+  KR_SYNC_STOPPED = 3 /* set up, but needs the user: see problem */
+} KrSyncStatus;
+
+enum KrSyncFlags {
+  /* This profile can sync. Otherwise the module offers no way to turn it on. */
+  KR_SYNC_AVAILABLE = 1u << 0,
+  /* Krypton services are off. The setup is kept, and nothing runs. */
+  KR_SYNC_SERVICES_OFF = 1u << 1,
+  KR_SYNC_BUSY = 1u << 2,
+  /* The chosen folder already holds synced data: offer JOIN, not CREATE. */
+  KR_SYNC_FOLDER_HAS_DATA = 1u << 3,
+  /* Nobody has saved a recovery key: offer to make one. */
+  KR_SYNC_NO_RECOVERY_KEY = 1u << 4
+};
+
+typedef enum KrSyncProblem {
+  KR_SYNC_NO_PROBLEM = 0,
+  KR_SYNC_FOLDER_MISSING = 1, /* tried again when it comes back */
+  KR_SYNC_FOLDER_DENIED = 2,  /* no permission, or the drive is full */
+  KR_SYNC_KEY_MISTYPED = 3,   /* not a recovery key: a typing mistake */
+  KR_SYNC_KEY_WRONG = 4,      /* a key of other data, or a replaced one */
+  KR_SYNC_REMOVED = 5,        /* another device removed this one */
+  KR_SYNC_DAMAGED = 6,        /* the data in the folder can't be trusted */
+  KR_SYNC_TOO_NEW = 7,        /* written by a newer version of Krypton */
+  KR_SYNC_FAILED = 8,
+  KR_SYNC_FILES_MISSING = 9 /* some files haven't arrived in the folder yet */
+} KrSyncProblem;
+
+enum KrSyncItems {
+  KR_SYNC_SETTINGS = 1u << 0,
+  KR_SYNC_SPACES = 1u << 1,
+  KR_SYNC_ESSENTIALS = 1u << 2
+};
+
+enum KrSyncDeviceFlags { KR_SYNC_THIS_DEVICE = 1u << 0 };
+
+typedef struct KrSyncDevice {
+  size_t struct_size;
+  KrStr id; /* opaque; names the device in KR_SYNC_REMOVE_DEVICE */
+  KrStr name;
+  uint32_t flags; /* KrSyncDeviceFlags */
+  uint32_t reserved;
+} KrSyncDevice;
+
+/* All strings and rows are borrowed for the call. */
+typedef struct KrSyncState {
+  size_t struct_size;
+  uint32_t status;      /* KrSyncStatus */
+  uint32_t flags;       /* KrSyncFlags */
+  uint32_t problem;     /* KrSyncProblem */
+  uint32_t items;       /* KrSyncItems that sync, or will once it is on */
+  KrStr folder;         /* the chosen folder, for display; empty before that */
+  int64_t synced_at_ms; /* Unix time of the last complete sync; 0 for none */
+  /* Only while the user has to save it: after CREATE and NEW_RECOVERY_KEY,
+   * until HIDE_RECOVERY_KEY. Never log, store or announce it. */
+  KrStr recovery_key;
+  const KrSyncDevice* devices; /* this device first, then by name */
+  size_t device_count;
+  size_t device_size; /* stride of devices */
+} KrSyncState;
+
+typedef enum KrSyncCommand {
+  KR_SYNC_CHOOSE_FOLDER = 0, /* the host shows the system's folder picker */
+  KR_SYNC_CREATE = 1,        /* items: what to sync */
+  KR_SYNC_JOIN = 2,          /* items, and text: the recovery key */
+  KR_SYNC_NOW = 3,
+  /* This device stops syncing. Its data and the folder stay as they are. */
+  KR_SYNC_TURN_OFF = 4,
+  KR_SYNC_SET_ITEMS = 5,
+  KR_SYNC_REMOVE_DEVICE = 6, /* text: the device's id */
+  /* The old key works until HIDE_RECOVERY_KEY says that the new one is saved.
+   */
+  KR_SYNC_NEW_RECOVERY_KEY = 7,
+  KR_SYNC_COPY_RECOVERY_KEY = 8,  /* kept out of the clipboard history */
+  KR_SYNC_SAVE_RECOVERY_KEY = 9,  /* the host asks where to save the file */
+  KR_SYNC_HIDE_RECOVERY_KEY = 10, /* the user has saved it */
+  KR_SYNC_OPEN_FOLDER = 11
+} KrSyncCommand;
+
+typedef struct KrSyncAction {
+  size_t struct_size;
+  uint32_t command; /* KrSyncCommand */
+  uint32_t items;   /* KrSyncItems: CREATE, JOIN and SET_ITEMS */
+  KrStr text;       /* JOIN and REMOVE_DEVICE; never log it */
+} KrSyncAction;
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
+
+#endif /* KRYPTON_UI_ABI_SYNC_H_ */
+
 /* abi/host.h */
 #ifndef KRYPTON_UI_ABI_HOST_H_
 #define KRYPTON_UI_ABI_HOST_H_
@@ -3138,6 +3277,7 @@ struct KrRoutingRule;
 struct KrSettingsEdit;
 struct KrShellMetrics;
 struct KrSpace;
+struct KrSyncAction;
 struct KrWindowBackdrop;
 struct KrWorkspaceTheme;
 
@@ -3287,6 +3427,8 @@ typedef struct KrBrowser {
   /* Opens the Windows default-apps flow. Push the resulting state when the
    * window is reactivated; never poll. */
   KrResult (*request_default_browser)(void* self);
+  /* From Settings, onboarding or the address field's engine menu. The host
+   * lists the suggestions for typed text again. */
   KrResult (*set_default_search_engine)(void* self, KrSearchEngineId engine);
   /* Sent exactly once for each shown onboarding. The host records completion
    * and decides whether CLOSED counts as seen. */
@@ -3552,6 +3694,13 @@ typedef struct KrBrowser {
                                      KrSpaceId space,
                                      KrProfileId profile,
                                      KrStr id);
+  /* Optional. The sync settings came on screen, or went away. While they are
+   * on screen, the host publishes through the UI table's set_sync_state: once
+   * after this callback returns, and again on every change. */
+  void (*observe_sync)(void* self, bool visible);
+  /* Required with observe_sync. Copy the action before returning, and act after
+   * that. The outcome arrives as a new state. */
+  KrResult (*sync_action)(void* self, const struct KrSyncAction* action);
 } KrBrowser;
 
 #ifdef __cplusplus
@@ -3615,6 +3764,7 @@ struct KrSitePermission;
 struct KrSpace;
 struct KrSpaceProfile;
 struct KrSuggestion;
+struct KrSyncState;
 struct KrTheme;
 struct KrWindowState;
 struct KrWorkspaceTheme;
@@ -3791,6 +3941,7 @@ typedef struct KrShellUI {
   KrResult (*set_default_browser_state)(
       void* self,
       const struct KrDefaultBrowserState* state);
+  /* Sent while Settings, onboarding or the address field is open. */
   KrResult (*upsert_search_engine)(void* self,
                                    const struct KrSearchEngine* engine);
   KrResult (*remove_search_engine)(void* self, KrSearchEngineId id);
@@ -4056,6 +4207,8 @@ typedef struct KrShellUI {
   KrResult (*set_library_media_preview)(void* self,
                                         KrLibraryItemId item,
                                         KrImageId image);
+  /* Optional. Replaces the state that the sync settings show. */
+  KrResult (*set_sync_state)(void* self, const struct KrSyncState* state);
 } KrShellUI;
 
 typedef struct KrCreateParams {

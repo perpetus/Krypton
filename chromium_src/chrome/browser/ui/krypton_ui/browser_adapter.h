@@ -381,6 +381,7 @@ class BrowserAdapter final : public TabStripModelObserver,
   void Activate(KrTabId id);
   void CloseTab(KrTabId id);
   void RenameTab(KrTabId id, std::string title);
+  void SaveTabTitle(tabs::TabInterface& tab, const std::string& title);
   void ResetPinnedTab(KrTabId id);
   void PromoteQuickWindow();
   void PromoteQuickWindowToSpace(KrSpaceId space);
@@ -555,6 +556,9 @@ class BrowserAdapter final : public TabStripModelObserver,
   KrSpaceId new_tab_space_ = 0;
   uint64_t new_essential_ = 0;
   bool restoring_essentials_ = false;
+  // The names that the catalog gave its Essentials when this window last saw
+  // it.
+  std::map<uint64_t, std::string> essential_titles_;
   base::flat_map<KrTabId, std::unique_ptr<Tab>> tabs_;
   base::flat_map<KrActionId, std::unique_ptr<Action>> actions_;
   std::vector<KrAction> action_views_;

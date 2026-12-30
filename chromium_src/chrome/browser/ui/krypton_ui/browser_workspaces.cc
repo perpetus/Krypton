@@ -421,7 +421,8 @@ void BrowserAdapter::SetEssential(tabs::TabInterface& tab, bool enabled) {
     // catalog in this window and other windows belonging to the profile.
     AssignEssential(tab, next);
     const auto saved =
-        SaveEssential(prefs, 0, tab.GetContents()->GetVisibleURL().spec());
+        SaveEssential(prefs, 0, tab.GetContents()->GetVisibleURL().spec(),
+                      CustomTitleForTab(tab.GetContents()));
     if (!saved) {
       AssignEssential(tab, 0);
     }
@@ -454,6 +455,11 @@ void BrowserAdapter::OnEssentialsChanged() {
   const base::AutoReset<bool> restoring(&restoring_essentials_, true);
   menus_->CloseAll();
   const auto catalog = ReadEssentials(*browser_->GetProfile()->GetPrefs());
+  std::map<uint64_t, std::string> titles;
+  for (const auto& entry : catalog.items) {
+    titles.emplace(entry.id, entry.custom_title);
+  }
+  const auto known_titles = std::exchange(essential_titles_, std::move(titles));
   std::vector<uint64_t> present;
   for (auto* tab : *browser_->GetTabStripModel()) {
     const auto id = EssentialForTab(tab->GetContents());
@@ -468,6 +474,13 @@ void BrowserAdapter::OnEssentialsChanged() {
       PublishTab(*tab);
     } else {
       present.push_back(id);
+      // Another window or device gave it a new name.
+      const auto known = known_titles.find(id);
+      const std::string& title = essential_titles_.at(id);
+      if (known != known_titles.end() && known->second != title &&
+          CustomTitleForTab(tab->GetContents()) != title) {
+        SaveTabTitle(*tab, title);
+      }
     }
   }
   for (const auto& entry : catalog.items) {

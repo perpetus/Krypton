@@ -20,7 +20,8 @@ typedef enum KrOnboardingStep {
   KR_ONBOARDING_STEP_SEARCH = 4,
   KR_ONBOARDING_STEP_PRIVACY = 5,
   KR_ONBOARDING_STEP_DEFAULT_BROWSER = 6,
-  KR_ONBOARDING_STEP_READY = 7
+  KR_ONBOARDING_STEP_READY = 7,
+  KR_ONBOARDING_STEP_SYNC = 8 /* optional; shown after IMPORT */
 } KrOnboardingStep;
 enum KrOnboardingFlags {
   KR_ONBOARDING_FIRST_RUN = 1u << 0 /* first window of a new profile */
@@ -80,6 +81,9 @@ typedef struct KrSearchEngine {
   KrStr name;
   KrStr keyword;
   KrImageId icon; /* 0: none */
+  /* Listed in the address field's own menu: built in or added by the user, and
+   * not merely noticed on a visited site. */
+  bool in_address_menu;
 } KrSearchEngine;
 typedef enum KrOnboardingOutcome {
   KR_ONBOARDING_COMPLETED = 0,

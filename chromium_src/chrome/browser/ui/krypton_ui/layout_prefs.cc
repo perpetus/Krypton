@@ -9,6 +9,7 @@
 #include "build/build_config.h"
 #include "chrome/browser/ui/krypton_ui/essential_prefs.h"
 #include "chrome/browser/ui/krypton_ui/interface_theme.h"
+#include "chrome/browser/ui/krypton_ui/sync/sync_prefs.h"
 #include "chrome/browser/ui/krypton_ui/workspace_prefs.h"
 #include "components/pref_registry/pref_registry_syncable.h"
 #include "components/prefs/pref_service.h"
@@ -37,6 +38,7 @@ void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry) {
   RegisterEssentialPrefs(registry);
   RegisterAppearanceProfilePrefs(registry);
   RegisterInterfaceThemePref(*registry);
+  RegisterSyncPrefs(*registry);
   registry->RegisterListPref(kExtensionOrderPref);
   registry->RegisterBooleanPref(kLibraryMediaEnabledPref, false);
   registry->RegisterBooleanPref(kQuickWindowIntroDismissedPref, false);

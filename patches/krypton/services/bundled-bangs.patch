@@ -1,0 +1,446 @@
+Ship the list of !bang shortcuts with the browser.
+
+Helium downloads the list from its services whenever the browser starts. Krypton
+includes its own list (chromium_src/third_party/krypton_bangs), so bangs work at
+once and offline, and nobody learns that a browser started. The list is read
+once for all profiles, on a background thread after startup.
+
+Bangs still follow the "Krypton services" switch and their own. They no longer
+need the consent for contacting services, because nothing is contacted.
+
+ForEachBang lets the address field suggest bangs without creating an engine for
+each of them.
+
+--- a/chrome/chrome_paks.gni
++++ b/chrome/chrome_paks.gni
+@@ -157,6 +157,7 @@
+       "$root_gen_dir/third_party/blink/public/resources/blink_resources.pak",
+       "$root_gen_dir/third_party/blink/public/resources/inspector_overlay_resources.pak",
+       "$root_gen_dir/third_party/blink/public/strings/permission_element_generated_strings.pak",
++      "$root_gen_dir/third_party/krypton_bangs/krypton_bangs_resources.pak",
+       "$root_gen_dir/third_party/krypton_documents/krypton_documents_resources.pak",
+       "$root_gen_dir/third_party/ublock/resources/ublock_resources.pak",
+       "$root_gen_dir/ui/resources/ui_lottie_resources.pak",
+@@ -196,6 +197,7 @@
+       "//third_party/blink/public:devtools_inspector_resources",
+       "//third_party/blink/public:resources",
+       "//third_party/blink/public/strings:permission_element_generated_strings",
++      "//third_party/krypton_bangs:resources",
+       "//third_party/krypton_documents:resources",
+       "//third_party/ublock",
+       "//ui/resources:ui_lottie_resources_grd",
+--- a/components/helium_services/helium_services_helpers.cc
++++ b/components/helium_services/helium_services_helpers.cc
+@@ -93,8 +93,10 @@
+             prefs.GetBoolean(prefs::kHeliumSpellcheckEnabled);
+ }
+ 
++// Krypton: the list ships with the browser. Nothing is fetched, so this doesn't
++// need the consent that ShouldAccessServices asks for.
+ bool ShouldFetchBangs(const PrefService& prefs) {
+-    return ShouldAccessServices(prefs) &&
++    return prefs.GetBoolean(prefs::kHeliumServicesEnabled) &&
+             prefs.GetBoolean(prefs::kHeliumBangsEnabled);
+ }
+ 
+--- a/components/search_engines/BUILD.gn
++++ b/components/search_engines/BUILD.gn
+@@ -127,6 +127,7 @@
+     "//sql",
+     "//third_party/lens_server_proto:lens_overlay_proto",
+     "//third_party/metrics_proto",
++    "//third_party/krypton_bangs:resources",
+     "//third_party/omnibox_proto",
+     "//ui/base",
+     "//ui/gfx",
+--- a/components/search_engines/DEPS
++++ b/components/search_engines/DEPS
+@@ -33,6 +33,7 @@
+   "+services/preferences/tracked",
+   "+sql",
+   "+ui/resources",
++  "+third_party/krypton_bangs",
+   "+third_party/metrics_proto",
+   "+third_party/omnibox_proto",
+   "+third_party/lens_server_proto",
+--- a/components/search_engines/template_url_bang_manager.cc
++++ b/components/search_engines/template_url_bang_manager.cc
+@@ -4,63 +4,32 @@
+ 
+ #include "components/search_engines/template_url_bang_manager.h"
+ 
+-#include <map>
++#include <string>
+ #include <utility>
+ 
++#include "base/check.h"
+ #include "base/functional/bind.h"
+ #include "base/json/json_reader.h"
+ #include "base/no_destructor.h"
+ #include "base/task/thread_pool.h"
+ #include "components/helium_services/helium_services_helpers.h"
+-#include "net/http/http_status_code.h"
+-#include "services/network/public/cpp/resource_request.h"
+-#include "services/network/public/cpp/simple_url_loader.h"
+-#include "services/network/public/mojom/url_response_head.mojom.h"
++#include "third_party/krypton_bangs/grit/krypton_bangs_resources.h"
++#include "ui/base/resource/resource_bundle.h"
+ #include "url/gurl.h"
+ 
+ namespace Bangs {
+ namespace {
+ 
+-constexpr net::BackoffEntry::Policy kRetryPolicy = {
+-    0,       // Don't ignore initial errors.
+-    5000,    // Start with a five-second delay.
+-    2.0,     // Double the delay after each failure.
+-    0.2,     // Jitter retries across clients.
+-    300000,  // Cap delays at five minutes.
+-    -1,      // Never discard failure history.
+-    false,
+-};
+-
+-constexpr net::NetworkTrafficAnnotationTag kCustomizationDocumentNetworkTag =
+-    net::DefineNetworkTrafficAnnotation("native_bangs",
+-                                        R"(
+-        semantics {
+-            sender: "Native bang loader"
+-            description:
+-            "Get data for native bangs."
+-            trigger:
+-            "Triggered when the browser is opened. "
+-            data: "None."
+-            destination: GOOGLE_OWNED_SERVICE
+-        }
+-        policy {
+-            cookies_allowed: NO
+-        })");
+-
+-BangManager::Result ParseManifest(const std::string& manifest) {
+-  auto parsed = base::JSONReader::ReadAndReturnValueWithError(
+-      manifest, base::JSON_ALLOW_COMMENTS | base::JSON_ALLOW_TRAILING_COMMAS);
+-  if (!parsed.has_value()) {
+-    LOG(ERROR) << parsed.error().message;
+-    return nullptr;
+-  }
+-  if (!parsed->is_list()) {
+-    LOG(ERROR) << "received invalid bang data - not an array";
+-    return nullptr;
+-  }
++BangManager::Result ReadBundledList() {
++  // The licence of the list is a comment at its start.
++  const auto list = base::JSONReader::ReadList(
++      ui::ResourceBundle::GetSharedInstance().LoadDataResourceString(
++          IDR_KRYPTON_BANGS_JSON),
++      base::JSON_ALLOW_COMMENTS);
++  CHECK(list);
+ 
+   std::vector<Bang> bangs;
+-  for (const auto& value : parsed->GetList()) {
++  for (const auto& value : *list) {
+     const auto* dict = value.GetIfDict();
+     if (!dict) {
+       continue;
+@@ -88,81 +57,42 @@
+   return base::MakeRefCounted<Catalogue>(std::move(bangs));
+ }
+ 
+-class BangCache {
++// One copy for all profiles, read when the first of them asks.
++class BundledList {
+  public:
+   using Completion = base::OnceCallback<void(const BangManager::Result&)>;
+ 
+-  static BangCache& GetInstance() {
+-    static base::NoDestructor<BangCache> cache;
+-    return *cache;
++  static BundledList& GetInstance() {
++    static base::NoDestructor<BundledList> list;
++    return *list;
+   }
+ 
+-  void Load(const GURL& url,
+-            network::SharedURLLoaderFactory* factory,
+-            Completion callback) {
+-    auto& entry = entries_[url];
+-    if (entry.bangs) {
+-      std::move(callback).Run(entry.bangs);
++  void Get(Completion callback) {
++    if (list_) {
++      std::move(callback).Run(list_);
+       return;
+     }
+-    entry.callbacks.push_back(std::move(callback));
+-    if (entry.loader) {
++    callbacks_.push_back(std::move(callback));
++    if (callbacks_.size() > 1) {
+       return;
+     }
+-
+-    auto request = std::make_unique<network::ResourceRequest>();
+-    request->url = url;
+-    request->credentials_mode = network::mojom::CredentialsMode::kOmit;
+-    request->headers.SetHeader("Accept", "application/json");
+-    entry.loader = network::SimpleURLLoader::Create(
+-        std::move(request), kCustomizationDocumentNetworkTag);
+-    entry.loader->SetTimeoutDuration(base::Seconds(30));
+-    entry.loader->DownloadToString(
+-        factory,
+-        base::BindOnce(&BangCache::OnComplete, base::Unretained(this), url),
+-        5'000'000 /* 5 MB */);
++    // This waits until the browser has started.
++    base::ThreadPool::PostTaskAndReplyWithResult(
++        FROM_HERE, {base::MayBlock(), base::TaskPriority::BEST_EFFORT},
++        base::BindOnce(&ReadBundledList),
++        base::BindOnce(&BundledList::OnRead, base::Unretained(this)));
+   }
+ 
+  private:
+-  struct Entry {
+-    BangManager::Result bangs;
+-    std::unique_ptr<network::SimpleURLLoader> loader;
+-    std::vector<Completion> callbacks;
+-  };
+-
+-  void OnComplete(const GURL& url, std::optional<std::string> response_body) {
+-    auto& entry = entries_.at(url);
+-    int response_code = -1;
+-    std::string mime_type;
+-    if (entry.loader->ResponseInfo() && entry.loader->ResponseInfo()->headers) {
+-      response_code = entry.loader->ResponseInfo()->headers->response_code();
+-      entry.loader->ResponseInfo()->headers->GetMimeType(&mime_type);
+-    }
+-    if (response_body && response_code == net::HTTP_OK &&
+-        mime_type == "application/json") {
+-      base::ThreadPool::PostTaskAndReplyWithResult(
+-          FROM_HERE, {base::TaskPriority::USER_VISIBLE},
+-          base::BindOnce(&ParseManifest, std::move(*response_body)),
+-          base::BindOnce(&BangCache::OnParsed, base::Unretained(this), url));
+-      return;
+-    } else {
+-      LOG(ERROR) << "Fetching bangs failed: response code = " << response_code;
+-    }
+-
+-    OnParsed(url, nullptr);
+-  }
+-
+-  void OnParsed(const GURL& url, BangManager::Result bangs) {
+-    auto& entry = entries_.at(url);
+-    entry.bangs = std::move(bangs);
+-    entry.loader.reset();
+-    auto callbacks = std::move(entry.callbacks);
+-    for (auto& callback : callbacks) {
+-      std::move(callback).Run(entry.bangs);
++  void OnRead(BangManager::Result list) {
++    list_ = std::move(list);
++    for (auto& callback : std::exchange(callbacks_, {})) {
++      std::move(callback).Run(list_);
+     }
+   }
+ 
+-  std::map<GURL, Entry> entries_;
++  BangManager::Result list_;
++  std::vector<Completion> callbacks_;
+ };
+ 
+ }  // namespace
+@@ -170,46 +100,24 @@
+ Catalogue::Catalogue(std::vector<Bang> entries) : entries(std::move(entries)) {}
+ Catalogue::~Catalogue() = default;
+ 
+-BangManager::BangManager(
+-    PrefService& prefs,
+-    scoped_refptr<network::SharedURLLoaderFactory> url_loader_factory)
+-    : prefs_(prefs),
+-      url_loader_factory_(std::move(url_loader_factory)),
+-      backoff_(&kRetryPolicy) {}
++BangManager::BangManager(PrefService& prefs) : prefs_(prefs) {}
+ 
+ BangManager::~BangManager() = default;
+ 
+ void BangManager::LoadBangs(Callback callback) {
+-  retry_timer_.Stop();
+   weak_ptr_factory_.InvalidateWeakPtrs();
+-  backoff_.Reset();
+-  callback_ = std::move(callback);
+-
+   if (!helium::ShouldFetchBangs(*prefs_)) {
+-    OnBangsLoaded(base::MakeRefCounted<Catalogue>(std::vector<Bang>()));
++    std::move(callback).Run(
++        base::MakeRefCounted<Catalogue>(std::vector<Bang>()));
+     return;
+   }
+-
+-  StartFetch();
++  BundledList::GetInstance().Get(
++      base::BindOnce(&BangManager::OnBangsRead, weak_ptr_factory_.GetWeakPtr(),
++                     std::move(callback)));
+ }
+ 
+-void BangManager::StartFetch() {
+-  BangCache::GetInstance().Load(
+-      helium::GetServicesBaseURL(*prefs_).Resolve("/bangs.json"),
+-      url_loader_factory_.get(),
+-      base::BindOnce(&BangManager::OnBangsLoaded,
+-                     weak_ptr_factory_.GetWeakPtr()));
+-}
+-
+-void BangManager::OnBangsLoaded(const Result& result) {
+-  backoff_.InformOfRequest(!!result);
+-  if (!result && helium::ShouldFetchBangs(*prefs_)) {
+-    retry_timer_.Start(FROM_HERE, backoff_.GetTimeUntilRelease(), this,
+-                       &BangManager::StartFetch);
+-  }
+-  // Update retry state before notifying callers, which may reload.
+-  auto callback = callback_;
+-  callback.Run(result);
++void BangManager::OnBangsRead(Callback callback, const Result& result) {
++  std::move(callback).Run(result);
+ }
+ 
+ }  // namespace Bangs
+--- a/components/search_engines/template_url_bang_manager.h
++++ b/components/search_engines/template_url_bang_manager.h
+@@ -5,20 +5,14 @@
+ #ifndef COMPONENTS_SEARCH_ENGINES_TEMPLATE_URL_BANG_MANAGER_H_
+ #define COMPONENTS_SEARCH_ENGINES_TEMPLATE_URL_BANG_MANAGER_H_
+ 
+-#include <memory>
+-#include <optional>
+-#include <string>
+ #include <vector>
+ 
+ #include "base/functional/callback.h"
+ #include "base/memory/raw_ref.h"
+ #include "base/memory/ref_counted.h"
+ #include "base/memory/weak_ptr.h"
+-#include "base/timer/timer.h"
+ #include "components/prefs/pref_service.h"
+ #include "components/search_engines/template_url_bang.h"
+-#include "net/base/backoff_entry.h"
+-#include "services/network/public/cpp/shared_url_loader_factory.h"
+ 
+ namespace Bangs {
+ 
+@@ -32,32 +26,26 @@
+   ~Catalogue();
+ };
+ 
+-// Loads shared catalogue data using one profile's settings and retry policy.
+-// TemplateURLService owns the installed entries.
++// Gives one profile the list that ships with the browser. Nothing is
++// downloaded. TemplateURLService owns the installed entries.
+ class BangManager {
+  public:
+   using Result = scoped_refptr<const Catalogue>;
+-  using Callback = base::RepeatingCallback<void(const Result&)>;
++  using Callback = base::OnceCallback<void(const Result&)>;
+ 
+-  BangManager(
+-      PrefService& prefs,
+-      scoped_refptr<network::SharedURLLoaderFactory> url_loader_factory);
++  explicit BangManager(PrefService& prefs);
+   ~BangManager();
+   BangManager(const BangManager&) = delete;
+   BangManager& operator=(const BangManager&) = delete;
+ 
+-  // Reports the catalogue or nullptr on failure. Retries failed network loads.
++  // Reports the list, or an empty one while the user has bangs turned off.
++  // A later call replaces this one.
+   void LoadBangs(Callback callback);
+ 
+  private:
+-  void StartFetch();
+-  void OnBangsLoaded(const Result& result);
++  void OnBangsRead(Callback callback, const Result& result);
+ 
+   const raw_ref<PrefService> prefs_;
+-  scoped_refptr<network::SharedURLLoaderFactory> url_loader_factory_;
+-  Callback callback_;
+-  net::BackoffEntry backoff_;
+-  base::OneShotTimer retry_timer_;
+   base::WeakPtrFactory<BangManager> weak_ptr_factory_{this};
+ };
+ 
+--- a/components/search_engines/template_url_service.cc
++++ b/components/search_engines/template_url_service.cc
+@@ -612,9 +612,7 @@
+       should_autocollect_(true),
+       search_terms_data_(std::move(search_terms_data)),
+       web_data_service_(web_data_service),
+-      bang_manager_(
+-          std::make_unique<Bangs::BangManager>(prefs,
+-                                               std::move(url_loader_factory))),
++      bang_manager_(std::make_unique<Bangs::BangManager>(prefs)),
+       client_(std::move(client)),
+       dsp_change_callback_(dsp_change_callback),
+       pre_loading_providers_(std::make_unique<PreLoadingProviders>()),
+@@ -830,6 +828,19 @@
+       if (TemplateURL* bang = CreateBang((*bangs)[i]->second)) {
+         turls->push_back(bang);
+       }
++    }
++  }
++}
++
++void TemplateURLService::ForEachBang(
++    base::FunctionRef<void(const std::u16string&, const Bangs::Bang&)> visit)
++    const {
++  if (!bang_index_) {
++    return;
++  }
++  for (const auto& [keyword, id] : bang_index_->keywords) {
++    if (bang_free_at_index_[id] && bang_index_->replaceable[id]) {
++      visit(keyword, bang_index_->catalogue->entries[id]);
+     }
+   }
+ }
+--- a/components/search_engines/template_url_service.h
++++ b/components/search_engines/template_url_service.h
+@@ -17,6 +17,7 @@
+ #include "base/callback_list.h"
+ #include "base/functional/callback.h"
+ #include "base/functional/callback_forward.h"
++#include "base/functional/function_ref.h"
+ #include "base/gtest_prod_util.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/memory/raw_ref.h"
+@@ -45,6 +46,7 @@
+ #endif
+ 
+ namespace Bangs {
++struct Bang;
+ class BangManager;
+ class Catalogue;
+ }  // namespace Bangs
+@@ -238,6 +240,12 @@
+   void AddMatchingKeywordsAndBangs(const std::u16string& prefix,
+                                    bool supports_replacement_only,
+                                    TemplateURLVector* turls);
++
++  // Runs `visit` with the keyword and the entry of every bang that takes search
++  // terms and whose keyword no other engine had. Creates no TemplateURLs.
++  void ForEachBang(
++      base::FunctionRef<void(const std::u16string&, const Bangs::Bang&)> visit)
++      const;
+ 
+   // Looks up `keyword` and returns the best `TemplateURL` for it. Returns
+   // `nullptr` if the keyword was not found. The caller should not try to delete
+--- a/tools/gritsettings/resource_ids.spec
++++ b/tools/gritsettings/resource_ids.spec
+@@ -1819,9 +1819,14 @@
+     "includes": [12000],
+   },
+ 
++  "third_party/krypton_bangs/krypton_bangs_resources.grd": {
++    "META": {"sizes": {"includes": [10]}},
++    "includes": [12700],
++  },
++
+   "<(SHARED_INTERMEDIATE_DIR)/THIS_IS_A_PLACEHOLDER.grd": {
+     "META": {"sizes": {"includes": [100]}},
+-    "includes": [12700],
++    "includes": [12720],
+   },
+ 
+   # END "everything else" section.

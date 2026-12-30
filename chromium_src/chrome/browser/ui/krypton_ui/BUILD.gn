@@ -70,6 +70,12 @@ buildflag_header("buildflags") {
   flags = [ "ENABLE_KRYPTON_UI=$krypton_ui_enabled" ]
 }
 
+# Keep the sync flag separate from the general UI flag.
+buildflag_header("sync_buildflags") {
+  header = "sync_buildflags.h"
+  flags = [ "KRYPTON_HAS_SYNC=$krypton_ui_has_sync" ]
+}
+
 config("abi_config") {
   include_dirs = [ "include" ]
 }
@@ -360,6 +366,8 @@ source_set("workspace_models") {
     "local_model_prefs.h",
     "site_customization.h",
     "site_customization_prefs.cc",
+    "sync/sync_prefs.cc",
+    "sync/sync_prefs.h",
     "tab_archive_prefs.h",
     "workspace_container_prefs.cc",
     "workspace_container_prefs.h",
@@ -534,6 +542,10 @@ if (krypton_ui_enabled && krypton_ui_has_runtime) {
       "//krypton_translate_runtime/krypton_translate.dll",
       "//krypton_translate_runtime/krypton_translation_manifest.json",
     ]
+
+    if (krypton_ui_has_sync) {
+      sources += [ "//krypton_sync_runtime/krypton_sync.dll" ]
+    }
     outputs = [ "$root_out_dir/{{source_file_part}}" ]
   }
 
@@ -646,12 +658,14 @@ source_set("native_headers") {
       "new_tab_position.h",
       "problem_dialogs.h",
       "quick_window.h",
+      "search_engine_list.h",
       "shortcut_settings.h",
       "sidebar_downloads.h",
       "sidebar_library.h",
       "sidebar_media.h",
       "sidebar_services.h",
       "site_customization.h",
+      "site_icons.h",
       "site_info_menu.h",
       "site_permission_menu.h",
       "site_permissions.h",
@@ -732,8 +746,12 @@ source_set("native_windows") {
   public_deps = [ ":native_headers" ]
   if (krypton_ui_enabled) {
     sources = [
+      "address_keyword.cc",
+      "address_keyword.h",
       "agent_panel.cc",
       "agent_panel.h",
+      "bang_suggestions.cc",
+      "bang_suggestions.h",
       "browser_adapter.cc",
       "browser_containers.cc",
       "browser_containers.h",
@@ -813,12 +831,14 @@ source_set("native_windows") {
       "problem_store.cc",
       "problem_store.h",
       "quick_window.cc",
+      "search_engine_list.cc",
       "shortcut_settings.cc",
       "sidebar_downloads.cc",
       "sidebar_library.cc",
       "sidebar_media.cc",
       "sidebar_services.cc",
       "site_customization.cc",
+      "site_icons.cc",
       "site_info_menu.cc",
       "site_permission_menu.cc",
       "site_permissions.cc",
@@ -848,6 +868,26 @@ source_set("native_windows") {
       "split_pane_handle.h",
       "start_window_handoff.h",
       "start_window_recorder.h",
+      "sync/krypton_sync.h",
+      "sync/sync_data.cc",
+      "sync/sync_data.h",
+      "sync/sync_journal.cc",
+      "sync/sync_journal.h",
+      "sync/sync_mirror.cc",
+      "sync/sync_mirror.h",
+      "sync/sync_module.cc",
+      "sync/sync_module.h",
+      "sync/sync_page.cc",
+      "sync/sync_page.h",
+      "sync/sync_service.cc",
+      "sync/sync_service.h",
+      "sync/sync_settings.cc",
+      "sync/sync_settings.h",
+      "sync/sync_types.h",
+      "sync/sync_values.cc",
+      "sync/sync_values.h",
+      "sync/sync_worker.cc",
+      "sync/sync_worker.h",
       "tab_archive.cc",
       "tab_archive.h",
       "tab_commands.cc",
@@ -870,6 +910,7 @@ source_set("native_windows") {
       ":document_webui",
       ":embed_url_rules",
       ":native_headers",
+      ":sync_buildflags",
       ":tab_archive_history_header",
       ":tab_archive_store",
       "//base",
@@ -1118,6 +1159,8 @@ source_set("native_windows") {
       "//components/krypton_privacy_features",
       "//components/language/core/browser",
       "//components/metrics:metrics_pref_names",
+      "//components/os_crypt/async/browser",
+      "//components/os_crypt/async/common",
       "//components/performance_manager",
       "//components/permissions",
       "//components/prefs",
@@ -1159,6 +1202,7 @@ source_set("native_windows") {
       "//skia",
       "//third_party/blink/public/common:headers",
       "//third_party/blink/public/mojom/krypton_top_edge",
+      "//third_party/leveldatabase",
       "//third_party/re2",
       "//ui/accessibility",
       "//ui/accessibility:ax_base",

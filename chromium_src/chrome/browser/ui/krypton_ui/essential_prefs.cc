@@ -26,6 +26,7 @@ void Write(PrefService& prefs, const EssentialCatalog& catalog) {
     base::DictValue value;
     value.Set("id", base::NumberToString(item.id));
     value.Set("url", item.url);
+    value.Set("home", item.home);
     if (!item.custom_title.empty()) {
       value.Set("custom_title", item.custom_title);
     }
@@ -56,12 +57,13 @@ EssentialCatalog ReadEssentials(const PrefService& prefs) {
     highest = std::max(highest, id);
     const auto* url = row->FindString("url");
     if (id && url && GURL(*url).is_valid() &&
-        std::ranges::none_of(catalog.items,
-                             [id](const auto& item) { return item.id == id; }))
-      catalog.items.push_back({id, *url,
-                               row->FindString("custom_title")
-                                   ? *row->FindString("custom_title")
-                                   : std::string()});
+        std::ranges::none_of(
+            catalog.items, [id](const auto& item) { return item.id == id; })) {
+      const auto* title = row->FindString("custom_title");
+      const auto* home = row->FindString("home");
+      catalog.items.push_back({id, *url, title ? *title : std::string(),
+                               home && GURL(*home).is_valid() ? *home : *url});
+    }
   }
   if (highest == std::numeric_limits<uint64_t>::max())
     catalog.next_id = 0;
@@ -94,7 +96,7 @@ std::optional<uint64_t> SaveEssential(PrefService& prefs,
       return std::nullopt;
     catalog.next_id = id == std::numeric_limits<uint64_t>::max() ? 0 : id + 1;
     catalog.items.push_back(
-        {id, std::move(url), std::move(custom_title).value_or(std::string())});
+        {id, url, std::move(custom_title).value_or(std::string()), url});
   }
   Write(prefs, catalog);
   return id;
@@ -127,5 +129,16 @@ bool ReorderEssentials(PrefService& prefs, std::span<const uint64_t> order) {
   catalog.items = std::move(reordered);
   Write(prefs, catalog);
   return true;
+}
+void ReplaceEssentials(PrefService& prefs, std::vector<Essential> items) {
+  auto catalog = ReadEssentials(prefs);
+  for (const auto& item : items) {
+    if (catalog.next_id && item.id >= catalog.next_id) {
+      catalog.next_id =
+          item.id == std::numeric_limits<uint64_t>::max() ? 0 : item.id + 1;
+    }
+  }
+  catalog.items = std::move(items);
+  Write(prefs, catalog);
 }
 }  // namespace krypton_ui

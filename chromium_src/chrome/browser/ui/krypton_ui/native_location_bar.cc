@@ -16,6 +16,7 @@
 #include "base/location.h"
 #include "base/numerics/safe_conversions.h"
 #include "base/scoped_observation.h"
+#include "base/strings/strcat.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
@@ -24,9 +25,12 @@
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/bubble_anchor_util.h"
 #include "chrome/browser/ui/color/chrome_color_id.h"
+#include "chrome/browser/ui/krypton_ui/address_keyword.h"
+#include "chrome/browser/ui/krypton_ui/bang_suggestions.h"
 #include "chrome/browser/ui/krypton_ui/command_bar_entry.h"
 #include "chrome/browser/ui/krypton_ui/control_anchors.h"
 #include "chrome/browser/ui/krypton_ui/privacy_features_bridge.h"
+#include "chrome/browser/ui/krypton_ui/site_icons.h"
 #include "chrome/browser/ui/krypton_ui/window_session.h"
 #include "chrome/browser/ui/omnibox/chrome_omnibox_client.h"
 #include "chrome/browser/ui/omnibox/omnibox_controller.h"
@@ -45,6 +49,7 @@
 #include "components/omnibox/browser/location_bar_model.h"
 #include "components/omnibox/browser/searchbox_utils.h"
 #include "components/search_engines/template_url.h"
+#include "components/search_engines/template_url_service.h"
 #include "components/strings/grit/components_strings.h"
 #include "components/tabs/public/tab_interface.h"
 #include "components/url_formatter/url_formatter.h"
@@ -172,6 +177,8 @@ struct NativeLocationBar::Snapshot {
   searchbox::AutocompleteSnapshot autocomplete;
   std::vector<size_t> source_indices;
   std::vector<CommandBarEntry> commands;
+  // The rows are `commands` alone.
+  bool own_rows = false;
   std::vector<KrImageId> image_leases;
   base::RepeatingCallback<void(KrImageId)> release_image;
   ~Snapshot() { ReleaseImages(); }
@@ -191,13 +198,19 @@ class NativeLocationBar::Editor final : public OmniboxView {
       : OmniboxView(&controller), owner_(owner) {}
 
   void ApplyNative(const KrAddressState& state, bool initial = false) {
-    if (!initial) {
-      OnBeforePossibleChange();
-    }
     std::u16string text = base::UTF8ToUTF16(std::string_view(
         state.text.data ? state.text.data : "", state.text.size));
     // Moving the caret in the address of an open tab's row edits nothing.
     const bool same_row = !initial && omnibox_text_ && text == text_;
+    auto* model = controller()->edit_model();
+    if (!initial && !same_row && owner_->shows_keywords_ &&
+        model->is_keyword_selected() && !(state.flags & KR_ADDRESS_KEYWORD)) {
+      // Typed before the interface heard of the keyword, so it is in the text.
+      model->SetUserText(text_);
+    }
+    if (!initial) {
+      OnBeforePossibleChange();
+    }
     if (!same_row) {
       omnibox_text_.reset();
       inline_start_.reset();
@@ -210,11 +223,24 @@ class NativeLocationBar::Editor final : public OmniboxView {
       selection_ = gfx::Range(text_.size());
       composing_ = false;
     }
-    if (!initial && !same_row) {
-      OnAfterPossibleChange(!composing_);
+    if (initial || same_row) {
+      return;
+    }
+    const auto bang = NewBang();
+    OnAfterPossibleChange(!composing_ && !bang);
+    if (bang) {
+      owner_->TakeKeyword(bang->keyword, bang->words);
     }
   }
   bool composing() const { return composing_; }
+
+  // Replaces the text without telling the interface.
+  void ReplaceText(std::u16string text) {
+    omnibox_text_.reset();
+    inline_start_.reset();
+    text_ = std::move(text);
+    selection_ = gfx::Range(text_.size());
+  }
 
   // Shows the address of an open tab's row. The omnibox has no such row, so its
   // own text waits until the highlight moves on.
@@ -383,6 +409,29 @@ class NativeLocationBar::Editor final : public OmniboxView {
   bool IsImeShowingPopup() const override { return composing_; }
 
  private:
+  // The bang that the last change finished, by a space after it or by pasting.
+  std::optional<TypedBang> NewBang() {
+    if (!owner_->shows_keywords_ || composing_ || !selection_.is_empty() ||
+        controller()->edit_model()->is_keyword_selected()) {
+      return std::nullopt;
+    }
+    const State after = GetState();
+    const auto changes = GetStateChanges(before_, after);
+    if (!changes.text_differs || changes.just_deleted_text) {
+      return std::nullopt;
+    }
+    auto bang = FindBang(text_);
+    if (!bang || bang->at_end) {
+      return std::nullopt;
+    }
+    const auto& engines = *controller()->client()->GetTemplateURLService();
+    const auto* engine = engines.GetTemplateURLForKeyword(bang->keyword);
+    if (!engine || engine->bang_id() <= 0 ||
+        !engine->SupportsReplacement(engines.search_terms_data())) {
+      return std::nullopt;
+    }
+    return bang;
+  }
   // Whether the selection is the part the omnibox added to the typed text.
   bool CompletionSelected() const {
     return inline_start_ && *inline_start_ < text_.size() &&
@@ -516,6 +565,8 @@ void NativeLocationBar::Close() {
     controller_->StopAutocomplete(true);
   }
   snapshots_.clear();
+  keyword_.reset();
+  site_icons_.reset();
   if (controller_) {
     controller_->edit_model()->set_popup_view(nullptr);
   }
@@ -526,6 +577,11 @@ void NativeLocationBar::Close() {
 
 void NativeLocationBar::Initialize() {
   CHECK(!controller_);
+  site_icons_ = std::make_unique<SiteIcons>(
+      *GetProfile(), base::BindRepeating(&NativeLocationBar::OnSiteIcon,
+                                         weak_factory_.GetWeakPtr()));
+  keyword_ =
+      std::make_unique<AddressKeyword>(*site_icons_, images_, release_image_);
   controller_ = std::make_unique<Controller>(*this);
   editor_ = std::make_unique<Editor>(*this, *controller_);
   popup_ = std::make_unique<Popup>(*this, *controller_);
@@ -557,6 +613,7 @@ void NativeLocationBar::OnNativeState(const KrAddressState& state) {
   open_ = next_open;
   focused_ = (state.flags & KR_ADDRESS_FOCUSED) != 0;
   launcher_ = (state.flags & KR_ADDRESS_NEW_TAB) != 0;
+  shows_keywords_ = (state.flags & KR_ADDRESS_SHOWS_KEYWORDS) != 0;
   if (request_ != state.request_id) {
     selected_command_.reset();
     request_ = state.request_id;
@@ -571,6 +628,12 @@ void NativeLocationBar::OnNativeState(const KrAddressState& state) {
   }
   if (open_) {
     editor_->ApplyNative(state, initial);
+    // The text can stay the same while the site it is searched on changes.
+    if (shows_keywords_ && (keyword_->Follow(*controller_) ||
+                            keyword_->name().empty() ==
+                                ((state.flags & KR_ADDRESS_KEYWORD) != 0))) {
+      PublishEdit();
+    }
   }
   if (focused_ && !was_focused) {
     Query(request_, {});
@@ -584,6 +647,8 @@ void NativeLocationBar::OnNativeState(const KrAddressState& state) {
     visible_result_count_ = 0;
     controller_->popup_state_manager()->SetPopupState(OmniboxPopupState::kNone);
     controller_->StopAutocomplete(true);
+    keyword_->Clear();
+    site_icons_->Clear();
   }
   if (focused_ != was_focused) {
     NotifyFocusChanged();
@@ -605,7 +670,9 @@ void NativeLocationBar::Query(uint32_t request, std::string_view) {
     query_started_ = true;
     controller_->edit_model()->StartZeroSuggestRequest();
   } else {
-    controller_->edit_model()->SetUserText(editor_->GetText());
+    if (!controller_->edit_model()->is_keyword_selected()) {
+      controller_->edit_model()->SetUserText(editor_->GetText());
+    }
     if (!query_started_) {
       editor_->UpdatePopup();
     }
@@ -628,11 +695,14 @@ void NativeLocationBar::CancelQuery(uint32_t request) {
 
 void NativeLocationBar::PublishEdit() {
   const auto* ui = session_->api();
-  // The interface doesn't show which keyword is active, so its field keeps the
-  // whole text while the omnibox holds only what follows the keyword.
+  // An interface that can't show which keyword is active keeps the whole text
+  // in its field, while the omnibox holds only what follows the keyword.
   if (!ui || !open_ || !request_ || editor_->composing() ||
-      controller_->edit_model()->is_keyword_selected()) {
+      (!shows_keywords_ && controller_->edit_model()->is_keyword_selected())) {
     return;
+  }
+  if (shows_keywords_) {
+    keyword_->Follow(*controller_);
   }
   const std::string text = base::UTF16ToUTF8(editor_->GetText());
   const gfx::Range selection = editor_->GetSelectionBounds();
@@ -641,8 +711,73 @@ void NativeLocationBar::PublishEdit() {
                            edit_revision_,
                            Borrow(text),
                            static_cast<uint32_t>(selection.GetMin()),
-                           static_cast<uint32_t>(selection.GetMax())};
+                           static_cast<uint32_t>(selection.GetMax()),
+                           Borrow(keyword_->name()),
+                           keyword_->icon()};
   ui->set_address_edit(ui->self, &edit);
+}
+
+void NativeLocationBar::OnSiteIcon() {
+  if (!open_ || !shows_keywords_) {
+    return;
+  }
+  if (keyword_->Follow(*controller_)) {
+    PublishEdit();
+  }
+  if (const auto snapshot = snapshots_.find(generation_);
+      snapshot != snapshots_.end() &&
+      std::ranges::any_of(snapshot->second->commands,
+                          [](const CommandBarEntry& row) {
+                            return row.kind == KR_SUGGESTION_BANG;
+                          })) {
+    ScheduleSuggestions();
+  }
+}
+
+void NativeLocationBar::TakeKeyword(const std::u16string& keyword,
+                                    const std::u16string& words) {
+  const auto* engine =
+      controller_->client()->GetTemplateURLService()->GetTemplateURLForKeyword(
+          keyword);
+  if (!engine || !open_ || editor_->composing()) {
+    return;
+  }
+  selected_command_.reset();
+  auto* model = controller_->edit_model();
+  model->SetUserText(words);
+  editor_->ReplaceText(words);
+  model->EnterKeywordMode(metrics::OmniboxEventProto::SELECT_SUGGESTION, engine,
+                          std::u16string());
+  if (words.empty()) {
+    // The omnibox has nothing to list yet, so clear the rows of the bang.
+    ScheduleSuggestions();
+  }
+}
+
+void NativeLocationBar::SearchAgain() {
+  if (!open_ || !focused_ || !request_ || !editor_ || editor_->composing() ||
+      !controller_->edit_model()->user_input_in_progress()) {
+    return;
+  }
+  RestoreTypedText();
+  selected_command_.reset();
+  editor_->UpdatePopup();
+}
+
+std::vector<CommandBarEntry> NativeLocationBar::BangRows() {
+  const auto* model = controller_->edit_model();
+  if (!shows_keywords_ || model->is_keyword_selected() ||
+      !model->user_input_in_progress()) {
+    return {};
+  }
+  const auto bang = FindBang(model->user_text());
+  if (!bang || !bang->at_end) {
+    return {};
+  }
+  constexpr size_t kAlone = 8, kAfterWords = 4;
+  return SuggestBangs(*controller_->client()->GetTemplateURLService(),
+                      bang->keyword, bang->words.empty() ? kAlone : kAfterWords,
+                      *site_icons_);
 }
 
 void NativeLocationBar::ScheduleSuggestions() {
@@ -655,7 +790,14 @@ void NativeLocationBar::ScheduleSuggestions() {
                                 weak_factory_.GetWeakPtr()));
 }
 bool NativeLocationBar::CommandQuery() const {
-  return editor_ && editor_->GetText().starts_with(u">");
+  return editor_ && editor_->GetText().starts_with(u">") &&
+         !controller_->edit_model()->is_keyword_selected();
+}
+
+bool NativeLocationBar::OwnRows() const {
+  const auto snapshot = snapshots_.find(generation_);
+  return CommandQuery() ||
+         (snapshot != snapshots_.end() && snapshot->second->own_rows);
 }
 
 void NativeLocationBar::PublishSuggestions() {
@@ -679,13 +821,28 @@ void NativeLocationBar::PublishSuggestionSnapshot(
   snapshot->autocomplete = searchbox::MakeAutocompleteSnapshot(
       controller_->autocomplete_controller());
   const auto& result = snapshot->autocomplete.result;
-  const bool only_commands = CommandQuery();
+  const bool in_keyword =
+      shows_keywords_ && controller_->edit_model()->is_keyword_selected();
   const std::string query = base::UTF16ToUTF8(editor_->GetText());
+  if (!CommandQuery()) {
+    snapshot->commands = BangRows();
+  }
+  const bool bangs = !snapshot->commands.empty();
+  // While only a bang is typed, its rows are the answer. After other words, a
+  // "!" can also be the end of a sentence.
+  snapshot->own_rows =
+      CommandQuery() ||
+      (bangs &&
+       FindBang(controller_->edit_model()->user_text())->words.empty());
+  // The omnibox answers a site without words with a hint. The field has one.
+  const bool only_commands =
+      snapshot->own_rows || (in_keyword && query.empty());
   // An unedited address is the current page, not a request: offer tabs and
   // commands only for typed text, as the launcher always is.
   const bool typed =
       launcher_ || controller_->edit_model()->user_input_in_progress();
-  if (command_provider_ && (only_commands || (typed && !query.empty()))) {
+  if (command_provider_ && !bangs && !in_keyword &&
+      (only_commands || (typed && !query.empty()))) {
     snapshot->commands = command_provider_.Run(
         only_commands ? std::string_view(query).substr(1) : query);
     if (!only_commands && !launcher_) {
@@ -757,6 +914,10 @@ void NativeLocationBar::PublishSuggestionSnapshot(
     if (&match != result.default_match() &&
         std::ranges::find(open_tabs, match.destination_url.GetWithoutRef()) !=
             open_tabs.end()) {
+      continue;
+    }
+    if (bangs && match.from_keyword && &match != result.default_match() &&
+        match.keyword.starts_with(u'!')) {
       continue;
     }
     match_sources.push_back(index);
@@ -843,6 +1004,8 @@ void NativeLocationBar::PublishSuggestionSnapshot(
     }
     if (command.kind == KR_SUGGESTION_OPEN_TAB) {
       flags |= KR_SUGGESTION_TAB_SWITCH;
+    } else if (command.kind == KR_SUGGESTION_BANG && snapshot->own_rows) {
+      flags |= KR_SUGGESTION_COMPLETES;
     }
     KrImageId image = 0;
     if (images_ && !command.icon.IsEmpty()) {
@@ -863,10 +1026,10 @@ void NativeLocationBar::PublishSuggestionSnapshot(
       add_command(index);
     }
   } else {
-    // Open tabs follow the default match, ahead of the remaining matches and
-    // any launcher commands.
+    // Open tabs and bangs follow the default match, ahead of the remaining
+    // matches and any launcher commands.
     const auto is_tab = [&](size_t index) {
-      return snapshot->commands[index].kind == KR_SUGGESTION_OPEN_TAB;
+      return snapshot->commands[index].kind != KR_SUGGESTION_COMMAND;
     };
     size_t next = 0;
     if (!match_items.empty()) {
@@ -969,7 +1132,7 @@ void NativeLocationBar::SelectSuggestion(uint32_t request,
     }
     const auto& entry = found->second->commands[command];
     selected_command_ = index;
-    if (!CommandQuery()) {
+    if (!OwnRows()) {
       // Later results mustn't move the rows, as for a row of the omnibox.
       controller_->StopAutocomplete(false);
       if (entry.kind == KR_SUGGESTION_OPEN_TAB && entry.url.is_valid()) {
@@ -1025,7 +1188,7 @@ void NativeLocationBar::PublishSelection() {
       !api->set_suggestion_selection || found == snapshots_.end()) {
     return;
   }
-  if (selected_command_ || CommandQuery()) {
+  if (selected_command_ || OwnRows()) {
     const size_t index = selected_command_.value_or(0);
     api->set_suggestion_selection(api->self, request_, generation_,
                                   index < found->second->source_indices.size()
@@ -1057,14 +1220,38 @@ bool NativeLocationBar::HandleKey(uint32_t key, uint32_t modifiers) {
     return false;
   }
   auto* model = controller_->edit_model();
+  if (key == KR_ADDRESS_KEY_BACKSPACE) {
+    if (!shows_keywords_ || !model->is_keyword_selected()) {
+      return false;
+    }
+    model->SetUserText(editor_->GetText());
+    PublishEdit();
+    editor_->UpdatePopup();
+    return true;
+  }
   const auto snapshot = snapshots_.find(generation_);
   if (snapshot != snapshots_.end() && !snapshot->second->commands.empty()) {
     const auto& indices = snapshot->second->source_indices;
+    if (key == KR_ADDRESS_KEY_TAB && !modifiers &&
+        (selected_command_ || OwnRows())) {
+      const size_t row = selected_command_.value_or(0);
+      const size_t command =
+          row < indices.size()
+              ? std::numeric_limits<size_t>::max() - indices[row]
+              : snapshot->second->commands.size();
+      if (command < snapshot->second->commands.size() &&
+          snapshot->second->commands[command].kind == KR_SUGGESTION_BANG) {
+        const auto keyword = snapshot->second->commands[command].keyword;
+        const auto bang = FindBang(model->user_text());
+        TakeKeyword(keyword, bang ? bang->words : std::u16string());
+        return true;
+      }
+    }
     if (key == KR_ADDRESS_KEY_UP || key == KR_ADDRESS_KEY_DOWN ||
         key == KR_ADDRESS_KEY_PAGE_UP || key == KR_ADDRESS_KEY_PAGE_DOWN ||
         (CommandQuery() && key == KR_ADDRESS_KEY_TAB)) {
       std::optional<size_t> current = selected_command_;
-      if (!current && CommandQuery()) {
+      if (!current && OwnRows()) {
         current = 0;
       } else if (!current) {
         const auto found =
@@ -1087,13 +1274,13 @@ bool NativeLocationBar::HandleKey(uint32_t key, uint32_t modifiers) {
       SelectSuggestion(request_, generation_, index);
       return true;
     }
-    if (key == KR_ADDRESS_KEY_ESCAPE && selected_command_ && !CommandQuery()) {
+    if (key == KR_ADDRESS_KEY_ESCAPE && selected_command_ && !OwnRows()) {
       selected_command_.reset();
       RestoreTypedText();
       PublishSelection();
       return true;
     }
-    if (CommandQuery() || selected_command_) {
+    if (OwnRows() || selected_command_) {
       return false;
     }
   }
@@ -1117,7 +1304,7 @@ bool NativeLocationBar::HandleKey(uint32_t key, uint32_t modifiers) {
     case KR_ADDRESS_KEY_DELETE_MATCH: {
       // A highlighted Krypton row leaves the omnibox selection where it was,
       // on a row the user doesn't see selected.
-      if (selected_command_ || CommandQuery()) {
+      if (selected_command_ || OwnRows()) {
         return false;
       }
       const auto source = model->GetPopupSelection().line;
@@ -1267,15 +1454,35 @@ base::OnceClosure NativeLocationBar::CaptureSuggestion(
   const auto source = found->second->source_indices[index];
   const size_t command = std::numeric_limits<size_t>::max() - source;
   if (command < found->second->commands.size()) {
+    if (const auto& keyword = found->second->commands[command].keyword;
+        !keyword.empty()) {
+      if (found->second->own_rows) {
+        // The field stays open and searches that site from now on.
+        return base::BindOnce(&NativeLocationBar::TakeKeyword,
+                              weak_factory_.GetWeakPtr(), keyword,
+                              std::u16string());
+      }
+      const auto bang = FindBang(controller_->edit_model()->user_text());
+      return CaptureNavigation(
+          base::UTF16ToUTF8(base::StrCat(
+              {keyword, u" ", bang ? bang->words : std::u16string()})),
+          disposition);
+    }
     auto execute = std::move(found->second->commands[command].execute);
     snapshots_.erase(found);
     selected_command_.reset();
     return execute;
   }
   if (source == 0) {
-    if (const auto bang =
-            ExpandBangSearch(base::UTF16ToUTF8(editor_->GetText()))) {
-      return CaptureNavigation(*bang, disposition);
+    // The rows can be older than a bang that was typed right before Enter.
+    const auto destination = KeywordDestination(
+        *controller_, editor_->GetText(),
+        shows_keywords_ && controller_->edit_model()->is_keyword_selected());
+    if (destination &&
+        destination->destination_url !=
+            found->second->autocomplete.result.match_at(0)->destination_url) {
+      return CaptureNavigation(base::UTF16ToUTF8(editor_->GetText()),
+                               disposition);
     }
   }
   const bool control = std::exchange(accept_control_, false);
@@ -1319,20 +1526,23 @@ base::OnceClosure NativeLocationBar::CaptureNavigation(
   if (!controller_ || !browser_->GetActiveTabInterface()) {
     return {};
   }
-  if (text.starts_with(">")) {
+  const std::u16string words = base::UTF8ToUTF16(text);
+  // Pasted text and links come here too, so check that this is the field's.
+  const bool in_keyword = open_ && shows_keywords_ &&
+                          controller_->edit_model()->is_keyword_selected() &&
+                          words == editor_->GetText();
+  if (!in_keyword && (text.empty() || text.starts_with(">"))) {
     return {};
   }
-  const auto expanded = ExpandBangSearch(text);
-  if (expanded) {
-    text = *expanded;
-  }
   AutocompleteMatch match;
-  controller_->edit_model()->ClassifyString(base::UTF8ToUTF16(text), &match,
-                                            nullptr);
+  if (auto destination = KeywordDestination(*controller_, words, in_keyword)) {
+    match = std::move(*destination);
+  } else {
+    controller_->edit_model()->ClassifyString(words, &match, nullptr);
+  }
   auto snapshot = std::make_unique<searchbox::AutocompleteSnapshot>();
   snapshot->input = AutocompleteInput(
-      base::UTF8ToUTF16(text),
-      controller_->edit_model()->GetPageClassification(),
+      words, controller_->edit_model()->GetPageClassification(),
       controller_->client()->GetSchemeClassifier(),
       controller_->client()->ShouldDefaultTypedNavigationsToHttps());
   snapshot->result.AppendMatches({match});

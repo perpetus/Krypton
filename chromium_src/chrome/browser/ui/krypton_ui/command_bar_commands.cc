@@ -5,7 +5,6 @@
 #include <algorithm>
 
 #include "base/functional/bind.h"
-#include "base/strings/escape.h"
 #include "base/strings/string_split.h"
 #include "base/strings/string_util.h"
 #include "chrome/app/chrome_command_ids.h"
@@ -18,28 +17,6 @@
 #include "content/public/browser/web_contents.h"
 
 namespace krypton_ui {
-std::optional<std::string> ExpandBangSearch(std::string_view text) {
-  if (!text.starts_with("!"))
-    return std::nullopt;
-  const auto split = text.find_first_of(" \t");
-  if (split == std::string_view::npos)
-    return std::nullopt;
-  const std::string bang = base::ToLowerASCII(text.substr(0, split));
-  std::string_view query = text.substr(split + 1);
-  query = base::TrimWhitespaceASCII(query, base::TRIM_ALL);
-  if (query.empty())
-    return std::nullopt;
-  const auto escaped = base::EscapeQueryParamValue(query, true);
-  if (bang == "!g")
-    return "https://www.google.com/search?q=" + escaped;
-  if (bang == "!w")
-    return "https://en.wikipedia.org/w/index.php?search=" + escaped;
-  if (bang == "!yt")
-    return "https://www.youtube.com/results?search_query=" + escaped;
-  if (bang == "!gh")
-    return "https://github.com/search?q=" + escaped;
-  return "https://duckduckgo.com/?q=" + base::EscapeQueryParamValue(text, true);
-}
 bool MatchesCommand(std::string_view query,
                     std::string_view title,
                     std::string_view aliases) {

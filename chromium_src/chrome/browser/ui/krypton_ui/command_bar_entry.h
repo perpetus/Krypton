@@ -3,7 +3,6 @@
 #ifndef CHROME_BROWSER_UI_KRYPTON_UI_COMMAND_BAR_ENTRY_H_
 #define CHROME_BROWSER_UI_KRYPTON_UI_COMMAND_BAR_ENTRY_H_
 
-#include <optional>
 #include <string>
 #include <string_view>
 #include "base/functional/callback.h"
@@ -23,11 +22,12 @@ struct CommandBarEntry {
   ui::ImageModel icon;
   // An open tab's page, so an address edit can show it once, as a switch.
   GURL url;
+  // The keyword of a bang's row, "!w". Such a row has no `execute`.
+  std::u16string keyword;
 };
 // Query-time fuzzy subsequence matching; never used by page rendering.
 bool MatchesCommand(std::string_view query,
                     std::string_view title,
                     std::string_view aliases = {});
-std::optional<std::string> ExpandBangSearch(std::string_view text);
 }  // namespace krypton_ui
 #endif

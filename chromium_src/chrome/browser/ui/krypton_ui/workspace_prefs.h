@@ -58,6 +58,15 @@ void RegisterWorkspacePrefs(user_prefs::PrefRegistrySyncable* registry);
 [[nodiscard]] bool ReorderWorkspace(PrefService& prefs,
                                     KrSpaceId id,
                                     size_t to_index);
+// The lowest number that no Space and no draft has used yet.
+[[nodiscard]] KrSpaceId NextWorkspaceId(const PrefService& prefs);
+// Makes `spaces` the whole list, in one write. The Default Space always stays,
+// and Spaces keep their profile. Returns the Spaces that are gone, or nullopt,
+// with nothing changed, if the list isn't valid or a new Space has a number
+// that was used before.
+[[nodiscard]] std::optional<std::vector<KrSpaceId>> ReplaceWorkspaces(
+    PrefService& prefs,
+    std::vector<Workspace> spaces);
 [[nodiscard]] KrSpaceId LastWorkspace(const PrefService& prefs,
                                       const WorkspaceCatalog& catalog);
 void RememberWorkspace(PrefService& prefs, KrSpaceId id);

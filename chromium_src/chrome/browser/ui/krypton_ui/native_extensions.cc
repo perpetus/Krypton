@@ -11,7 +11,6 @@
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/values.h"
-#include "build/build_config.h"
 #include "chrome/app/chrome_command_ids.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/accelerator_utils.h"
@@ -798,11 +797,8 @@ views::BubbleAnchor NativeExtensions::GetExtensionsButtonAnchor() {
   auto anchor = anchors_->GetAnchor(kMenuAnchor);
   if (!anchor)
     anchor = anchors_->GetAnchor({AnchorKind::kAction, kSiteToolsAction});
-#if !BUILDFLAG(IS_WIN)
-  // Windows moves a bubble that opens off screen back onto it.
   if (!anchor)
     anchor = GetPageCornerAnchor();
-#endif
   return anchor ? anchor : views::BubbleAnchor(&*host_);
 }
 views::BubbleAnchor NativeExtensions::GetPageCornerAnchor() {

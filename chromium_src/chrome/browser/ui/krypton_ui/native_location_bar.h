@@ -32,8 +32,10 @@ class View;
 }
 
 namespace krypton_ui {
+class AddressKeyword;
 struct CommandBarEntry;
 class ControlAnchors;
+class SiteIcons;
 class WindowSession;
 
 // Chromium owns classification, search, keyword policy, autocomplete and
@@ -67,6 +69,9 @@ class NativeLocationBar final : public LocationBar {
   void OnNativeState(const KrAddressState& state);
   void Query(uint32_t request, std::string_view text);
   void CancelQuery(uint32_t request);
+  // Lists suggestions for the typed text again, after the default search engine
+  // changed.
+  void SearchAgain();
   void SelectSuggestion(uint32_t request, uint64_t generation, size_t index);
   bool HandleKey(uint32_t key, uint32_t modifiers);
   bool composing() const;
@@ -129,6 +134,12 @@ class NativeLocationBar final : public LocationBar {
    class Popup;
    struct Snapshot;
    void PublishEdit();
+   // An icon arrived for the keyword or for a row.
+   void OnSiteIcon();
+   // Searches the site of `keyword` ("!w") from now on, for `words` first.
+   void TakeKeyword(const std::u16string& keyword, const std::u16string& words);
+   // Offers the sites whose bang is being typed at the end of the text.
+   std::vector<CommandBarEntry> BangRows();
    void PublishSuggestions();
    void PublishSuggestionSnapshot(const CommandBarEntry *selected_command,
                                   std::optional<size_t> deleted_selection);
@@ -140,6 +151,8 @@ class NativeLocationBar final : public LocationBar {
                                    uint64_t edit_revision, size_t index);
    void DeletePopupLine(size_t source, size_t display_index);
    bool CommandQuery() const;
+   // Whether the current rows are all Krypton's own, without the omnibox's.
+   bool OwnRows() const;
    std::optional<size_t> selected_command_;
    CommandProvider command_provider_;
    bool launcher_ = false;
@@ -156,6 +169,8 @@ class NativeLocationBar final : public LocationBar {
    const base::RepeatingCallback<void(KrImageId)> release_image_;
    bool suggestions_pending_ = false;
    bool deleting_suggestion_ = false;
+   std::unique_ptr<SiteIcons> site_icons_;
+   std::unique_ptr<AddressKeyword> keyword_;
    std::unique_ptr<Controller> controller_;
    std::unique_ptr<Editor> editor_;
    std::unique_ptr<Popup> popup_;
@@ -165,6 +180,8 @@ class NativeLocationBar final : public LocationBar {
    uint64_t edit_revision_ = 0;
    bool open_ = false;
    bool focused_ = false;
+   // The interface shows which site a keyword searches.
+   bool shows_keywords_ = false;
    bool query_started_ = false;
    bool initial_steady_ = false, accept_control_ = false;
    size_t visible_result_count_ = 0;

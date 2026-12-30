@@ -40,8 +40,6 @@ void RegisterAppearanceProfilePrefs(
   registry->RegisterIntegerPref(kAnimationSpeedPref, 0);
   registry->RegisterIntegerPref(kInterfaceFontSizePref, 0);
   registry->RegisterIntegerPref(kChromeOpacityPref, 0);
-  // Retain the stored key for compatibility. Liquid Glass is disabled
-  // for this release; reads and writes intentionally use KR_GLASS_OFF.
   registry->RegisterIntegerPref(kGlassModePref, KR_GLASS_OFF);
 }
 KrAppearancePrefs ReadAppearancePrefs(const PrefService& prefs,
@@ -65,7 +63,7 @@ KrAppearancePrefs ReadAppearancePrefs(const PrefService& prefs,
       bounded(kMenuMaterialPref, KR_MENU_MATERIAL_ACRYLIC_THIN),
       flags,
       bounded(kIconPackPref, KR_ICON_PACK_RADIX),
-      KR_GLASS_OFF,
+      bounded(kGlassModePref, KR_GLASS_QUALITY),
       bounded(kWindowMaterialPref, KR_WINDOW_MATERIAL_ACRYLIC),
       0,
       KR_BROWSER_ICON_DEFAULT,
@@ -127,7 +125,7 @@ bool WriteAppearancePrefs(PrefService& prefs,
   }
   prefs.SetInteger(kAppearanceFlagsPref, static_cast<int>(flags));
   prefs.SetInteger(kIconPackPref, static_cast<int>(icon_pack));
-  prefs.SetInteger(kGlassModePref, KR_GLASS_OFF);
+  prefs.SetInteger(kGlassModePref, static_cast<int>(glass_mode));
   if (KR_HAS_FIELD(appearance, KrAppearancePrefs, interface_font)) {
     const KrStr font = appearance->interface_font;
     prefs.SetString(kInterfaceFontPref,

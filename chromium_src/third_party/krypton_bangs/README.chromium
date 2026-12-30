@@ -1,0 +1,20 @@
+Name: Bangs
+Short Name: Bangs
+URL: https://github.com/kagisearch/bangs
+Version: 202612281504
+Revision: 202612281504
+License: MIT
+License File: LICENSE
+Security Critical: no
+Shipped: yes
+
+Description:
+Search shortcuts such as "!w" and the search addresses they stand for. The file
+bangs.json is a reviewed selection of that release and carries its licence at
+the start. SHA-256:
+c984b696bc2fe9ac90b9829539f0b61b63e6c37e4e279dab876ea0b0a835c430.
+
+Local Modifications:
+Entries without a usable search address are left out, and three shortcuts for
+Krypton are added. The Krypton Services repository holds the tool that makes the
+list.

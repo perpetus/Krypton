@@ -180,6 +180,8 @@ krypton/program-names/library-name.patch
 krypton/program-names/setup-names.patch
 krypton/services/preserve-web-push-default.patch
 krypton/services/preserve-connectivity-settings.patch
+krypton/services/bundled-bangs.patch
+krypton/services/update-check.patch
 krypton/containers/preserve-menu-icons.patch
 krypton/linux/system-wayland-client.patch
 krypton/linux/lend-window-to-interface.patch

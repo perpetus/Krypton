@@ -5,7 +5,11 @@
 #include "base/functional/bind.h"
 #include "chrome/browser/ui/krypton_ui/browser_services.h"
 #include "chrome/browser/ui/krypton_ui/local_model_settings.h"
+#include "chrome/browser/ui/krypton_ui/native_images.h"
+#include "chrome/browser/ui/krypton_ui/native_location_bar.h"
 #include "chrome/browser/ui/krypton_ui/site_permissions.h"
+#include "chrome/browser/ui/krypton_ui/sync/sync_page.h"
+#include "chrome/browser/ui/krypton_ui/sync_buildflags.h"
 
 namespace krypton_ui {
 
@@ -30,7 +34,42 @@ void BrowserAdapter::BindBrowserServices(KrBrowser& host) {
     if (owner.site_permissions_)
       owner.site_permissions_->Respond(request, decision);
   };
-  browser_services_ = std::make_unique<BrowserServices>(*browser_, session_);
+  browser_services_ = std::make_unique<BrowserServices>(
+      *browser_, session_,
+      base::BindRepeating(
+          [](base::WeakPtr<BrowserAdapter> owner, const ui::ImageModel& image)
+              -> base::expected<KrImageId, std::string> {
+            if (!owner) {
+              return base::unexpected("The browser window is closed.");
+            }
+            return owner->AcquireImage(image);
+          },
+          weak_factory_.GetWeakPtr()),
+      base::BindRepeating(&NativeImages::Release, images_.GetWeakPtr()),
+      base::BindRepeating(
+          [](base::WeakPtr<BrowserAdapter> owner) {
+            if (owner) {
+              owner->location_->SearchAgain();
+            }
+          },
+          weak_factory_.GetWeakPtr()));
+  host.address_state_changed = [](void* self,
+                                  const KrAddressState* state) noexcept {
+    if (!state) {
+      return;
+    }
+    auto& owner = *static_cast<BrowserAdapter*>(self);
+    owner.location_->OnNativeState(*state);
+    const bool open = (state->flags & KR_ADDRESS_OPEN) != 0;
+    if (auto* services = owner.browser_services_.get();
+        services && services->address_visible_ != open) {
+      // Set now, so that the state sent for every key press changes nothing.
+      services->address_visible_ = open;
+      std::ignore = owner.session_.Defer(
+          base::BindOnce(&BrowserServices::AddressVisibility,
+                         services->weak_factory_.GetWeakPtr(), open));
+    }
+  };
   host.onboarding_visibility_changed = [](void* self, bool visible) noexcept {
     auto& owner = *static_cast<BrowserAdapter*>(self);
     if (owner.browser_services_)
@@ -54,6 +93,26 @@ void BrowserAdapter::BindBrowserServices(KrBrowser& host) {
                ? owner.browser_services_->models_->Command(kind, id, command)
                : KR_ERR_UNSUPPORTED;
   };
+  // Without these two, the interface has no page or setup step for sync.
+#if BUILDFLAG(KRYPTON_HAS_SYNC)
+  host.observe_sync = [](void* self, bool visible) noexcept {
+    auto& owner = *static_cast<BrowserAdapter*>(self);
+    if (owner.browser_services_) {
+      std::ignore = owner.session_.Defer(base::BindOnce(
+          &BrowserServices::SyncVisibility,
+          owner.browser_services_->weak_factory_.GetWeakPtr(), visible));
+    }
+  };
+  host.sync_action = [](void* self, const KrSyncAction* action) noexcept {
+    auto& owner = *static_cast<BrowserAdapter*>(self);
+    if (!KR_HAS_FIELD(action, KrSyncAction, text)) {
+      return KR_ERR_INVALID_ARGUMENT;
+    }
+    return owner.browser_services_ && owner.browser_services_->sync_
+               ? owner.browser_services_->sync_->Act(*action)
+               : KR_ERR_UNSUPPORTED;
+  };
+#endif
   host.start_import = [](void* self, KrImportSourceId source,
                          uint32_t items) noexcept {
     auto& owner = *static_cast<BrowserAdapter*>(self);
@@ -70,7 +129,7 @@ void BrowserAdapter::BindBrowserServices(KrBrowser& host) {
                                       KrSearchEngineId engine) noexcept {
     auto& owner = *static_cast<BrowserAdapter*>(self);
     return owner.browser_services_
-               ? owner.browser_services_->ChooseSearch(engine)
+               ? owner.browser_services_->search_.Choose(engine)
                : KR_ERR_UNSUPPORTED;
   };
   host.onboarding_finished = [](void* self,
@@ -79,8 +138,9 @@ void BrowserAdapter::BindBrowserServices(KrBrowser& host) {
     if (!owner.browser_services_ ||
         !KR_HAS_FIELD(result, KrOnboardingResult, last_step) ||
         result->outcome > KR_ONBOARDING_CLOSED ||
-        result->last_step > KR_ONBOARDING_STEP_READY)
+        result->last_step > KR_ONBOARDING_STEP_SYNC) {
       return;
+    }
     const KrOnboardingResult copy{sizeof(copy), result->outcome,
                                   result->last_step};
     std::ignore = owner.session_.Defer(base::BindOnce(

@@ -92,6 +92,7 @@
 #include "chrome/browser/ui/krypton_ui/sidebar_services.h"
 #include "chrome/browser/ui/krypton_ui/site_data_menu_model.h"
 #include "chrome/browser/ui/krypton_ui/site_permissions.h"
+#include "chrome/browser/ui/krypton_ui/sync/sync_service.h"
 #include "chrome/browser/ui/krypton_ui/top_edge_color.h"
 #include "chrome/browser/ui/krypton_ui/workspace_session.h"
 #include "chrome/browser/ui/page_info/page_info_dialog.h"
@@ -1032,6 +1033,7 @@ base::expected<void, std::string> BrowserAdapter::Attach() {
       tab_archive_->AddWindow(*this);
     }
   }
+  SyncService::Resume(*browser_->GetProfile());
   site_customization_ = std::make_unique<SiteCustomization>(*this);
   site_customization_->Initialize();
   if (CanFolders()) {
@@ -1968,16 +1970,22 @@ void BrowserAdapter::RenameTab(KrTabId id, std::string title) {
                                   essential_id, entry->url, title);
     }
   }
-  SavePinnedTabMetadata(*tab);
+  SaveTabTitle(*tab, title);
+}
+
+void BrowserAdapter::SaveTabTitle(tabs::TabInterface& tab,
+                                  const std::string& title) {
+  SetCustomTitleForTab(tab.GetContents(), title);
+  SavePinnedTabMetadata(tab);
   if (auto* service =
           SessionServiceFactory::GetForProfile(browser_->GetProfile())) {
-    const auto tab_id = sessions::SessionTabHelper::IdForTab(contents);
+    const auto tab_id = sessions::SessionTabHelper::IdForTab(tab.GetContents());
     if (tab_id.is_valid()) {
       service->AddTabExtraData(browser_->GetSessionID(), tab_id,
                                kTabTitleSessionKey, title);
     }
   }
-  PublishTab(*tab);
+  PublishTab(tab);
 }
 
 void BrowserAdapter::SleepTab(KrTabId id) {
@@ -3294,12 +3302,7 @@ KrBrowser BrowserAdapter::MakeBrowser() {
       owner.dictation_->Stop(request);
     }
   };
-  host.address_state_changed = [](void *self,
-                                  const KrAddressState *state) noexcept {
-    if (state) {
-      static_cast<BrowserAdapter *>(self)->location_->OnNativeState(*state);
-    }
-  };
+
   host.select_suggestion_snapshot = [](void *self, uint32_t request,
                                        uint64_t generation,
                                        size_t index) noexcept {

@@ -13,10 +13,17 @@ declare_args() {
 
   # Populated by build.py using KryptonUI's Runtime installation component.
   krypton_ui_runtime_dir = "//krypton_ui_runtime"
+
+  # Sync requires an explicit opt-in as well as the local module.
+  krypton_enable_sync = false
 }
 
 # Where that component and the engines beside it exist to ship.
 krypton_ui_has_runtime = is_win && target_cpu == "x64"
+
+# A build offers sync only when the module that does it is there to ship.
+krypton_ui_has_sync = krypton_enable_sync && krypton_ui_has_runtime &&
+                      path_exists("//krypton_sync_runtime/krypton_sync.dll")
 
 # Other toolchains build for the PC that compiles or for x86. They must not load
 # or stage this module.

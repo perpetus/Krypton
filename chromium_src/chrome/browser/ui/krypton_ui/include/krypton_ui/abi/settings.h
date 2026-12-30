@@ -22,7 +22,8 @@ enum KrSettingsSection {
   KR_SETTINGS_KEYBOARD_SHORTCUTS = 10,
   KR_SETTINGS_LINKS = 11,
   KR_SETTINGS_BROWSER_ICON = 12,
-  KR_SETTINGS_CONTAINERS = 13
+  KR_SETTINGS_CONTAINERS = 13,
+  KR_SETTINGS_SYNC = 14
 };
 
 /* Native settings: fixed semantic capabilities, never arbitrary pref names.
@@ -40,7 +41,9 @@ enum KrSettingsControl {
   KR_SETTINGS_RELEASE_NOTES,
   KR_SETTINGS_ARCHIVE_INACTIVE_TABS = 8,
   KR_SETTINGS_INBOX_PREVIEWS = 9,
-  KR_SETTINGS_LEGACY_INTERFACE = 10
+  KR_SETTINGS_LEGACY_INTERFACE = 10,
+  KR_SETTINGS_KRYPTON_SERVICES = 11,
+  KR_SETTINGS_BANGS = 12
 };
 enum KrBrowserSetting {
   KR_SETTING_STARTUP,
@@ -48,7 +51,9 @@ enum KrBrowserSetting {
   KR_SETTING_RELEASE_NOTES = 2, /* 0 off, 1 on */
   KR_SETTING_ARCHIVE_INACTIVE_TABS = 3,
   KR_SETTING_INBOX_PREVIEWS = 4,  /* 0 off, 1 on */
-  KR_SETTING_LEGACY_INTERFACE = 5 /* 0 off, 1 on; applies at the next start */
+  KR_SETTING_LEGACY_INTERFACE = 5, /* 0 off, 1 on; applies at the next start */
+  KR_SETTING_KRYPTON_SERVICES = 6, /* 0 off, 1 on */
+  KR_SETTING_BANGS = 7             /* 0 off, 1 on */
 };
 enum KrSettingsAction {
   KR_SETTINGS_ACTION_MAKE_DEFAULT,
@@ -97,6 +102,10 @@ typedef struct KrSettingsSnapshot {
   /* Optional. Whether the next start loads the legacy interface module. The
    * host offers KR_SETTINGS_ACTION_RESTART while another one is running. */
   bool legacy_interface;
+  /* Optional, valid with their bits in controls. Krypton services off turns
+   * bangs and sync off too, and keeps what the user chose for them. */
+  bool krypton_services;
+  bool bangs; /* the user's choice, also while the services are off */
 } KrSettingsSnapshot;
 typedef struct KrSettingsEdit {
   uint32_t struct_size;

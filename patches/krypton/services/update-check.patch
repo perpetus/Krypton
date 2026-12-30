@@ -1,0 +1,92 @@
+Look for updates with one small signed file.
+
+The updater used to run at every start and fetch the whole release list just to
+learn that nothing changed. The browser now asks for a small signed file that
+names the newest version, at random times some hours apart, and starts the
+updater only when that version is newer. Krypton's own server is asked first,
+GitHub only when that server has no usable answer.
+
+When the browser last looked, and the file it accepted, are kept in Local State.
+
+--- a/chrome/browser/BUILD.gn
++++ b/chrome/browser/BUILD.gn
+@@ -1761,8 +1761,28 @@
+       "platform_util_win.cc",
+       "process_singleton_win.cc",
+       "shell_integration_win.cc",
++      "win/krypton_update_checker.cc",
++      "win/krypton_update_checker.h",
++      "win/krypton_update_discovery.cc",
++      "win/krypton_update_discovery.h",
++      "win/krypton_update_handoff.cc",
++      "win/krypton_update_handoff.h",
++      "win/krypton_update_head.cc",
++      "win/krypton_update_head.h",
++      "win/krypton_update_paths.cc",
++      "win/krypton_update_paths.h",
++      "win/krypton_update_schedule.cc",
++      "win/krypton_update_schedule.h",
+       "win/krypton_update_service.cc",
++      "win/krypton_update_signature.cc",
++      "win/krypton_update_signature.h",
++      "win/krypton_update_status.cc",
++      "win/krypton_update_status.h",
++      "win/krypton_update_switch.cc",
++      "win/krypton_update_switch.h",
+       "win/krypton_update_trust.h",
++      "win/krypton_update_verdict.cc",
++      "win/krypton_update_verdict.h",
+     ]
+ 
+     libs = [
+@@ -2284,6 +2304,7 @@
+     deps += [
+       "//chrome/browser/ui/webui/help",
+       "//chrome/browser/win:krypton_update_service_headers",
++      "//components/helium_services",
+     ]
+   }
+ }
+--- a/chrome/browser/prefs/BUILD.gn
++++ b/chrome/browser/prefs/BUILD.gn
+@@ -525,6 +525,9 @@
+   deps += [
+     "//chrome/browser/crash_upload_list:crash_upload_list",
+   ]
++  if (is_win) {
++    deps += [ "//chrome/browser/win:krypton_update_service_headers" ]
++  }
+ }
+ 
+ # There are users of this util such as //c/b/ash/app_restore. If it's part of
+--- a/chrome/browser/prefs/browser_prefs.cc
++++ b/chrome/browser/prefs/browser_prefs.cc
+@@ -31,6 +31,7 @@
+ #include "build/build_config.h"
+ #if BUILDFLAG(IS_WIN)
+ #include "chrome/browser/win/app_icon.h"
++#include "chrome/browser/win/krypton_update_prefs.h"
+ #endif
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
+ #include "chrome/browser/krypton_agent/history_prefs.h"
+@@ -1800,6 +1801,7 @@
+ void RegisterLocalState(PrefRegistrySimple* registry) {
+ #if BUILDFLAG(IS_WIN)
+   RegisterKryptonAppIconPrefs(registry);
++  registry->RegisterDictionaryPref(krypton::kUpdateCheckPref);
+ #endif
+ #if BUILDFLAG(ENABLE_KRYPTON_UI)
+   krypton_ui::RegisterShortcutLocalState(registry);
+--- a/chrome/browser/win/BUILD.gn
++++ b/chrome/browser/win/BUILD.gn
+@@ -227,6 +227,9 @@
+ # without depending on the browser implementation that owns its startup call.
+ if (is_win) {
+   source_set("krypton_update_service_headers") {
+-    public = [ "krypton_update_service.h" ]
++    public = [
++      "krypton_update_prefs.h",
++      "krypton_update_service.h",
++    ]
+   }
+ }

@@ -25,6 +25,7 @@ struct KrRoutingRule;
 struct KrSettingsEdit;
 struct KrShellMetrics;
 struct KrSpace;
+struct KrSyncAction;
 struct KrWindowBackdrop;
 struct KrWorkspaceTheme;
 
@@ -174,6 +175,8 @@ typedef struct KrBrowser {
   /* Opens the Windows default-apps flow. Push the resulting state when the
    * window is reactivated; never poll. */
   KrResult (*request_default_browser)(void* self);
+  /* From Settings, onboarding or the address field's engine menu. The host
+   * lists the suggestions for typed text again. */
   KrResult (*set_default_search_engine)(void* self, KrSearchEngineId engine);
   /* Sent exactly once for each shown onboarding. The host records completion
    * and decides whether CLOSED counts as seen. */
@@ -439,6 +442,13 @@ typedef struct KrBrowser {
                                      KrSpaceId space,
                                      KrProfileId profile,
                                      KrStr id);
+  /* Optional. The sync settings came on screen, or went away. While they are
+   * on screen, the host publishes through the UI table's set_sync_state: once
+   * after this callback returns, and again on every change. */
+  void (*observe_sync)(void* self, bool visible);
+  /* Required with observe_sync. Copy the action before returning, and act after
+   * that. The outcome arrives as a new state. */
+  KrResult (*sync_action)(void* self, const struct KrSyncAction* action);
 } KrBrowser;
 
 #ifdef __cplusplus

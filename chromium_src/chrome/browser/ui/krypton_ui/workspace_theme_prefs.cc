@@ -6,6 +6,8 @@
 #include <iterator>
 #include <utility>
 
+#include "base/json/json_reader.h"
+#include "base/json/json_writer.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/values.h"
 #include "components/pref_registry/pref_registry_syncable.h"
@@ -36,6 +38,68 @@ KrWorkspaceTheme Canonical(KrWorkspaceTheme theme) {
   }
   return theme;
 }
+std::optional<KrWorkspaceTheme> Parse(const base::DictValue& row,
+                                      KrSpaceId space,
+                                      uint32_t scheme) {
+  auto theme = Default(space, scheme);
+  if (row.FindInt("version") != 1) {
+    return std::nullopt;
+  }
+  const auto flags = row.FindInt("flags");
+  const auto harmony = row.FindInt("harmony");
+  const auto mode = row.FindInt("mode");
+  const auto opacity = row.FindDouble("opacity");
+  const auto texture = row.FindDouble("texture");
+  const auto lightness = row.FindDouble("lightness");
+  const auto* points = row.FindList("points");
+  if (!flags || !harmony || !mode || !opacity || !texture || !lightness ||
+      !points || points->size() > std::size(theme.points)) {
+    return std::nullopt;
+  }
+  theme.flags = *flags;
+  theme.harmony = *harmony;
+  theme.mode = *mode;
+  theme.opacity = static_cast<float>(*opacity);
+  theme.texture = static_cast<float>(*texture);
+  theme.lightness = static_cast<float>(*lightness);
+  for (const auto& value : *points) {
+    const auto* point = value.GetIfDict();
+    if (!point) {
+      return std::nullopt;
+    }
+    const auto x = point->FindDouble("x");
+    const auto y = point->FindDouble("y");
+    const auto* color = point->FindString("color");
+    uint32_t argb = 0;
+    if (!x || !y || !color || !base::StringToUint(*color, &argb)) {
+      return std::nullopt;
+    }
+    theme.points[theme.point_count++] = {static_cast<float>(*x),
+                                         static_cast<float>(*y), argb};
+  }
+  return ValidWorkspaceTheme(theme) ? std::make_optional(theme) : std::nullopt;
+}
+base::DictValue Row(const KrWorkspaceTheme& theme) {
+  base::DictValue row;
+  row.Set("version", 1);
+  row.Set("flags", static_cast<int>(theme.flags));
+  row.Set("harmony", static_cast<int>(theme.harmony));
+  row.Set("mode", static_cast<int>(theme.mode));
+  row.Set("opacity", static_cast<double>(theme.opacity));
+  row.Set("texture", static_cast<double>(theme.texture));
+  row.Set("lightness", static_cast<double>(theme.lightness));
+  base::ListValue points;
+  for (size_t index = 0; index < theme.point_count; ++index) {
+    const auto& point = theme.points[index];
+    base::DictValue value;
+    value.Set("x", static_cast<double>(point.x));
+    value.Set("y", static_cast<double>(point.y));
+    value.Set("color", base::NumberToString(point.color));
+    points.Append(std::move(value));
+  }
+  row.Set("points", std::move(points));
+  return row;
+}
 }  // namespace
 
 void RegisterWorkspaceThemePrefs(user_prefs::PrefRegistrySyncable* registry) {
@@ -65,45 +129,10 @@ bool ValidWorkspaceTheme(const KrWorkspaceTheme& theme) {
 KrWorkspaceTheme ReadWorkspaceTheme(const PrefService& prefs,
                                     KrSpaceId space,
                                     uint32_t scheme) {
-  auto theme = Default(space, scheme);
   const auto* row =
       prefs.GetDict(kWorkspaceThemesPref).FindDict(base::NumberToString(space));
-  if (!row || row->FindInt("version") != 1) {
-    return theme;
-  }
-  const auto flags = row->FindInt("flags");
-  const auto harmony = row->FindInt("harmony");
-  const auto mode = row->FindInt("mode");
-  const auto opacity = row->FindDouble("opacity");
-  const auto texture = row->FindDouble("texture");
-  const auto lightness = row->FindDouble("lightness");
-  const auto* points = row->FindList("points");
-  if (!flags || !harmony || !mode || !opacity || !texture || !lightness ||
-      !points || points->size() > std::size(theme.points)) {
-    return theme;
-  }
-  theme.flags = *flags;
-  theme.harmony = *harmony;
-  theme.mode = *mode;
-  theme.opacity = static_cast<float>(*opacity);
-  theme.texture = static_cast<float>(*texture);
-  theme.lightness = static_cast<float>(*lightness);
-  for (const auto& value : *points) {
-    const auto* point = value.GetIfDict();
-    if (!point) {
-      return Default(space, scheme);
-    }
-    const auto x = point->FindDouble("x");
-    const auto y = point->FindDouble("y");
-    const auto* color = point->FindString("color");
-    uint32_t argb = 0;
-    if (!x || !y || !color || !base::StringToUint(*color, &argb)) {
-      return Default(space, scheme);
-    }
-    theme.points[theme.point_count++] = {static_cast<float>(*x),
-                                         static_cast<float>(*y), argb};
-  }
-  return ValidWorkspaceTheme(theme) ? theme : Default(space, scheme);
+  const auto theme = row ? Parse(*row, space, scheme) : std::nullopt;
+  return theme.value_or(Default(space, scheme));
 }
 bool SaveWorkspaceTheme(PrefService& prefs, const KrWorkspaceTheme& theme) {
   if (!ValidWorkspaceTheme(theme) ||
@@ -114,26 +143,8 @@ bool SaveWorkspaceTheme(PrefService& prefs, const KrWorkspaceTheme& theme) {
     RemoveWorkspaceTheme(prefs, theme.space);
     return true;
   }
-  base::DictValue row;
-  row.Set("version", 1);
-  row.Set("flags", static_cast<int>(theme.flags));
-  row.Set("harmony", static_cast<int>(theme.harmony));
-  row.Set("mode", static_cast<int>(theme.mode));
-  row.Set("opacity", static_cast<double>(theme.opacity));
-  row.Set("texture", static_cast<double>(theme.texture));
-  row.Set("lightness", static_cast<double>(theme.lightness));
-  base::ListValue points;
-  for (size_t index = 0; index < theme.point_count; ++index) {
-    const auto& point = theme.points[index];
-    base::DictValue value;
-    value.Set("x", static_cast<double>(point.x));
-    value.Set("y", static_cast<double>(point.y));
-    value.Set("color", base::NumberToString(point.color));
-    points.Append(std::move(value));
-  }
-  row.Set("points", std::move(points));
   auto themes = prefs.GetDict(kWorkspaceThemesPref).Clone();
-  themes.Set(base::NumberToString(theme.space), std::move(row));
+  themes.Set(base::NumberToString(theme.space), Row(theme));
   prefs.SetDict(kWorkspaceThemesPref, std::move(themes));
   return true;
 }
@@ -142,6 +153,29 @@ void RemoveWorkspaceTheme(PrefService& prefs, KrSpaceId space) {
   if (themes.Remove(base::NumberToString(space))) {
     prefs.SetDict(kWorkspaceThemesPref, std::move(themes));
   }
+}
+std::string WorkspaceThemeText(const PrefService& prefs, KrSpaceId space) {
+  const auto theme = ReadWorkspaceTheme(prefs, space, KR_THEME_SYSTEM);
+  return theme.flags & KR_THEME_CUSTOMIZED
+             ? base::WriteJson(Row(theme)).value_or(std::string())
+             : std::string();
+}
+void ReplaceWorkspaceThemes(PrefService& prefs,
+                            const std::map<KrSpaceId, std::string>& texts) {
+  auto themes = prefs.GetDict(kWorkspaceThemesPref).Clone();
+  for (const auto& [space, text] : texts) {
+    const auto key = base::NumberToString(space);
+    if (text.empty()) {
+      themes.Remove(key);
+      continue;
+    }
+    const auto row = base::JSONReader::ReadDict(text, base::JSON_PARSE_RFC);
+    const auto theme = row ? Parse(*row, space, KR_THEME_SYSTEM) : std::nullopt;
+    if (theme && theme->flags & KR_THEME_CUSTOMIZED) {
+      themes.Set(key, Row(*theme));
+    }
+  }
+  prefs.SetDict(kWorkspaceThemesPref, std::move(themes));
 }
 bool WorkspaceThemeState::Apply(PrefService& prefs,
                                 const KrWorkspaceTheme& theme,

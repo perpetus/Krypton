@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<grit latest_public_release="0" current_release="1">
+  <outputs>
+    <output filename="grit/krypton_bangs_resources.h" type="rc_header"><emit emit_type="prepend"></emit></output>
+    <output filename="krypton_bangs_resources.pak" type="data_package"/>
+  </outputs>
+  <release seq="1">
+    <includes>
+      <include name="IDR_KRYPTON_BANGS_JSON" file="bangs.json" type="BINDATA" compress="brotli"/>
+    </includes>
+  </release>
+</grit>

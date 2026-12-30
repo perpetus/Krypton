@@ -55,6 +55,7 @@ struct KrSitePermission;
 struct KrSpace;
 struct KrSpaceProfile;
 struct KrSuggestion;
+struct KrSyncState;
 struct KrTheme;
 struct KrWindowState;
 struct KrWorkspaceTheme;
@@ -231,6 +232,7 @@ typedef struct KrShellUI {
   KrResult (*set_default_browser_state)(
       void* self,
       const struct KrDefaultBrowserState* state);
+  /* Sent while Settings, onboarding or the address field is open. */
   KrResult (*upsert_search_engine)(void* self,
                                    const struct KrSearchEngine* engine);
   KrResult (*remove_search_engine)(void* self, KrSearchEngineId id);
@@ -496,6 +498,8 @@ typedef struct KrShellUI {
   KrResult (*set_library_media_preview)(void* self,
                                         KrLibraryItemId item,
                                         KrImageId image);
+  /* Optional. Replaces the state that the sync settings show. */
+  KrResult (*set_sync_state)(void* self, const struct KrSyncState* state);
 } KrShellUI;
 
 typedef struct KrCreateParams {

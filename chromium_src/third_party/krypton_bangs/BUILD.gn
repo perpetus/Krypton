@@ -1,0 +1,14 @@
+# Copyright 2026 The Krypton Authors
+# Use of this source code is governed by the GPL-3.0 license in LICENSE.
+import("//tools/grit/grit_rule.gni")
+
+# The reviewed list of search shortcuts. It ships with the browser, so using a
+# shortcut never needs a download.
+grit("resources") {
+  source = "krypton_bangs_resources.grd"
+  use_brotli = true
+  outputs = [
+    "grit/krypton_bangs_resources.h",
+    "krypton_bangs_resources.pak",
+  ]
+}

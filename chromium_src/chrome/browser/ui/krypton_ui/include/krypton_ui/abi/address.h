@@ -24,7 +24,10 @@ enum KrSuggestionFlags {
   KR_SUGGESTION_RICH_IMAGE = 1u << 3, /* larger suggestion image */
   /* Choosing it activates an already open tab; description is the action
      label shown at the row's end rather than after the contents. */
-  KR_SUGGESTION_TAB_SWITCH = 1u << 4
+  KR_SUGGESTION_TAB_SWITCH = 1u << 4,
+  /* Accepting it finishes the text, as a suggested "!w" does. The field stays
+   * open. Sent only while KR_ADDRESS_SHOWS_KEYWORDS is set. */
+  KR_SUGGESTION_COMPLETES = 1u << 5
 };
 
 enum KrSuggestionTextStyle {
@@ -60,7 +63,12 @@ typedef struct KrSuggestion {
 enum KrAddressFlags {
   KR_ADDRESS_OPEN = 1u << 0,
   KR_ADDRESS_FOCUSED = 1u << 1,
-  KR_ADDRESS_NEW_TAB = 1u << 2
+  KR_ADDRESS_NEW_TAB = 1u << 2,
+  /* The module shows the keyword of a KrAddressEdit. Without this flag the
+   * host leaves the field alone while a keyword is in use. */
+  KR_ADDRESS_SHOWS_KEYWORDS = 1u << 3,
+  /* The field shows a keyword now, so text holds only the words after it. */
+  KR_ADDRESS_KEYWORD = 1u << 4
 };
 typedef struct KrAddressState {
   size_t struct_size;
@@ -102,6 +110,11 @@ typedef struct KrAddressEdit {
   KrStr text;
   uint32_t selection_start;
   uint32_t selection_end;
+  /* Optional. The site that the words are searched on, picked with a keyword
+   * such as "!w". The module shows its icon and name in place of the search
+   * icon. An empty name means that no keyword is in use. */
+  KrStr keyword_name;
+  KrImageId keyword_icon; /* 0: draw a neutral one */
 } KrAddressEdit;
 
 enum KrAddressKey {
@@ -112,7 +125,10 @@ enum KrAddressKey {
   KR_ADDRESS_KEY_TAB,
   KR_ADDRESS_KEY_ESCAPE,
   KR_ADDRESS_KEY_DELETE_MATCH,
-  KR_ADDRESS_KEY_CONTROL
+  KR_ADDRESS_KEY_CONTROL,
+  /* Backspace at the start of a field that shows a keyword. The host drops the
+   * keyword and keeps the words. */
+  KR_ADDRESS_KEY_BACKSPACE
 };
 enum KrAddressKeyModifiers {
   KR_ADDRESS_KEY_SHIFT = 1u << 0,

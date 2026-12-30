@@ -63,6 +63,18 @@ void ReadProfiles(const PrefService& prefs, WorkspaceCatalog& catalog) {
                         : std::string(kDamagedWorkspaceProfile);
   }
 }
+// Drops what other preferences keep for a removed Space.
+void ForgetWorkspace(PrefService& prefs, KrSpaceId id) {
+  RemoveWorkspaceTheme(prefs, id);
+  ClearWorkspaceContainer(prefs, id);
+  // Ids are never reused, but a removed Space keeps no profile mapping.
+  if (const auto key = base::NumberToString(id);
+      prefs.GetDict(kWorkspaceProfilesPref).contains(key)) {
+    auto profiles = prefs.GetDict(kWorkspaceProfilesPref).Clone();
+    profiles.Remove(key);
+    prefs.SetDict(kWorkspaceProfilesPref, std::move(profiles));
+  }
+}
 }  // namespace
 
 bool WorkspaceCatalog::Contains(KrSpaceId id) const {
@@ -203,16 +215,41 @@ bool RemoveWorkspace(PrefService& prefs, KrSpaceId id) {
   std::erase_if(catalog.spaces,
                 [id](const auto& space) { return space.id == id; });
   Write(prefs, catalog);
-  RemoveWorkspaceTheme(prefs, id);
-  ClearWorkspaceContainer(prefs, id);
-  // Ids are never reused, but a removed Space keeps no profile mapping.
-  if (const auto key = base::NumberToString(id);
-      prefs.GetDict(kWorkspaceProfilesPref).contains(key)) {
-    auto profiles = prefs.GetDict(kWorkspaceProfilesPref).Clone();
-    profiles.Remove(key);
-    prefs.SetDict(kWorkspaceProfilesPref, std::move(profiles));
-  }
+  ForgetWorkspace(prefs, id);
   return true;
+}
+KrSpaceId NextWorkspaceId(const PrefService& prefs) {
+  return std::max(ReadWorkspaces(prefs).next_id, NextDraftId());
+}
+std::optional<std::vector<KrSpaceId>> ReplaceWorkspaces(
+    PrefService& prefs,
+    std::vector<Workspace> spaces) {
+  auto catalog = ReadWorkspaces(prefs);
+  const auto next_id = NextWorkspaceId(prefs);
+  WorkspaceCatalog changed{{}, next_id};
+  for (auto& space : spaces) {
+    if (!space.id || space.id == std::numeric_limits<KrSpaceId>::max() ||
+        changed.Contains(space.id) || !NormalizeWorkspace(space) ||
+        (space.id >= next_id) == catalog.Contains(space.id)) {
+      return std::nullopt;
+    }
+    changed.next_id = std::max(changed.next_id, space.id + 1);
+    changed.spaces.push_back(std::move(space));
+  }
+  if (!changed.Contains(kDefaultWorkspace)) {
+    return std::nullopt;
+  }
+  std::vector<KrSpaceId> removed;
+  for (const auto& space : catalog.spaces) {
+    if (!changed.Contains(space.id)) {
+      removed.push_back(space.id);
+    }
+  }
+  Write(prefs, changed);
+  for (const auto id : removed) {
+    ForgetWorkspace(prefs, id);
+  }
+  return removed;
 }
 KrSpaceId LastWorkspace(const PrefService& prefs,
                         const WorkspaceCatalog& catalog) {

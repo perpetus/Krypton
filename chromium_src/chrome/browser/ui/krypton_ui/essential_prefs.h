@@ -17,8 +17,11 @@ namespace krypton_ui {
 inline constexpr char kEssentialsPref[] = "krypton_ui.essentials";
 struct Essential {
   uint64_t id = 0;
+  // The page it shows now, on this device.
   std::string url;
   std::string custom_title;
+  // The address it was added with. Going to another page doesn't change it.
+  std::string home;
 };
 struct EssentialCatalog {
   uint64_t next_id = 1;
@@ -33,5 +36,7 @@ std::optional<uint64_t> SaveEssential(
     std::optional<std::string> custom_title = std::nullopt);
 bool RemoveEssential(PrefService& prefs, uint64_t id);
 bool ReorderEssentials(PrefService& prefs, std::span<const uint64_t> order);
+// Makes `items` the whole list, in one write.
+void ReplaceEssentials(PrefService& prefs, std::vector<Essential> items);
 }  // namespace krypton_ui
 #endif

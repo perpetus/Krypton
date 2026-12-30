@@ -4,8 +4,9 @@
 #define CHROME_BROWSER_WIN_KRYPTON_UPDATE_SERVICE_H_
 
 namespace krypton {
-// Verifies the installed helper off the UI thread, then starts one background
-// update check. The helper owns downloads and waits for browser exit to apply.
+// Starts looking for updates now and then, a while after the browser started.
+// The updater is a program of its own. It runs only when there is an update,
+// downloads it and waits for the browser to close before installing it.
 void MaybeStartSignedUpdater();
 // Returns true when the verified helper owns a pending update and will reopen
 // the browser after applying it. The browser should then exit without its own

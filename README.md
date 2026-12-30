@@ -31,7 +31,7 @@
 
 Krypton keeps every tab in a sidebar, opens pages side by side and blocks ads
 before they load. It's free, open source, and made for Windows. Krypton
-0.23.4.2 uses engine version 159.0.8154.112.
+0.23.4.3 uses engine version 159.0.8154.112.
 
 This repository holds Krypton's browser source, privacy features and build tools.
 The default interface lives in [KryptonRS](https://github.com/perpetus/KryptonRS),
@@ -81,7 +81,7 @@ yet.
 Compare the offline installer's SHA-256 with the checksum published alongside it.
 
 ```powershell
-Get-FileHash .\KryptonSetup-0.23.4.2-offline-x64.exe -Algorithm SHA256
+Get-FileHash .\KryptonSetup-0.23.4.3-offline-x64.exe -Algorithm SHA256
 ```
 
 ## FAQ

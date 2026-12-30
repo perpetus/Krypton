@@ -17,7 +17,6 @@
 #include "chrome/browser/prefs/session_startup_pref.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/profiles/profiles_state.h"
-#include "chrome/browser/search_engines/template_url_service_factory.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/krypton_ui/browser_service_model.h"
 #include "chrome/browser/ui/krypton_ui/inbox_prefs.h"
@@ -25,6 +24,8 @@
 #include "chrome/browser/ui/krypton_ui/local_model_settings.h"
 #include "chrome/browser/ui/krypton_ui/module.h"
 #include "chrome/browser/ui/krypton_ui/release_notes_prefs.h"
+#include "chrome/browser/ui/krypton_ui/sync/sync_page.h"
+#include "chrome/browser/ui/krypton_ui/sync/sync_service.h"
 #include "chrome/browser/ui/krypton_ui/tab_archive_prefs.h"
 #include "chrome/browser/ui/krypton_ui/window_session.h"
 #include "chrome/browser/ui/profiles/profile_picker.h"
@@ -33,9 +34,8 @@
 #include "chrome/browser/ui/tabs/tab_strip_model.h"
 #include "chrome/common/pref_names.h"
 #include "chrome/grit/generated_resources.h"
+#include "components/helium_services/pref_names.h"
 #include "components/prefs/pref_service.h"
-#include "components/search_engines/template_url.h"
-#include "components/search_engines/template_url_service.h"
 #include "components/tabs/public/tab_interface.h"
 #include "content/public/browser/web_contents.h"
 #include "ui/base/base_window.h"
@@ -71,15 +71,27 @@ bool SettingsApi(const KrShellUI* api) {
 }
 }  // namespace
 
-BrowserServices::BrowserServices(BrowserWindowInterface& browser,
-                                 WindowSession& session)
-    : browser_(browser), session_(session), profile_(*browser.GetProfile()) {
+BrowserServices::BrowserServices(
+    BrowserWindowInterface& browser,
+    WindowSession& session,
+    SearchEngineList::Images images,
+    base::RepeatingCallback<void(KrImageId)> release_image,
+    base::RepeatingClosure default_search_changed)
+    : browser_(browser),
+      session_(session),
+      profile_(*browser.GetProfile()),
+      search_(*profile_,
+              session,
+              std::move(images),
+              std::move(release_image),
+              base::BindRepeating(&BrowserServices::PublishSettings,
+                                  base::Unretained(this)),
+              std::move(default_search_changed)) {
   RegisterArcSidebarImporter();
 }
 
 BrowserServices::~BrowserServices() {
   weak_factory_.InvalidateWeakPtrs();
-  search_observation_.Reset();
   prefs_.RemoveAll();
   local_prefs_.RemoveAll();
   if (folder_)
@@ -129,17 +141,20 @@ void BrowserServices::SettingsVisibility(uint32_t section, bool visible) {
   UpdateObservation();
 }
 
+void BrowserServices::SyncVisibility(bool visible) {
+  if (!visible) {
+    sync_.reset();
+  } else if (!sync_) {
+    sync_ = std::make_unique<SyncPage>(*browser_, *session_);
+  }
+}
+
 void BrowserServices::UpdateObservation() {
   const bool observe =
       Visible() && !profile_->IsOffTheRecord() && !profile_->IsGuestSession();
   if (observe != observing_) {
     observing_ = observe;
     if (observe) {
-      search_ = TemplateURLServiceFactory::GetForProfile(&*profile_);
-      if (search_) {
-        search_observation_.Observe(search_.get());
-        search_->Load();
-      }
       prefs_.Init(profile_->GetPrefs());
       const auto changed = base::BindRepeating(
           &BrowserServices::PublishSettings, base::Unretained(this));
@@ -147,7 +162,8 @@ void BrowserServices::UpdateObservation() {
            {prefs::kRestoreOnStartup, prefs::kURLsToRestoreOnStartup,
             prefs::kDownloadDefaultDirectory, prefs::kPromptForDownload,
             prefs::kProfileName, kArchiveInactiveTabsPref,
-            kInboxPreviewsEnabledPref, kInboxPreviewsPromptedPref}) {
+            kInboxPreviewsEnabledPref, kInboxPreviewsPromptedPref,
+            prefs::kHeliumServicesEnabled, prefs::kHeliumBangsEnabled}) {
         prefs_.Add(key, changed);
       }
       local_prefs_.Init(g_browser_process->local_state());
@@ -158,16 +174,14 @@ void BrowserServices::UpdateObservation() {
                        base::BindRepeating(&BrowserServices::QueryDefault,
                                            base::Unretained(this)));
     } else {
-      search_observation_.Reset();
-      search_ = nullptr;
       prefs_.RemoveAll();
       local_prefs_.RemoveAll();
       ++default_generation_;
       default_check_pending_ = false;
     }
   }
+  search_.Show(observing_ || address_visible_);
   if (observing_) {
-    PublishSearch();
     PublishDefault();
     QueryDefault();
   }
@@ -206,6 +220,16 @@ void BrowserServices::PublishSettings() {
     }
     value.controls |= Bit(KR_SETTINGS_INBOX_PREVIEWS);
     value.inbox_previews = InboxPreviewsActive(prefs);
+    value.controls |=
+        Bit(KR_SETTINGS_KRYPTON_SERVICES) | Bit(KR_SETTINGS_BANGS);
+    value.krypton_services = prefs.GetBoolean(prefs::kHeliumServicesEnabled);
+    value.bangs = prefs.GetBoolean(prefs::kHeliumBangsEnabled);
+    if (Managed(prefs, prefs::kHeliumServicesEnabled)) {
+      value.managed |= Bit(KR_SETTINGS_KRYPTON_SERVICES);
+    }
+    if (Managed(prefs, prefs::kHeliumBangsEnabled)) {
+      value.managed |= Bit(KR_SETTINGS_BANGS);
+    }
     if (Managed(local_state, kShowReleaseNotesPref))
       value.managed |= Bit(KR_SETTINGS_RELEASE_NOTES);
 #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
@@ -234,10 +258,11 @@ void BrowserServices::PublishSettings() {
       value.managed |= Bit(KR_SETTINGS_ASK_DOWNLOAD);
     if (DefaultManaged())
       value.managed |= Bit(KR_SETTINGS_DEFAULT_BROWSER);
-    if (search_ && search_->loaded() && !engines_.empty()) {
+    if (search_.ready()) {
       value.controls |= Bit(KR_SETTINGS_SEARCH_ENGINE);
-      if (!search_->CanDefaultSearchProviderBeModifiedByUser())
+      if (search_.managed()) {
         value.managed |= Bit(KR_SETTINGS_SEARCH_ENGINE);
+      }
     }
   }
   value.profile_name = Borrow(name);
@@ -272,8 +297,7 @@ KrResult BrowserServices::EditSetting(const KrSettingsEdit& edit) {
                              : edit.setting == KR_SETTING_STARTUP ? 2u
                                                                   : 1u;
   if (!settings_visible_ || !observing_ || !edit.request_id ||
-      edit.setting > KR_SETTING_LEGACY_INTERFACE ||
-      edit.value > max_value) {
+      edit.setting > KR_SETTING_BANGS || edit.value > max_value) {
     return KR_ERR_INVALID_ARGUMENT;
   }
   return session_->Defer(base::BindOnce(&BrowserServices::ApplySetting,
@@ -320,6 +344,17 @@ void BrowserServices::ApplySetting(KrSettingsEdit edit) {
              settings_section_ == KR_SETTINGS_APPEARANCE) {
     g_browser_process->local_state()->SetBoolean(kLegacyInterfacePref,
                                                  edit.value != 0);
+    result = KR_OK;
+  } else if (edit.setting == KR_SETTING_KRYPTON_SERVICES &&
+             settings_section_ == KR_SETTINGS_PRIVACY &&
+             !Managed(*prefs, prefs::kHeliumServicesEnabled)) {
+    prefs->SetBoolean(prefs::kHeliumServicesEnabled, edit.value != 0);
+    result = KR_OK;
+  } else if (edit.setting == KR_SETTING_BANGS &&
+             settings_section_ == KR_SETTINGS_SEARCH &&
+             prefs->GetBoolean(prefs::kHeliumServicesEnabled) &&
+             !Managed(*prefs, prefs::kHeliumBangsEnabled)) {
+    prefs->SetBoolean(prefs::kHeliumBangsEnabled, edit.value != 0);
     result = KR_OK;
   } else if (edit.setting == KR_SETTING_RELEASE_NOTES &&
              settings_section_ == KR_SETTINGS_ABOUT) {
@@ -441,85 +476,9 @@ void BrowserServices::FileSelectionCanceled() {
   Complete(request, KR_OK);
 }
 
-void BrowserServices::PublishSearch() {
-  const auto* api = session_->api();
-  if (!observing_ || !search_ || !search_->loaded() || !api ||
-      !KR_HAS_SLOT(api, KrShellUI, remove_search_engine) ||
-      !api->upsert_search_engine || !api->remove_search_engine)
-    return;
-  const auto* current = search_->GetDefaultSearchProvider();
-  const bool managed = !search_->CanDefaultSearchProviderBeModifiedByUser();
-  base::flat_map<KrSearchEngineId, Engine> next;
-  uint32_t order = 0;
-  for (const auto& stored : search_->GetTemplateURLs()) {
-    const auto* engine = stored.get();
-    if (engine->id().value() <= 0 ||
-        (engine != current && !search_->CanMakeDefault(engine)))
-      continue;
-    const auto id = static_cast<KrSearchEngineId>(engine->id().value());
-    Engine value{base::UTF16ToUTF8(engine->short_name()),
-                 base::UTF16ToUTF8(engine->keyword()),
-                 (engine == current ? KR_SEARCH_ENGINE_DEFAULT : 0u) |
-                     (managed ? KR_SEARCH_ENGINE_MANAGED : 0u),
-                 order++};
-    if (value.name.empty())
-      continue;
-    const auto previous = engines_.find(id);
-    if (previous == engines_.end() || previous->second != value) {
-      const KrSearchEngine wire{sizeof(wire),
-                                id,
-                                value.flags,
-                                value.order,
-                                Borrow(value.name),
-                                Borrow(value.keyword),
-                                0};
-      api->upsert_search_engine(api->self, &wire);
-    }
-    next.emplace(id, std::move(value));
-  }
-  for (const auto& [id, ignored] : engines_) {
-    if (!next.contains(id))
-      api->remove_search_engine(api->self, id);
-  }
-  engines_ = std::move(next);
-}
-
-KrResult BrowserServices::ChooseSearch(KrSearchEngineId id) {
-  if (!observing_ || !search_ || !search_->loaded() || !engines_.contains(id) ||
-      !search_->CanDefaultSearchProviderBeModifiedByUser())
-    return KR_ERR_INVALID_ARGUMENT;
-  return session_->Defer(base::BindOnce(&BrowserServices::ApplySearch,
-                                        weak_factory_.GetWeakPtr(), id))
-             ? KR_OK
-             : KR_ERR_UNSUPPORTED;
-}
-
-void BrowserServices::ApplySearch(KrSearchEngineId id) {
-  auto* search = TemplateURLServiceFactory::GetForProfile(&*profile_);
-  if (!search || !search->loaded())
-    return;
-  for (const auto& stored : search->GetTemplateURLs()) {
-    auto* engine = stored.get();
-    if (engine->id().value() > 0 &&
-        static_cast<KrSearchEngineId>(engine->id().value()) == id &&
-        search->CanMakeDefault(engine)) {
-      search->SetUserSelectedDefaultSearchProvider(engine);
-      break;
-    }
-  }
-  PublishSearch();
-  PublishSettings();
-}
-
-void BrowserServices::OnTemplateURLServiceChanged() {
-  PublishSearch();
-  PublishSettings();
-}
-
-void BrowserServices::OnTemplateURLServiceShuttingDown() {
-  search_observation_.Reset();
-  search_ = nullptr;
-  PublishSettings();
+void BrowserServices::AddressVisibility(bool visible) {
+  address_visible_ = visible;
+  search_.Show(observing_ || address_visible_);
 }
 
 bool BrowserServices::DefaultManaged() const {
@@ -621,6 +580,9 @@ void BrowserServices::OnWindowState(uint32_t flags) {
   if (active && !window_active_ && observing_)
     QueryDefault();  // OS default-apps changes are checked on activation, never
                      // polled.
+  if (active && !window_active_) {
+    SyncService::WindowActivated(*profile_);
+  }
   window_active_ = active;
 }
 
