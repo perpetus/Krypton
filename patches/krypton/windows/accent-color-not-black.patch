@@ -1,0 +1,19 @@
+Krypton: don't take black for the system's accent color.
+
+Windows can answer with black while the program starts. Buttons and icons in
+that color are invisible on a dark background, and nothing corrects it later.
+
+--- a/ui/color/win/accent_color_observer.cc
++++ b/ui/color/win/accent_color_observer.cc
+@@ -125,6 +125,11 @@
+   // coercing the value to another color. Use the UISettings API to ensure we
+   // are getting the coerced color to match.
+   accent_color_ = TryGetAccentColorFromUISettings();
++  // Right after the start it can answer with black, which no user can choose
++  // as an accent. The registry has the color by then.
++  if (accent_color_ == SK_ColorBLACK) {
++    accent_color_.reset();
++  }
+ 
+   // Fall back to reading from registry if UISettings API failed.
+   if (!accent_color_.has_value()) {

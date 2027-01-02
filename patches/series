@@ -123,6 +123,7 @@ krypton/agent/0020-agent-page-keys.patch
 krypton/agent/0021-agent-connector.patch
 krypton/build/chrome-dll-automatic-link-workers.patch
 krypton/windows/archive-version-registration.patch
+krypton/windows/accent-color-not-black.patch
 krypton/krypton-ui/0032-tab-sleep-selection.patch
 krypton/krypton-ui/0033-customizable-browser-shortcuts.patch
 krypton/krypton-ui/0036-user-close-pins.patch
