@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "base/functional/callback.h"
@@ -101,6 +102,14 @@ struct SessionOptions {
   ReviewHandoff handoff;
   ReviewSignIn review_sign_in;
   base::RepeatingCallback<void(std::string)> suggest_prompt;
+  // The plugins of Krypton's own interface: the guide, or with an ID one that
+  // a chat wrote. Both are missing where no plugin can run.
+  base::RepeatingCallback<std::string(std::string_view id)> describe_plugins;
+  // Lets the user decide about a plugin, and says what came of it.
+  base::RepeatingCallback<void(
+      const std::string& manifest,
+      base::OnceCallback<void(std::string answer, bool failed)>)>
+      write_plugin;
   // Says when the task fits a program on this computer better.
   bool suggest_hand_over = false;
   // Populated by native browser code for the selected provider instance.

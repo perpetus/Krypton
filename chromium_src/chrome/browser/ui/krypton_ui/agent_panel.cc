@@ -165,7 +165,9 @@ uint32_t NavigationPermission(agent::PermissionLevel level) {
 
 }  // namespace
 
-AgentPanel::AgentPanel(BrowserWindowInterface& window, WindowSession& session)
+AgentPanel::AgentPanel(BrowserWindowInterface& window,
+                       WindowSession& session,
+                       BrowserPlugins& plugins)
     : window_(window),
       session_(session),
       ui_(session),
@@ -177,7 +179,7 @@ AgentPanel::AgentPanel(BrowserWindowInterface& window, WindowSession& session)
               providers_,
               base::BindRepeating(&AgentPanel::OnSkillChanged,
                                   base::Unretained(this))),
-      chat_(window, ui_, providers_, saved_, *this),
+      chat_(window, ui_, providers_, saved_, plugins, *this),
       searches_(*window.GetProfile(),
                 base::BindRepeating(&AgentPanel::PublishState,
                                     base::Unretained(this)))

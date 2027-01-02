@@ -35,7 +35,7 @@ namespace krypton_ui {
 
 void BrowserAdapter::BindAgent(KrBrowser& host) {
   if (!agent_panel_) {
-    agent_panel_ = std::make_unique<AgentPanel>(*browser_, session_);
+    agent_panel_ = std::make_unique<AgentPanel>(*browser_, session_, *plugins_);
   }
   host.agent_panel_visibility_changed = [](void* self, bool visible) noexcept {
     if (auto* panel = static_cast<BrowserAdapter*>(self)->agent_panel_.get()) {

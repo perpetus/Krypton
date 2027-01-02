@@ -31,6 +31,7 @@ namespace krypton_ui {
 class AgentProviders;
 class AgentSavedChats;
 class AgentUi;
+class BrowserPlugins;
 
 // What the user sends, and what answers it.
 struct AgentQuestion {
@@ -69,6 +70,7 @@ class AgentChat : public AgentRequests::Delegate {
             AgentUi& ui,
             AgentProviders& providers,
             AgentSavedChats& saved,
+            BrowserPlugins& plugins,
             Delegate& delegate);
   ~AgentChat() override;
 
@@ -213,6 +215,7 @@ class AgentChat : public AgentRequests::Delegate {
   const raw_ref<AgentUi> ui_;
   const raw_ref<AgentProviders> providers_;
   const raw_ref<AgentSavedChats> saved_;
+  const raw_ref<BrowserPlugins> plugins_;
   const raw_ref<Delegate> delegate_;
   AgentRequests requests_;
   AgentActivity activity_;

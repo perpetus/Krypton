@@ -140,6 +140,7 @@ source_set("krypton_agent") {
     "session_page_actions.cc",
     "session_page_dialogs.cc",
     "session_picture_loads.cc",
+    "session_plugins.cc",
     "session_questions.cc",
     "session_reading.cc",
     "session_ready_forms.cc",

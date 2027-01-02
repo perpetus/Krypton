@@ -403,6 +403,10 @@ class AgentSession final
                           std::string tab_id,
                           std::string data);
 
+  // session_plugins.cc
+  void RunPluginTool(const PendingCall& call);
+  void OnPluginDecided(std::string call_id, std::string answer, bool failed);
+
   // session_save_pdf.cc
   void SavePdf(const PendingCall& call, WorkTab& tab);
 

@@ -73,6 +73,9 @@ bool AgentSession::CanCall(std::string_view name) const {
   if (name == "translate_page" && !CanTranslateLocally()) {
     return false;
   }
+  if (name == "krypton_plugin_guide" || name == "krypton_write_plugin") {
+    return options_ && options_->describe_plugins && options_->write_plugin;
+  }
   if (!options_) {
     // Another program drives the tools on one tab.
     return name != "file_upload" && name != "save_pdf" &&
@@ -325,6 +328,8 @@ void AgentSession::Dispatch(PendingCall call) {
     } else if (ChooseTab(call)) {
       BeginHandoff(Field(call.arguments, "reason"), call.call_id);
     }
+  } else if (name == "krypton_plugin_guide" || name == "krypton_write_plugin") {
+    RunPluginTool(call);
   } else if (name == "act_batch") {
     StartBatch(std::move(call));
   } else if (name == "open_url") {

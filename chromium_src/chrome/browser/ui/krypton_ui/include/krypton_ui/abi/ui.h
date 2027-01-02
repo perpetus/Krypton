@@ -4,6 +4,7 @@
 #include "krypton_ui/abi/core/types.h"
 #include "krypton_ui/abi/menus.h"
 #include "krypton_ui/abi/multi_page.h"
+#include "krypton_ui/abi/plugins.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -524,6 +525,22 @@ typedef struct KrShellUI {
                                  const struct KrAgentProgram* rows,
                                  size_t count,
                                  size_t stride);
+  /* Optional. Checks a plugin that the user asked the assistant for, and lets
+   * the user decide. Copies the record. What comes of it arrives through the
+   * browser's report_plugin_draft, never during this call. One at a time. */
+  KrResult (*submit_plugin_draft)(void* self,
+                                  const struct KrPluginDraft* draft);
+  /* Required with submit_plugin_draft. Calls `visit` for each installed plugin
+   * that the assistant wrote, before it returns. */
+  KrResult (*visit_written_plugins)(void* self,
+                                    KrPluginVisitor visit,
+                                    void* context);
+  /* Required with submit_plugin_draft. What a plugin may hold, written for the
+   * assistant. The text stays valid as long as the module is loaded. */
+  KrStr (*plugin_guide)(void* self);
+  /* Optional. Ctrl+Alt and a letter or digit, which neither the page nor the
+   * browser used. Returns whether a plugin has this shortcut. */
+  bool (*plugin_key)(void* self, uint32_t key /* ASCII, in capitals */, bool shift);
 } KrShellUI;
 
 typedef struct KrCreateParams {

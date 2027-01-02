@@ -790,6 +790,8 @@ source_set("native_windows") {
       "browser_inbox.h",
       "browser_interface_theme.cc",
       "browser_library.cc",
+      "browser_plugins.cc",
+      "browser_plugins.h",
       "browser_recovery.cc",
       "browser_service_callbacks.cc",
       "browser_services.cc",

@@ -463,6 +463,16 @@ typedef struct KrBrowser {
    * the host fills the agent surface with the background color instead of
    * leaving it transparent. Copy the record before returning. */
   void (*set_agent_look)(void* self, const struct KrAgentLook* look);
+  /* Optional. The folder with this profile's plugins, as an absolute path, or
+   * empty where none may run: in private and guest windows. It may not exist
+   * yet. Valid until the next call. */
+  KrStr (*plugins_folder)(void* self);
+  /* Required with plugins_folder. Shows the folder in the file manager. */
+  void (*open_plugins_folder)(void* self);
+  /* Required by the UI table's submit_plugin_draft. Copy the record before
+   * returning. */
+  void (*report_plugin_draft)(void* self,
+                              const struct KrPluginDraftReport* report);
 } KrBrowser;
 
 #ifdef __cplusplus

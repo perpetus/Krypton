@@ -41,6 +41,7 @@ class TabInterface;
 
 namespace krypton_ui {
 
+class BrowserPlugins;
 class WindowSession;
 
 // The assistant of one window: what the interface knows about it, and the
@@ -50,7 +51,9 @@ class AgentPanel final : public AgentProviders::Delegate,
                          public AgentChat::Delegate,
                          public content::WebContentsObserver {
  public:
-  AgentPanel(BrowserWindowInterface& window, WindowSession& session);
+  AgentPanel(BrowserWindowInterface& window,
+             WindowSession& session,
+             BrowserPlugins& plugins);
   ~AgentPanel() override;
 
   // The interface takes calls from now on.

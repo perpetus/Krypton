@@ -33,6 +33,12 @@ constexpr std::pair<std::string_view, std::string_view> kTopics[] = {
      "Auto: it asks only before it sends, buys or deletes something. Full "
      "access: it asks only on pages with passwords or payment details. AI "
      "itself is turned on and off in Settings, under Privacy."},
+    {"plugins",
+     "Plugins change Krypton's own interface: buttons, panels, rules, "
+     "shortcuts "
+     "and looks. Settings has them under Plugins. The user can ask you for "
+     "one, "
+     "tries it there and decides whether it stays."},
     {"settings",
      "Settings open from the browser menu. Privacy has the switch for AI and "
      "the sites that a chat may open without asking."},

@@ -208,9 +208,24 @@ constexpr Tool kTools[]{
     {"krypton_search_chats", "Search the titles of the user's saved chats.",
      R"({"query":{"type":"string","minLength":1,"maxLength":160}})", "query",
      false},
+    {"krypton_plugin_guide",
+     "How to write a plugin for Krypton's own interface, and the plugins you "
+     "wrote. Read it before krypton_write_plugin.",
+     R"({"id":{"type":"string","maxLength":128,"description":)"
+     R"("Gives this plugin's plugin.json instead"}})",
+     "", false},
+    {"krypton_write_plugin",
+     "Change Krypton's own interface with a plugin, only when the user asks "
+     "for that: buttons, panels, rules, shortcuts or a look. Krypton shows it "
+     "to the user, who tries it and decides.",
+     R"({"manifest":{"type":"string","minLength":2,"maxLength":65536,)"
+     R"("description":"The whole plugin.json as text, without pictures. The )"
+     R"(ID of a plugin you wrote replaces it."}})",
+     "manifest", false},
     {"krypton_help", "How a feature of Krypton works.",
      R"({"topic":{"type":"string","enum":["spaces","essentials","folders",)"
-     R"("splits","glance","notes","easels","agent_permissions","settings"]}})",
+     R"("splits","glance","notes","easels","agent_permissions","plugins",)"
+     R"("settings"]}})",
      "topic", false},
 };
 
@@ -358,6 +373,7 @@ std::optional<base::DictValue> ToolSchema(std::string_view name) {
 
 bool IsProgramTool(std::string_view name) {
   return name != "show" && name != "krypton_search_chats" &&
+         name != "krypton_plugin_guide" && name != "krypton_write_plugin" &&
          !name.starts_with("html_");
 }
 

@@ -73,6 +73,7 @@ class Organization;
 
 namespace krypton_ui {
 class AgentPanel;
+class BrowserPlugins;
 enum class FrameCorners;
 class NativeLocationBar;
 class NativeBackdrop;
@@ -176,6 +177,8 @@ class BrowserAdapter final : public TabStripModelObserver,
   // Runs a KrTabCommand in KryptonUI. False when this window can't run it.
   bool RunTabCommand(uint32_t command);
   bool HandleQuickWindowPageKey(const ui::Accelerator& accelerator);
+  // A key of the page that nothing used. A plugin can have it.
+  bool HandlePluginKey(const ui::Accelerator& key);
   void ShortcutsChanged();
   bool shortcuts_suspended() const { return shortcuts_suspended_; }
   [[nodiscard]] bool ready() const { return session_.api() != nullptr; }
@@ -320,6 +323,8 @@ class BrowserAdapter final : public TabStripModelObserver,
   void BindAgent(KrBrowser& host);
   void OpenAgentTab(base::OnceClosure fallback);
   void ObserveAgentFeature();
+  // Plugins of the interface (browser_plugins.cc).
+  void BindPlugins(KrBrowser& host);
   static void BindInterfaceTheme(KrBrowser& host);
   void PublishInterfaceTheme();
   // What the module asks for after something went wrong inside it
@@ -485,6 +490,7 @@ class BrowserAdapter final : public TabStripModelObserver,
   const raw_ref<BrowserView> view_;
   const raw_ref<BrowserWindowInterface> browser_;
   WindowSession session_;
+  std::unique_ptr<BrowserPlugins> plugins_;
   std::unique_ptr<AgentPanel> agent_panel_;
   ControlAnchors anchors_;
   NativeImages images_;

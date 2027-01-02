@@ -181,6 +181,7 @@ krypton/krypton-ui/0069-keep-the-order-of-page-input-windows.patch
 krypton/krypton-ui/0070-take-pictures-without-an-input-window.patch
 krypton/krypton-ui/0071-show-the-window-before-many-tabs.patch
 krypton/krypton-ui/0072-keep-the-keyboard-on-the-toolbar.patch
+krypton/krypton-ui/0073-offer-keys-to-plugins.patch
 krypton/program-names/browser-name.patch
 krypton/program-names/helper-name.patch
 krypton/program-names/library-name.patch

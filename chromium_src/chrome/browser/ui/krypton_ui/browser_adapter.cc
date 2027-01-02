@@ -6,6 +6,7 @@
 #include "chrome/browser/ui/krypton_ui/browser_containers.h"
 #include "chrome/browser/ui/krypton_ui/browser_dialogs.h"
 #include "chrome/browser/ui/krypton_ui/browser_inbox.h"
+#include "chrome/browser/ui/krypton_ui/browser_plugins.h"
 #include "chrome/browser/ui/krypton_ui/dictation_controller.h"
 #include "chrome/browser/ui/krypton_ui/frame_material.h"
 #include "chrome/browser/ui/krypton_ui/library_favicons.h"
@@ -1050,6 +1051,7 @@ void BrowserAdapter::Close() {
   shortcuts_suspended_ = false;
   shortcut_catalog_requested_ = false;
   agent_panel_.reset();
+  plugins_.reset();
   containers_.reset();
   inbox_.reset();
   if (auto* archive = tab_archive_.get()) {
@@ -2635,6 +2637,7 @@ KrBrowser BrowserAdapter::MakeBrowser() {
   dialogs_ = std::make_unique<BrowserDialogs>(*this);
   BrowserDialogs::Bind(host);
   NativeFindBar::Bind(host);
+  BindPlugins(host);
   BindAgent(host);
   if (!sidebar_) {
     library_favicons_ =

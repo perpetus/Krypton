@@ -25,6 +25,7 @@
 #include "chrome/browser/ui/krypton_ui/agent_providers.h"
 #include "chrome/browser/ui/krypton_ui/agent_records.h"
 #include "chrome/browser/ui/krypton_ui/agent_saved_chats.h"
+#include "chrome/browser/ui/krypton_ui/browser_plugins.h"
 #include "chrome/browser/ui/krypton_ui/start_page.h"
 #include "chrome/common/webui_url_constants.h"
 #include "components/prefs/pref_service.h"
@@ -73,11 +74,13 @@ AgentChat::AgentChat(BrowserWindowInterface& window,
                      AgentUi& ui,
                      AgentProviders& providers,
                      AgentSavedChats& saved,
+                     BrowserPlugins& plugins,
                      Delegate& delegate)
     : window_(window),
       ui_(ui),
       providers_(providers),
       saved_(saved),
+      plugins_(plugins),
       delegate_(delegate),
       requests_(*window.GetProfile(), ui, *this, AgentRequests::Of::kChat),
       activity_(ui),
@@ -448,6 +451,13 @@ std::string_view AgentChat::Start(AgentQuestion question) {
       base::BindRepeating(&AgentChat::OnReviewSignIn, weak, generation);
   options.suggest_prompt =
       base::BindRepeating(&AgentChat::OnPromptSuggested, weak);
+  if (plugins_->can_write()) {
+    // The chat ends before the window does, and the plugins after both.
+    options.describe_plugins = base::BindRepeating(
+        &BrowserPlugins::Describe, base::Unretained(&*plugins_));
+    options.write_plugin = base::BindRepeating(&BrowserPlugins::Write,
+                                               base::Unretained(&*plugins_));
+  }
 
   shown_.provider = instance;
   if (!resumes) {

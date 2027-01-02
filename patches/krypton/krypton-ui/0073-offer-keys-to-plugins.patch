@@ -1,0 +1,25 @@
+Krypton: offer keys that nothing used to the interface's plugins.
+
+The page and the browser's own shortcuts come first.
+
+--- a/chrome/browser/ui/views/frame/browser_view.cc
++++ b/chrome/browser/ui/views/frame/browser_view.cc
+@@ -3757,6 +3757,18 @@
+     return true;
+   }
+ 
++#if BUILDFLAG(ENABLE_KRYPTON_UI)
++  if (krypton_ui_ &&
++      event.GetType() == blink::WebInputEvent::Type::kRawKeyDown) {
++    const auto accelerator =
++        ui::GetAcceleratorFromNativeWebKeyboardEvent(event);
++    if (!GetFocusManager()->IsAcceleratorRegistered(accelerator) &&
++        krypton_ui_->HandlePluginKey(accelerator)) {
++      return true;
++    }
++  }
++#endif
++
+   return unhandled_keyboard_event_handler_.HandleKeyboardEvent(
+       event, GetFocusManager());
+ }
