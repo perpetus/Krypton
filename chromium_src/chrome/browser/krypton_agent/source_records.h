@@ -15,6 +15,8 @@ class WebContents;
 
 namespace krypton_agent {
 
+// A page that the chat read. In a step it can also be one that a search found,
+// which has the ID of its link instead.
 struct SourceCitation {
   std::string id;
   GURL destination;
@@ -25,6 +27,9 @@ struct SourceCitation {
   bool cited = false;
 };
 
+std::string SourceSite(const GURL& url);
+std::string SourceDisplayUrl(const GURL& url);
+
 class SourceRecords {
  public:
   SourceRecords();
@@ -33,8 +38,11 @@ class SourceRecords {
   SourceRecords& operator=(const SourceRecords&) = delete;
 
   void StartTurn();
-  std::string Record(content::WebContents& contents);
+  // `favicon_png` is for a page without a tab, which has no icon of its own.
+  std::string Record(content::WebContents& contents,
+                     std::vector<uint8_t> favicon_png = {});
   void Reuse(std::string_view id);
+  const SourceCitation* Find(std::string_view id) const;
   std::vector<SourceCitation> ForAnswer(std::string_view answer) const;
 
  private:

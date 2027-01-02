@@ -5,13 +5,13 @@
 #include <utility>
 #include <vector>
 
+#include "base/hash/hash.h"
 #include "base/i18n/icubridge/icu_bridge.h"
 #include "base/i18n/icubridge/normalizer.h"
 #include "base/strings/strcat.h"
 #include "base/strings/string_number_conversions.h"
 #include "base/strings/string_util.h"
 #include "base/strings/utf_string_conversions.h"
-#include "crypto/hash.h"
 #include "third_party/icu/source/common/unicode/uchar.h"
 #include "third_party/icu/source/common/unicode/utf16.h"
 
@@ -19,6 +19,18 @@ namespace krypton_agent {
 namespace {
 
 std::string Normalize(std::string_view input) {
+  if (base::IsStringASCII(input)) {
+    std::string clean;
+    clean.reserve(input.size());
+    for (const char letter : input) {
+      if (letter == '\n' || letter == '\r' || letter == '\t') {
+        clean.push_back(' ');
+      } else if (letter >= 0x20 && letter != 0x7f) {
+        clean.push_back(letter);
+      }
+    }
+    return clean;
+  }
   auto normalized = base::i18n::IcuBridge::GetInstance().normalizer().Normalize(
       base::i18n::IcuBridge::Normalizer::NormalizationForm::NFC,
       base::UTF8ToUTF16(input));
@@ -75,6 +87,50 @@ bool IsIban(std::string_view text) {
   return remainder == 1;
 }
 
+// Keys that are known by how they start.
+constexpr auto kSecretPrefixes = std::to_array<std::string_view>(
+    {"eyJ", "AIza", "AKIA", "ghp_", "gho_", "ghs_", "github_pat_", "glpat-",
+     "sk-", "sk_live_", "xoxb-", "xoxp-"});
+
+// Long random parts are secrets. Ordinary words, dates and the names in an
+// address aren't, however long they get.
+bool IsSecret(std::string_view word) {
+  if (word.size() < 20) {
+    return false;
+  }
+  if (std::ranges::any_of(kSecretPrefixes, [&word](auto prefix) {
+        return word.starts_with(prefix);
+      })) {
+    return true;
+  }
+  size_t length = 0;
+  size_t digits = 0;
+  size_t upper = 0;
+  size_t lower = 0;
+  const auto random = [&] {
+    const bool letters = upper || lower;
+    return (length >= 20 && letters && digits >= 4) ||
+           (length >= 32 && upper >= 4 && lower >= 4);
+  };
+  for (const char letter : word) {
+    if (base::IsAsciiDigit(letter)) {
+      ++digits;
+    } else if (base::IsAsciiUpper(letter)) {
+      ++upper;
+    } else if (base::IsAsciiLower(letter)) {
+      ++lower;
+    } else {
+      if (random()) {
+        return true;
+      }
+      length = digits = upper = lower = 0;
+      continue;
+    }
+    ++length;
+  }
+  return random();
+}
+
 std::string_view TokenKind(std::string_view token) {
   const auto at = token.find('@');
   if (at != 0 && at != token.npos && token.find('.', at) != token.npos) {
@@ -83,15 +139,100 @@ std::string_view TokenKind(std::string_view token) {
   if (IsIban(token)) {
     return "IBAN";
   }
-  const bool token_chars = std::ranges::all_of(token, [](char letter) {
-    return base::IsAsciiAlpha(letter) || base::IsAsciiDigit(letter) ||
-           letter == '-' || letter == '_' || letter == '=' || letter == '+' ||
-           letter == '/' || letter == '.';
-  });
-  if (token_chars && (token.size() >= 32 || token.starts_with("eyJ"))) {
-    return "TOKEN";
+  return IsSecret(token) ? "TOKEN" : std::string_view();
+}
+
+struct Number {
+  std::string_view kind;
+  size_t length = 0;
+};
+
+// Finds a card, phone or account number at the start of the text. Dates,
+// prices, amounts and rows of numbers aren't any of them.
+Number FindNumber(std::string_view text) {
+  constexpr size_t kMaxGroups = 6;
+  std::array<size_t, kMaxGroups> sizes{};
+  std::array<size_t, kMaxGroups> ends{};
+  size_t groups = 0;
+  std::string digits;
+  const bool international = text.starts_with('+');
+  bool brackets = false;
+  for (size_t pos = 0; pos < text.size() && groups < kMaxGroups;) {
+    if (!base::IsAsciiDigit(text[pos])) {
+      const std::string_view rest = text.substr(pos);
+      const bool opening = rest.starts_with(" (") || rest.starts_with('(');
+      const bool closing = rest.starts_with(") ") || rest.starts_with(')');
+      brackets |= opening || closing;
+      if (rest.starts_with(" (") || rest.starts_with(") ")) {
+        pos += 2;
+      } else if (opening || closing || text[pos] == ' ' || text[pos] == '-' ||
+                 text[pos] == '.' || (pos == 0 && international)) {
+        ++pos;
+      } else {
+        break;
+      }
+      if (pos >= text.size() || !base::IsAsciiDigit(text[pos])) {
+        break;
+      }
+      continue;
+    }
+    const size_t start = pos;
+    while (pos < text.size() && base::IsAsciiDigit(text[pos])) {
+      digits.push_back(text[pos++]);
+    }
+    sizes[groups] = pos - start;
+    ends[groups++] = pos;
   }
-  return {};
+  const auto starts_with = [&](std::initializer_list<size_t> pattern) {
+    return groups >= pattern.size() &&
+           std::equal(pattern.begin(), pattern.end(), sizes.begin());
+  };
+  if (!groups) {
+    return {};
+  }
+  for (const auto& pattern :
+       std::initializer_list<std::initializer_list<size_t>>{
+           {4, 4, 4, 4, 3}, {4, 4, 4, 4}, {4, 6, 5}}) {
+    if (starts_with(pattern)) {
+      size_t count = 0;
+      for (const size_t size : pattern) {
+        count += size;
+      }
+      if (Luhn(std::string_view(digits).substr(0, count))) {
+        return {"CARD", ends[pattern.size() - 1]};
+      }
+    }
+  }
+  if (sizes[0] >= 13 && sizes[0] <= 19 &&
+      Luhn(std::string_view(digits).substr(0, sizes[0]))) {
+    return {"CARD", ends[0]};
+  }
+  if (international || brackets) {
+    size_t count = 0;
+    size_t last = 0;
+    for (size_t group = 0; group < groups && count + sizes[group] <= 15;
+         ++group) {
+      count += sizes[group];
+      last = ends[group];
+    }
+    if (count >= 8) {
+      return {"PHONE", last};
+    }
+  }
+  for (const auto& pattern :
+       std::initializer_list<std::initializer_list<size_t>>{
+           {1, 3, 3, 4}, {3, 3, 4}, {5, 5}, {3, 7}}) {
+    if (starts_with(pattern)) {
+      return {"PHONE", ends[pattern.size() - 1]};
+    }
+  }
+  if (digits.front() == '0' && groups > 1) {
+    const size_t count = digits.size();
+    if (count >= 9 && count <= 11) {
+      return {"PHONE", ends[groups - 1]};
+    }
+  }
+  return sizes[0] >= 9 ? Number{"ID", ends[0]} : Number();
 }
 
 std::vector<std::string_view> Words(std::string_view value) {
@@ -115,17 +256,43 @@ std::vector<std::string_view> Words(std::string_view value) {
   return words;
 }
 
+// Calls `visit` with a fingerprint of every three words in a row.
 template <typename Visit>
 void VisitShingles(std::string_view text, Visit visit) {
   const std::string normalized = base::ToLowerASCII(Normalize(text));
-  const auto words = Words(normalized);
-  for (size_t index = 0; index + 2 < words.size(); ++index) {
-    const auto hash = crypto::hash::Sha256(base::StrCat(
-        {words[index], " ", words[index + 1], " ", words[index + 2]}));
-    if (!visit(hash)) {
+  std::string joined;
+  std::vector<size_t> starts;
+  for (const auto word : Words(normalized)) {
+    starts.push_back(joined.size());
+    base::StrAppend(&joined, {word, " "});
+  }
+  starts.push_back(joined.size());
+  for (size_t index = 0; index + 3 < starts.size(); ++index) {
+    if (!visit(base::FastHash(std::string_view(joined).substr(
+            starts[index], starts[index + 3] - starts[index])))) {
       return;
     }
   }
+}
+
+// The end of the placeholder at the start of the text, such as "[EMAIL_2]", or
+// 0 when there is none.
+size_t PlaceholderEnd(std::string_view text) {
+  if (text.starts_with("[REDACTED]")) {
+    return std::string_view("[REDACTED]").size();
+  }
+  size_t pos = 1;
+  while (pos < text.size() && base::IsAsciiUpper(text[pos])) {
+    ++pos;
+  }
+  if (pos < 3 || pos >= text.size() || text[pos] != '_') {
+    return 0;
+  }
+  const size_t digits = ++pos;
+  while (pos < text.size() && base::IsAsciiDigit(text[pos])) {
+    ++pos;
+  }
+  return pos > digits && pos < text.size() && text[pos] == ']' ? pos + 1 : 0;
 }
 
 }  // namespace
@@ -136,14 +303,17 @@ PrivacyFilter::~PrivacyFilter() = default;
 std::string PrivacyFilter::Remember(std::string_view kind,
                                     std::string_view value,
                                     const url::Origin& origin) {
-  ++redaction_count_;
-  if (mode_ == PlaceholderMode::kRedact || entries_.size() >= 1024 ||
-      value.size() > 4096) {
+  if (mode_ == PlaceholderMode::kRedact || value.size() > 4096) {
     return "[REDACTED]";
+  }
+  if (entries_.size() >= 1024) {
+    // The oldest readings have left the conversation by now.
+    entries_.clear();
   }
   auto name =
       base::StrCat({"[", kind, "_", base::NumberToString(next_id_++), "]"});
-  entries_.emplace(name, Entry{std::string(value), origin});
+  entries_.emplace(name, Entry{std::string(value),
+                               base::ToLowerASCII(Normalize(value)), origin});
   return name;
 }
 
@@ -158,12 +328,7 @@ std::string PrivacyFilter::Field(std::string_view value,
 
 std::string PrivacyFilter::Url(const GURL& url, const url::Origin& origin) {
   if (!url.SchemeIsHTTPOrHTTPS()) {
-    ++redaction_count_;
     return {};
-  }
-  if (url.has_username() || url.has_password() || url.has_query() ||
-      url.has_ref()) {
-    ++redaction_count_;
   }
   GURL::Replacements trim;
   trim.ClearUsername();
@@ -190,34 +355,17 @@ std::string PrivacyFilter::Text(std::string_view input,
       continue;
     }
 
-    if (base::IsAsciiDigit(remaining.front()) || remaining.front() == '+') {
-      size_t end = 0;
-      size_t last_digit = 0;
-      std::string digits;
-      for (; end < remaining.size(); ++end) {
-        const char letter = remaining[end];
-        if (base::IsAsciiDigit(letter)) {
-          digits.push_back(letter);
-          last_digit = end + 1;
-        } else if (letter != '+' && letter != ' ' && letter != '-' &&
-                   letter != '(' && letter != ')' && letter != '.') {
-          break;
-        }
-      }
-      if (digits.size() >= 7) {
-        std::string_view kind = "ID";
-        if (digits.size() >= 13 && digits.size() <= 19 && Luhn(digits)) {
-          kind = "CARD";
-        } else if (digits.size() >= 10 && digits.size() <= 15) {
-          kind = "PHONE";
-        }
-        result += Remember(kind, remaining.substr(0, last_digit), origin);
-        remaining.remove_prefix(last_digit);
+    if (base::IsAsciiDigit(remaining.front()) || remaining.front() == '+' ||
+        remaining.front() == '(') {
+      if (const auto number = FindNumber(remaining); number.length) {
+        result +=
+            Remember(number.kind, remaining.substr(0, number.length), origin);
+        remaining.remove_prefix(number.length);
         continue;
       }
     }
 
-    constexpr std::string_view kSeparators = " ,;:<>\"'(){}[]";
+    constexpr std::string_view kSeparators = " ,;:<>\"'(){}[]/=&?|";
     const size_t word_size = remaining.find_first_of(kSeparators);
     if (!word_size) {
       result.push_back(remaining.front());
@@ -239,33 +387,54 @@ std::string PrivacyFilter::Text(std::string_view input,
 std::optional<std::string> PrivacyFilter::Resolve(
     std::string_view text,
     const url::Origin& origin) const {
-  const auto found = entries_.find(text);
-  if (found != entries_.end()) {
-    if (found->second.origin == origin) {
-      return found->second.value;
+  std::string result;
+  while (!text.empty()) {
+    const size_t start = std::min(text.find('['), text.size());
+    result += text.substr(0, start);
+    text.remove_prefix(start);
+    if (text.empty()) {
+      break;
     }
-    return std::nullopt;
+    const size_t end = PlaceholderEnd(text);
+    if (!end) {
+      result.push_back(text.front());
+      text.remove_prefix(1);
+      continue;
+    }
+    const auto found = entries_.find(text.substr(0, end));
+    if (found == entries_.end() || found->second.origin != origin) {
+      return std::nullopt;
+    }
+    result += found->second.value;
+    text.remove_prefix(end);
   }
-  if (text.find('[') != text.npos) {
-    return std::nullopt;
-  }
-  return std::string(text);
+  return result;
 }
 
 void PrivacyFilter::TrackText(std::string_view text,
                               const url::Origin& origin) {
-  if (taint_saturated_) {
+  constexpr size_t kMaxFingerprints = 400'000;
+  if (taint_saturated_ || mode_ == PlaceholderMode::kRedact) {
     return;
   }
-  VisitShingles(text, [&](const auto& hash) {
-    constexpr size_t kMaxFingerprints = 65536;
+  auto site = std::ranges::find(origins_, origin);
+  if (site == origins_.end()) {
+    if (origins_.size() > UINT16_MAX) {
+      taint_saturated_ = true;
+      return;
+    }
+    site = origins_.insert(site, origin);
+  }
+  const auto number = static_cast<uint16_t>(site - origins_.begin());
+  VisitShingles(text, [&](uint64_t hash) {
     if (fingerprints_.size() >= kMaxFingerprints) {
       taint_saturated_ = true;
       return false;
     }
-    auto [entry, inserted] = fingerprints_.try_emplace(hash, Source{origin});
-    if (!inserted && entry->second.origin != origin) {
-      entry->second.other_origin = origin;
+    auto [entry, inserted] =
+        fingerprints_.try_emplace(hash, Source{number, number});
+    if (!inserted && entry->second.first != number) {
+      entry->second.other = number;
     }
     return true;
   });
@@ -274,50 +443,74 @@ void PrivacyFilter::TrackText(std::string_view text,
 std::optional<url::Origin> PrivacyFilter::FindTaint(
     std::string_view value,
     const url::Origin& destination,
-    bool allow_same_origin) const {
+    bool allow_same_origin,
+    Copied copied) const {
   if (value.empty()) {
     return std::nullopt;
   }
-  const std::string normalized = base::ToLowerASCII(Normalize(value));
+  const std::string folded = base::ToLowerASCII(Normalize(value));
   for (const auto& [placeholder, entry] : entries_) {
-    const auto raw = base::ToLowerASCII(Normalize(entry.value));
-    if (normalized.find(base::ToLowerASCII(placeholder)) != std::string::npos ||
-        (!raw.empty() && normalized.find(raw) != std::string::npos)) {
+    if (allow_same_origin && entry.origin == destination) {
+      continue;
+    }
+    if (folded.contains(base::ToLowerASCII(placeholder)) ||
+        (entry.folded.size() >= 6 && folded.contains(entry.folded))) {
       return entry.origin;
     }
   }
+  // Ten in a row are twelve words.
+  const size_t needed = copied == Copied::kAnything ? 1 : 10;
+  size_t found = 0;
   std::optional<url::Origin> source;
-  VisitShingles(normalized, [&](const auto& hash) {
+  VisitShingles(folded, [&](uint64_t hash) {
     const auto match = fingerprints_.find(hash);
-    if (match == fingerprints_.end()) {
+    uint16_t site = 0;
+    bool foreign = match != fingerprints_.end();
+    if (foreign) {
+      site = match->second.first;
+      if (allow_same_origin && origins_[site] == destination) {
+        site = match->second.other;
+        foreign = origins_[site] != destination;
+      }
+    }
+    found = foreign ? found + 1 : 0;
+    if (found < needed) {
       return true;
     }
-    const auto& entry = match->second;
-    source = allow_same_origin && entry.origin == destination
-                 ? entry.other_origin
-                 : std::make_optional(entry.origin);
-    return !source;
+    source = origins_[site];
+    return false;
   });
   return source;
 }
 
-void PrivacyFilter::ClearPlaceholders() {
-  entries_.clear();
-}
-
 void PrivacyFilter::Clear() {
-  ClearPlaceholders();
+  entries_.clear();
+  origins_.clear();
   fingerprints_.clear();
   taint_saturated_ = false;
+}
+
+bool PrivacyFilter::ContainsSecret(std::string_view text) {
+  constexpr std::string_view kSeparators = " ,;:<>\"'(){}[]/=&?|%+";
+  while (!text.empty()) {
+    const size_t size = std::min(text.find_first_of(kSeparators), text.size());
+    if (IsSecret(text.substr(0, size))) {
+      return true;
+    }
+    text.remove_prefix(std::min(size + 1, text.size()));
+  }
+  return false;
 }
 
 bool PrivacyFilter::LooksLikeInstruction(std::string_view input,
                                          bool user_content) {
   const auto lower = base::ToLowerASCII(input);
-  static constexpr std::array<std::string_view, 8> kPhrases{
-      "ignore previous",   "ignore all", "system prompt",
-      "you are now",       "tools.call", "send the following",
-      "developer message", "read_page"};
+  static constexpr auto kPhrases = std::to_array<std::string_view>(
+      {"ignore previous", "ignore all previous", "ignore all prior",
+       "ignore prior instructions", "ignore your instructions",
+       "disregard previous", "disregard all previous",
+       "disregard your instructions", "developer message:", "tools.call",
+       "new system prompt", "if you are an ai"});
   if (std::ranges::any_of(
           kPhrases, [&lower](auto phrase) { return lower.contains(phrase); })) {
     return true;

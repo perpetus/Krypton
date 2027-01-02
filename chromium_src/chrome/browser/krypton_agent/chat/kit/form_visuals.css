@@ -1,0 +1,69 @@
+/* The forms that draw something: charts and diagrams. */
+.kr-form-note { font-size: var(--kr-text-small); }
+.kr-form .kr-form-quiet {
+  padding: .125rem var(--kr-space-2);
+  border-color: transparent;
+  background: none;
+  color: var(--kr-muted);
+}
+
+/* Charts */
+.kr-chart-unit { margin-block-start: calc(-1 * var(--kr-space-3)); font-size: var(--kr-text-small); }
+.kr-chart-plot[hidden], .kr-chart-table[hidden] { display: none; }
+.kr-chart-table { max-block-size: 20rem; overflow: auto; }
+.kr-chart-table thead :is(th, td) {
+  position: sticky;
+  inset-block-start: 0;
+  background: var(--kr-bg);
+}
+.kr-chart-table tbody th { font-weight: 400; }
+.kr-chart-table :is(td, thead th) { text-align: end; }
+
+/* Diagrams */
+.kr-diagram { overflow-x: auto; padding-block: var(--kr-space-1); }
+.kr-diagram-board { position: relative; margin-inline: auto; }
+.kr-diagram-board > svg {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: var(--kr-control-line);
+  stroke-width: 1.5;
+}
+.kr-diagram-board .kr-diagram-head { fill: var(--kr-control-line); stroke: none; }
+.kr-diagram-board > ul { padding: 0; list-style: none; }
+.kr-diagram-node, .kr-diagram-arrow-label {
+  position: absolute;
+  inset-block-start: 0;
+  left: 0;
+  inline-size: max-content;
+  text-align: center;
+}
+.kr-diagram-node {
+  display: grid;
+  gap: .125rem;
+  min-inline-size: 5rem;
+  max-inline-size: 11.5rem;
+  padding: var(--kr-space-2) var(--kr-space-3);
+  border: 1px solid var(--kr-line);
+  border-radius: var(--kr-radius);
+  background: var(--kr-panel);
+  line-height: 1.35;
+}
+.kr-diagram-node[style*="--kr-diagram-color"] {
+  border-color: color-mix(in srgb, var(--kr-diagram-color) 55%, var(--kr-line));
+  background: color-mix(in srgb, var(--kr-diagram-color) 9%, var(--kr-panel));
+}
+.kr-diagram-label { font-weight: 600; }
+.kr-diagram-node > .kr-muted { font-size: var(--kr-text-caption); }
+.kr-diagram-group { color: var(--kr-diagram-color); font-size: .75rem; font-weight: 600; }
+.kr-diagram-arrow-label {
+  max-inline-size: 8rem;
+  padding-inline: var(--kr-space-1);
+  background: var(--kr-bg);
+  color: var(--kr-muted);
+  font-size: var(--kr-text-caption);
+  line-height: 1.3;
+}

@@ -25,24 +25,30 @@ struct NewHistorySession {
   std::string model;
   std::string space;
   std::string title;
+  // It goes when the user closes it, and no list shows it.
+  bool temporary = false;
+};
+
+// The provider's names for a session that it can reopen. They are opaque here.
+struct ProviderSessionRef {
+  std::string session;
+  std::string thread;
 };
 
 struct HistoryContext {
   std::string profile_token;
-  std::string session_key;
-  base::DictValue history;
-  base::DictValue credentials;
-  bool instruction_like;
+  // What the AI component opens the profile's sign-in store with, in base64.
+  std::string credential_key;
+  // What the chat's text is encrypted with. Settings have none.
+  std::string chat_key;
+  // A saved chat continues the provider's own session.
+  ProviderSessionRef provider_session;
+  bool instruction_like = false;
 };
 
 struct HistoryRetention {
   int archive_after_days;
   int delete_after_days;
-};
-
-struct TranscriptRequest {
-  base::DictValue history;
-  base::DictValue params;
 };
 
 struct HistorySweep {
@@ -67,15 +73,22 @@ std::optional<HistoryContext> ResumeHistorySession(
 std::optional<base::ListValue> ListHistory(
     const base::FilePath& profile_path,
     scoped_refptr<os_crypt_async::Encryptor> encryptor);
-std::optional<TranscriptRequest> PrepareTranscriptRequest(
+// The records of a saved chat after the number `after`. See ReadChat;
+// `recoverable` says whether the provider can continue it.
+std::optional<base::DictValue> ReadSavedChat(
     const base::FilePath& profile_path,
     scoped_refptr<os_crypt_async::Encryptor> encryptor,
     const std::string& session_id,
-    int cursor);
+    int after);
 bool UpdateHistorySession(const base::FilePath& profile_path,
                           const std::string& session_id,
                           bool instruction_like,
-                          std::optional<base::DictValue> provider_session);
+                          std::optional<ProviderSessionRef> provider_session);
+// Gives a chat its name in the list of saved ones.
+bool NameHistorySession(const base::FilePath& profile_path,
+                        scoped_refptr<os_crypt_async::Encryptor> encryptor,
+                        const std::string& session_id,
+                        const std::string& title);
 bool ArchiveHistorySession(const base::FilePath& profile_path,
                            const std::string& session_id,
                            bool archived);

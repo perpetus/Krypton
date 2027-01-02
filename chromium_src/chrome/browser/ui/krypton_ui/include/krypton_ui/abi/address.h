@@ -27,7 +27,9 @@ enum KrSuggestionFlags {
   KR_SUGGESTION_TAB_SWITCH = 1u << 4,
   /* Accepting it finishes the text, as a suggested "!w" does. The field stays
    * open. Sent only while KR_ADDRESS_SHOWS_KEYWORDS is set. */
-  KR_SUGGESTION_COMPLETES = 1u << 5
+  KR_SUGGESTION_COMPLETES = 1u << 5,
+  /* While this row is selected, Tab starts a search on its site. */
+  KR_SUGGESTION_TAB_SEARCHES_SITE = 1u << 6
 };
 
 enum KrSuggestionTextStyle {
@@ -68,7 +70,10 @@ enum KrAddressFlags {
    * host leaves the field alone while a keyword is in use. */
   KR_ADDRESS_SHOWS_KEYWORDS = 1u << 3,
   /* The field shows a keyword now, so text holds only the words after it. */
-  KR_ADDRESS_KEYWORD = 1u << 4
+  KR_ADDRESS_KEYWORD = 1u << 4,
+  /* The field is a chat with the assistant. The state counts as closed then,
+   * without text: what the user writes stays in the module until ASK. */
+  KR_ADDRESS_CHAT = 1u << 5
 };
 typedef struct KrAddressState {
   size_t struct_size;

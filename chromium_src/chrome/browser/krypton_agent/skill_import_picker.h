@@ -15,7 +15,7 @@ namespace krypton_agent {
 // Owned by the native Settings caller for the lifetime of the dialog.
 class SkillImportPicker final : public ui::SelectFileDialog::Listener {
  public:
-  enum class Kind { kFolder, kZip };
+  enum class Kind { kFolder, kZip, kWorkFolder };
   using Selection = base::OnceCallback<void(base::FilePath)>;
 
   SkillImportPicker();

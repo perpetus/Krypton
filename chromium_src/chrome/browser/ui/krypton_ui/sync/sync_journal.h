@@ -12,6 +12,7 @@
 #include "base/containers/span.h"
 #include "base/files/file_path.h"
 #include "base/memory/scoped_refptr.h"
+#include "crypto/process_bound_string.h"
 
 namespace leveldb {
 class DB;
@@ -24,7 +25,7 @@ namespace krypton_ui {
 
 struct SyncRecord {
   std::string key;
-  std::string value;
+  crypto::SecureString value;
   // Encrypted on the disk with the system's key store.
   bool is_secret = false;
 };
@@ -36,7 +37,8 @@ class SyncJournal {
   static std::unique_ptr<SyncJournal> Open(
       const base::FilePath& path,
       scoped_refptr<os_crypt_async::Encryptor> encryptor);
-  static void Erase(const base::FilePath& path);
+  // True if nothing is left of it.
+  [[nodiscard]] static bool Erase(const base::FilePath& path);
 
   ~SyncJournal();
   SyncJournal(const SyncJournal&) = delete;

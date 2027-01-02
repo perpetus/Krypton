@@ -11,6 +11,8 @@ extern "C" {
 
 struct KrAddressState;
 struct KrAgentCommand;
+struct KrAgentLook;
+struct KrAgentProgramAction;
 struct KrAppearancePrefs;
 struct KrBoost;
 struct KrDialogAction;
@@ -247,7 +249,9 @@ typedef struct KrBrowser {
                                  uint32_t command);
   /* Returns false if the window cannot open its Agent chat. */
   bool (*open_agent_chat)(void* self);
-  /* Optional Agent panel. Publish its records only while it is visible;
+  /* Optional Agent panel. A UI table with set_agent_suggestions gets the state,
+   * the providers and the saved chats at all times, for the search bar and the
+   * settings. Publish the other records only while the panel is visible;
    * false also detaches the transcript. */
   void (*agent_panel_visibility_changed)(void* self, bool visible);
   /* Reserved transcript bounds in browser-client DIPs, beside the native
@@ -449,6 +453,16 @@ typedef struct KrBrowser {
   /* Required with observe_sync. Copy the action before returning, and act after
    * that. The outcome arrives as a new state. */
   KrResult (*sync_action)(void* self, const struct KrSyncAction* action);
+  /* Optional. Copy the action before returning, and act after that. What came
+   * of it arrives through the UI table's set_agent_hand_over and
+   * upsert_agent_connection. */
+  KrResult (*agent_program_action)(void* self,
+                                   const struct KrAgentProgramAction* action);
+  /* Optional. The chat's colors, before its first set_agent_surface and on each
+   * change. The module that calls this draws no backdrop behind the chat, so
+   * the host fills the agent surface with the background color instead of
+   * leaving it transparent. Copy the record before returning. */
+  void (*set_agent_look)(void* self, const struct KrAgentLook* look);
 } KrBrowser;
 
 #ifdef __cplusplus

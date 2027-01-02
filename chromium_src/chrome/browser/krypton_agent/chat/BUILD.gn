@@ -6,9 +6,28 @@ mojom("display_mojom") {
   webui_module_path = "/"
 }
 
+page_scripts = [
+  "connection",
+  "copy_button",
+  "dom",
+  "drawings",
+  "icons",
+  "markdown",
+  "message_view",
+  "page_pills",
+  "sources",
+  "transcript",
+  "work_log",
+  "work_pages",
+  "work_summary",
+]
+
 build_webui("build_transcript") {
   grd_prefix = "krypton_agent_chat"
-  ts_files = [ "transcript.ts" ]
+  ts_files = []
+  foreach(script, page_scripts) {
+    ts_files += [ "$script.ts" ]
+  }
   mojo_files = [ "$target_gen_dir/transcript.mojom-webui.ts" ]
   mojo_files_deps = [ ":display_mojom_ts__generator" ]
   ts_composite = true
@@ -22,9 +41,12 @@ action("embedded_assets") {
   inputs = [
     "transcript.css",
     "transcript.html",
-    "$target_gen_dir/tsc/transcript.js",
+    "work_log.css",
     "$target_gen_dir/tsc/transcript.mojom-webui.js",
   ]
+  foreach(name, page_scripts) {
+    inputs += [ "$target_gen_dir/tsc/$name.js" ]
+  }
   outputs = [ "$target_gen_dir/transcript_assets.h" ]
   args = [ rebase_path(outputs[0], root_build_dir) ]
   args += rebase_path(inputs, root_build_dir)
@@ -36,16 +58,29 @@ action("embedded_kit") {
   kit_sources = [
     "kit/base.css",
     "kit/chart.js",
+    "kit/diagram_layout.js",
+    "kit/form_chart.js",
+    "kit/form_diagram.js",
+    "kit/form_parts.js",
+    "kit/form_practice.js",
+    "kit/form_visuals.css",
+    "kit/forms.css",
+    "kit/forms.js",
     "kit/guides/charts.md",
+    "kit/guides/design.md",
+    "kit/guides/libraries.md",
     "kit/guides/motion.md",
     "kit/guides/report.md",
     "kit/guides/slides.md",
     "kit/guides/widgets.md",
     "kit/icons.js",
+    "kit/picture_sources.js",
     "kit/report.css",
     "kit/report.js",
     "kit/slides.css",
     "kit/slides.js",
+    "kit/studio.css",
+    "kit/studio.js",
     "kit/ui.js",
   ]
   inputs = kit_sources + [

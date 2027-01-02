@@ -21,24 +21,47 @@ struct TranscriptItem {
   string text;
   string output;
   uint32 offset;
+  // The browser's name of its own tool, or empty.
+  string tool;
+  // Milliseconds since the Unix epoch. Zero while the step runs, or where
+  // nobody noted the time.
+  double started;
+  double ended;
+  // The pages that the step found or read.
+  array<SourceCitation> pages;
+};
+
+// The colors of the native controls around the transcript, as 0xAARRGGBB.
+struct TranscriptColors {
+  uint32 background;
+  uint32 border;
+  uint32 text;
+  uint32 accent;
 };
 
 interface Transcript {
   Append(string id, string text);
   Update(string id, string text);
-  Finish(string id);
-  SetTheme(bool dark);
+  // `worked` is how long the answer took, in milliseconds, or zero.
+  Finish(string id, double worked);
+  // The transcript has colors of its own for light and dark without `colors`.
+  SetTheme(bool dark, TranscriptColors? colors);
   SetSources(string id, array<SourceCitation> sources);
   SetItem(string message_id, TranscriptItem item);
-  // A turn is running; the transcript shows its working indicator.
-  SetWorking(bool working);
-  ShowHtml(string message_id, string render_id, string title, uint32 width,
-           uint32 height);
+  // When the running turn began, in milliseconds since the Unix epoch, or zero
+  // while none runs.
+  SetWorking(double since);
+  // `offset` is where the drawing sits in the message text.
+  ShowHtml(string message_id, string render_id, string title, uint32 height,
+           uint32 offset);
+  // Shows another drawing where `render_id` is.
+  ReplaceHtml(string render_id, string new_id, string title, uint32 height);
 };
 
 interface TranscriptConnection {
   Connect(pending_remote<Transcript> transcript);
-  OpenSource(string source_id);
+  // `source` names the message or the drawing first, such as "assistant-2/S1".
+  OpenSource(string source);
   OpenRender(string render_id);
   SuggestPrompt(string render_id, string text);
 };

@@ -1,6 +1,7 @@
 #include "chrome/browser/krypton_agent/research_load.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <memory>
 #include <utility>
 
@@ -14,6 +15,7 @@
 #include "chrome/browser/actor/enterprise_policy_checker.h"
 #include "chrome/browser/actor/tools/navigate_tool_request.h"
 #include "chrome/browser/krypton_agent/browser_prompt_gate.h"
+#include "chrome/browser/krypton_agent/site_allowlist.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/actor/core/task_source_info.h"
 #include "content/public/browser/navigation_controller.h"
@@ -25,7 +27,11 @@
 #include "content/public/browser/web_contents.h"
 #include "net/http/http_response_headers.h"
 #include "pdf/buildflags.h"
+#include "third_party/blink/public/mojom/favicon/favicon_url.mojom.h"
+#include "third_party/skia/include/core/SkBitmap.h"
+#include "ui/gfx/codec/png_codec.h"
 #include "ui/gfx/geometry/rect.h"
+#include "ui/gfx/geometry/size.h"
 #include "url/origin.h"
 
 #if BUILDFLAG(ENABLE_PDF)
@@ -34,6 +40,9 @@
 
 namespace krypton_agent {
 namespace {
+
+constexpr int kMaxPageNavigations = 3;
+constexpr base::TimeDelta kQuiet = base::Milliseconds(350);
 
 bool IsSignInAddress(const GURL& address) {
   const std::string path = base::ToLowerASCII(address.path());
@@ -82,13 +91,20 @@ ResearchLoad::ResearchLoad(Profile& profile,
                            GURL destination,
                            const std::string& partition_domain,
                            bool use_sign_in,
+                           base::TimeDelta patience,
                            RedirectCheck check_redirect,
                            Completion completion)
     : service_(&service),
       destination_(std::move(destination)),
       use_sign_in_(use_sign_in),
+      patience_(patience),
       check_redirect_(std::move(check_redirect)),
       completion_(base::BindPostTaskToCurrentDefault(std::move(completion))) {
+  gate_.SetOriginCheck(base::BindRepeating(
+      [](const ResearchLoad* load, const url::Origin& origin) {
+        return origin.IsSameOriginWith(load->passed_);
+      },
+      base::Unretained(this)));
   auto site = use_sign_in_
                   ? content::SiteInstance::CreateForURL(&profile, destination_)
                   : content::SiteInstance::CreateForFixedStoragePartition(
@@ -123,13 +139,16 @@ void ResearchLoad::Start() {
   auto* contents = web_contents();
   if (!contents ||
       !BindBrowserPromptGate(
-          *contents, base::BindRepeating([] { return true; }),
-          base::BindRepeating(
-              [](base::WeakPtr<ResearchLoad> load,
-                 content::NavigationHandle& navigation, bool redirected) {
-                return load && load->CheckNavigation(navigation, redirected);
-              },
-              weak_factory_.GetWeakPtr()))) {
+          *contents,
+          AgentTabGate(
+              base::BindRepeating([] { return true; }),
+              base::BindRepeating(
+                  [](base::WeakPtr<ResearchLoad> load,
+                     content::NavigationHandle& navigation, bool redirected) {
+                    return load &&
+                           load->CheckNavigation(navigation, redirected);
+                  },
+                  weak_factory_.GetWeakPtr())))) {
     Complete(Result::kBlocked);
     return;
   }
@@ -174,29 +193,55 @@ bool ResearchLoad::CheckNavigation(content::NavigationHandle& navigation,
   if (!navigation.IsInPrimaryMainFrame()) {
     return IsPdfViewerNavigation(navigation, redirected);
   }
-  if (!completion_ || navigation.IsRendererInitiated() || navigation.IsPost() ||
-      navigation.IsSameDocument() ||
+  if (navigation.IsPost() || navigation.IsSameDocument() ||
       !ConfirmationGate::IsWebNavigation(destination)) {
     return false;
   }
-  if (!navigation_id_) {
-    if (redirected || destination != destination_) {
+  if (navigation_id_ == navigation.GetNavigationId() &&
+      destination == passed_) {
+    return true;
+  }
+  if (!MayNavigate(navigation, redirected)) {
+    return false;
+  }
+  passed_ = destination;
+  return true;
+}
+
+bool ResearchLoad::MayNavigate(content::NavigationHandle& navigation,
+                               bool redirected) {
+  const auto& destination = navigation.GetURL();
+  if (!redirected) {
+    if (!navigation_id_) {
+      if (navigation.IsRendererInitiated() || destination != destination_) {
+        return false;
+      }
+    } else if (!navigation.IsRendererInitiated() ||
+               url::Origin::Create(destination) !=
+                   url::Origin::Create(web_contents()->GetLastCommittedURL()) ||
+               ++page_navigations_ > kMaxPageNavigations) {
       return false;
     }
     navigation_id_ = navigation.GetNavigationId();
+    return true;
   }
-  if (*navigation_id_ != navigation.GetNavigationId()) {
+  if (navigation_id_ != navigation.GetNavigationId()) {
     return false;
   }
-  if (redirected && use_sign_in_ && !destination.SchemeIs("https")) {
+  if (use_sign_in_ && !destination.SchemeIs("https")) {
+    navigation_failure_ = Result::kBlocked;
     return false;
   }
-  if (redirected &&
-      (url::Origin::Create(destination) != url::Origin::Create(destination_) ||
-       !check_redirect_.Run(destination))) {
-    navigation_failure_ = (!use_sign_in_ && IsSignInAddress(destination))
-                              ? Result::kSignIn
-                              : Result::kBlocked;
+  if (AgentSite(destination) == AgentSite(destination_)) {
+    return true;
+  }
+  if (!use_sign_in_ && IsSignInAddress(destination)) {
+    navigation_failure_ = Result::kSignIn;
+    return false;
+  }
+  // With the user's cookies the page stays on the site that they agreed to.
+  if (use_sign_in_ || !check_redirect_.Run(destination)) {
+    navigation_failure_ = Result::kBlocked;
     return false;
   }
   return true;
@@ -210,6 +255,23 @@ void ResearchLoad::DidFinishNavigation(content::NavigationHandle* navigation) {
   if (headers &&
       (headers->response_code() == 401 || headers->response_code() == 403)) {
     navigation_failure_ = Result::kSignIn;
+  } else if (navigation->IsErrorPage() && !navigation_failure_) {
+    navigation_failure_ = Result::kFailed;
+  }
+  if (navigation->HasCommitted()) {
+    committed_ = true;
+    patient_.Stop();
+    if (navigation_failure_) {
+      Finish();
+    }
+  }
+}
+
+// The task also hears of it, but only once the page has settled. That can take
+// ten seconds, and nothing here needs it.
+void ResearchLoad::DOMContentLoaded(content::RenderFrameHost* frame) {
+  if (committed_ && completion_ && frame->IsInPrimaryMainFrame()) {
+    patient_.Start(FROM_HERE, patience_, this, &ResearchLoad::Finish);
   }
 }
 
@@ -223,35 +285,69 @@ void ResearchLoad::OnNavigated(
     Complete(*navigation_failure_);
     return;
   }
-  if (results.empty() || std::ranges::any_of(results, [](const auto& result) {
+  if (!committed_ || results.empty() ||
+      std::ranges::any_of(results, [](const auto& result) {
         return !result.result || !actor::IsOk(result.result->code);
       })) {
     Complete(Result::kFailed);
     return;
   }
-  navigated_ = true;
-  MaybeFinishLoading();
+  DidStopLoading();
 }
 
 void ResearchLoad::DidStartLoading() {
   quiet_.Stop();
 }
 
-void ResearchLoad::DidStopLoading() {
-  MaybeFinishLoading();
+void ResearchLoad::DidUpdateFaviconURL(
+    content::RenderFrameHost* frame,
+    const std::vector<blink::mojom::FaviconURLPtr>& candidates,
+    blink::mojom::FaviconUpdateReason /*reason*/) {
+  const auto icon = std::ranges::find(
+      candidates, blink::mojom::FaviconIconType::kFavicon,
+      [](const auto& candidate) { return candidate->icon_type; });
+  if (frame != web_contents()->GetPrimaryMainFrame() || !favicon_.empty() ||
+      icon == candidates.end() || !(*icon)->icon_url.is_valid()) {
+    return;
+  }
+  constexpr gfx::Size kWanted(32, 32);
+  web_contents()->DownloadImage(
+      (*icon)->icon_url, /*is_favicon=*/true, kWanted,
+      /*max_bitmap_size=*/64, /*bypass_cache=*/false,
+      base::BindOnce(&ResearchLoad::OnFavicon, weak_factory_.GetWeakPtr()));
 }
 
-void ResearchLoad::MaybeFinishLoading() {
-  if (completion_ && navigated_ && web_contents() &&
-      !web_contents()->IsLoading()) {
-    quiet_.Start(FROM_HERE, base::Milliseconds(350),
-                 base::BindOnce(&ResearchLoad::Complete,
-                                weak_factory_.GetWeakPtr(), Result::kLoaded));
+void ResearchLoad::OnFavicon(int /*id*/,
+                             int /*status*/,
+                             const GURL& /*address*/,
+                             const std::vector<SkBitmap>& bitmaps,
+                             const std::vector<gfx::Size>& /*sizes*/) {
+  constexpr size_t kMaxBytes = 16 * 1024;
+  const auto best = std::ranges::min_element(
+      bitmaps, {}, [](const SkBitmap& one) { return std::abs(one.width() - 32); });
+  if (best == bitmaps.end() || best->drawsNothing()) {
+    return;
   }
+  auto png = gfx::PNGCodec::FastEncodeBGRASkBitmap(
+      *best, /*discard_transparency=*/false);
+  if (png && png->size() <= kMaxBytes) {
+    favicon_ = *std::move(png);
+  }
+}
+
+void ResearchLoad::DidStopLoading() {
+  if (committed_ && web_contents() && !web_contents()->IsLoading()) {
+    quiet_.Start(FROM_HERE, kQuiet, this, &ResearchLoad::Finish);
+  }
+}
+
+void ResearchLoad::Finish() {
+  Complete(navigation_failure_.value_or(Result::kLoaded));
 }
 
 void ResearchLoad::Complete(Result result) {
   quiet_.Stop();
+  patient_.Stop();
   timeout_.Stop();
   if (completion_) {
     std::move(completion_).Run(result);

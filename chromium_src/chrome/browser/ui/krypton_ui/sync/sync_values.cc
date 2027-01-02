@@ -8,6 +8,7 @@
 #include "base/compiler_specific.h"
 #include "base/containers/span.h"
 #include "base/strings/string_view_util.h"
+#include "crypto/process_bound_string.h"
 
 namespace krypton_ui {
 namespace {
@@ -19,6 +20,10 @@ base::span<const T> View(const T* data, size_t size) {
   return UNSAFE_BUFFERS(base::span(data, size));
 }
 
+std::string_view Text(const KsBytes& bytes) {
+  return base::as_string_view(View(bytes.data, bytes.size));
+}
+
 }  // namespace
 
 KsBytes BorrowSyncBytes(std::string_view text) {
@@ -26,7 +31,7 @@ KsBytes BorrowSyncBytes(std::string_view text) {
 }
 
 std::string CopySyncBytes(const KsBytes& bytes) {
-  return std::string(base::as_string_view(View(bytes.data, bytes.size)));
+  return std::string(Text(bytes));
 }
 
 SyncOffer CopySyncOffer(const KsApply& apply) {
@@ -52,7 +57,7 @@ SyncReport CopySyncReport(const KsReport& report) {
   copy.code = CopySyncBytes(report.code);
   copy.is_current = report.is_current;
   copy.needs_key = report.needs_key;
-  copy.recovery_key = CopySyncBytes(report.recovery_key);
+  copy.recovery_key.assign(Text(report.recovery_key));
   copy.devices.reserve(report.device_count);
   for (const KsDevice& device : View(report.devices, report.device_count)) {
     copy.devices.push_back(
@@ -65,7 +70,8 @@ std::vector<SyncRecord> CopySyncRecords(const KsRecord* records, size_t count) {
   std::vector<SyncRecord> copy;
   copy.reserve(count);
   for (const KsRecord& record : View(records, count)) {
-    copy.push_back({CopySyncBytes(record.key), CopySyncBytes(record.value),
+    copy.push_back({CopySyncBytes(record.key),
+                    crypto::SecureString(Text(record.value)),
                     record.is_secret});
   }
   return copy;

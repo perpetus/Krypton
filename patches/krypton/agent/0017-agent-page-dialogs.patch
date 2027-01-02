@@ -1,0 +1,76 @@
+Krypton: retain agent page dialogs for a reviewed answer.
+
+Only the primary document of an in-scope task can retain a modal. The
+browser owns its reply, and dismissal on expiry and teardown unblocks
+the document. Other actors keep their existing dialog behavior.
+
+--- a/chrome/browser/actor/javascript_dialog_interceptor.cc
++++ b/chrome/browser/actor/javascript_dialog_interceptor.cc
+@@ -19,6 +19,9 @@
+ #include "chrome/browser/actor/actor_surface_registry.h"
+ #include "chrome/browser/actor/actor_task.h"
+ #include "chrome/browser/actor/actor_util.h"
++#if BUILDFLAG(IS_WIN)
++#include "chrome/browser/krypton_agent/browser_page_dialog.h"
++#endif
+ #include "components/actor/core/actor_features.h"
+ #include "components/actor/core/aggregated_journal.h"
+ #include "components/actor/core/journal_details_builder.h"
+@@ -174,6 +177,16 @@
+     DialogClosedCallback callback,
+     bool* did_suppress_message) {
+   CHECK(did_suppress_message);
++#if BUILDFLAG(IS_WIN)
++  if (!fallback_for_testing_ && web_contents == &GetWebContents() &&
++      render_frame_host &&
++      krypton_agent::HoldAgentPageDialog(
++          *render_frame_host, DialogTypeToString(ToDialogType(dialog_type)),
++          message_text, callback)) {
++    *did_suppress_message = false;
++    return;
++  }
++#endif
+ 
+   // Defense-in-depth: dismiss any tab-modal or pending dialog that may still be
+   // held by the owner tab's TabModalDialogManager, without cancelling app-modal
+@@ -244,6 +257,16 @@
+     content::RenderFrameHost* render_frame_host,
+     bool is_reload,
+     DialogClosedCallback callback) {
++#if BUILDFLAG(IS_WIN)
++  if (!fallback_for_testing_ && web_contents == &GetWebContents() &&
++      render_frame_host &&
++      krypton_agent::HoldAgentPageDialog(
++          *render_frame_host, "beforeunload",
++          u"The page asks to confirm leaving. Changes may be unsaved.",
++          callback)) {
++    return;
++  }
++#endif
+   if (content::JavaScriptDialogManager* fallback = GetFallbackDialogManager()) {
+     fallback->RunBeforeUnloadDialog(web_contents, render_frame_host, is_reload,
+                                     std::move(callback));
+@@ -268,6 +291,11 @@
+ void JavaScriptDialogInterceptor::CancelDialogs(
+     content::WebContents* web_contents,
+     bool reset_state) {
++#if BUILDFLAG(IS_WIN)
++  if (web_contents == &GetWebContents()) {
++    krypton_agent::DismissAgentPageDialog(*web_contents);
++  }
++#endif
+   if (content::JavaScriptDialogManager* fallback = GetFallbackDialogManager()) {
+     fallback->CancelDialogs(web_contents, reset_state);
+   }
+--- a/chrome/browser/actor/BUILD.gn
++++ b/chrome/browser/actor/BUILD.gn
+@@ -352,6 +352,9 @@
+     "//ui/gfx/codec",
+     "//url",
+   ]
++  if (is_win) {
++    deps += [ "//chrome/browser/krypton_agent:prompt_gate" ]
++  }
+ 
+   if (is_android) {
+     deps += [

@@ -18,6 +18,7 @@
 #include "base/strings/string_util.h"
 #include "base/task/sequenced_task_runner.h"
 #include "base/task/thread_pool.h"
+#include "chrome/browser/krypton_agent/chat_store.h"
 #include "chrome/browser/krypton_agent/launch_authorization.h"
 #include "components/os_crypt/async/common/encryptor.h"
 
@@ -27,6 +28,8 @@ namespace {
 constexpr size_t kMaximumIndexBytes = 4 * 1024 * 1024;
 constexpr size_t kMaximumSessions = 4096;
 constexpr size_t kKeyBytes = 32;
+// For a temporary chat that no window could delete, such as after a crash.
+constexpr base::TimeDelta kTemporaryLifetime = base::Days(1);
 
 base::FilePath IndexPath(const base::FilePath& profile_path) {
   return profile_path.AppendASCII("krypton-agent-index.json");
@@ -38,6 +41,12 @@ bool IsId(std::string_view id) {
            return base::IsAsciiAlpha(ch) || base::IsAsciiDigit(ch) ||
                   ch == '-' || ch == '_';
          });
+}
+
+bool IsProviderReference(std::string_view reference) {
+  return !reference.empty() && reference.size() <= 256 &&
+         std::ranges::all_of(reference,
+                             [](char ch) { return ch > ' ' && ch < '\x7f'; });
 }
 
 bool IsProfileToken(std::string_view token) {
@@ -117,27 +126,26 @@ base::TimeDelta Period(int days) {
                                               : base::TimeDelta::Max();
 }
 
-base::DictValue RetainedHistory(const base::DictValue& index) {
-  base::ListValue ids;
-  for (const auto entry : *index.FindDict("sessions")) {
-    ids.Append(entry.first);
-  }
-  return base::DictValue()
-      .Set("profile_token", *index.FindString("profile_token"))
-      .Set("ids", std::move(ids));
+HistoryContext MakeContext(const base::DictValue& index,
+                           std::string_view credential_key) {
+  return {.profile_token = *index.FindString("profile_token"),
+          .credential_key = base::Base64Encode(credential_key)};
 }
 
-HistoryContext MakeContext(const base::DictValue& index,
-                           std::string_view session_key,
-                           std::string_view credential_key,
-                           bool instruction_like) {
-  const auto& token = *index.FindString("profile_token");
-  return HistoryContext{token, base::Base64Encode(session_key),
-                        RetainedHistory(index),
-                        base::DictValue()
-                            .Set("profile_token", token)
-                            .Set("key", base::Base64Encode(credential_key)),
-                        instruction_like};
+ProviderSessionRef ReadProviderSession(const base::DictValue& session) {
+  const auto* id = session.FindString("provider_session_id");
+  const auto* thread = session.FindString("native_thread_id");
+  return id && thread ? ProviderSessionRef{*id, *thread} : ProviderSessionRef();
+}
+
+std::optional<std::string> EncryptTitle(
+    const os_crypt_async::Encryptor& encryptor,
+    std::string_view title) {
+  std::string text;
+  base::TruncateUTF8ToByteSize(
+      base::TrimWhitespaceASCII(title, base::TrimPositions::TRIM_ALL), 128,
+      &text);
+  return Encrypt(encryptor, text.empty() ? "New session" : text);
 }
 
 }  // namespace
@@ -165,7 +173,7 @@ std::optional<HistoryContext> PrepareSettingsContext(
   if (!key || key->size() != 32) {
     return std::nullopt;
   }
-  return MakeContext(*index, {}, *key, false);
+  return MakeContext(*index, *key);
 }
 
 std::optional<HistoryContext> CreateHistorySession(
@@ -188,30 +196,31 @@ std::optional<HistoryContext> CreateHistorySession(
       Decrypt(*encryptor, *index->FindString("credential_key"));
   const auto raw_key = base::RandBytesAsString(kKeyBytes);
   auto encrypted_key = Encrypt(*encryptor, raw_key);
-  std::string title_text;
-  base::TruncateUTF8ToByteSize(
-      base::TrimWhitespaceASCII(session.title, base::TrimPositions::TRIM_ALL),
-      128, &title_text);
-  auto title =
-      Encrypt(*encryptor, title_text.empty() ? "New session" : title_text);
+  auto title = EncryptTitle(*encryptor, session.title);
   if (!credential_key || credential_key->size() != kKeyBytes ||
       !encrypted_key || !title) {
     return std::nullopt;
   }
   const auto now = base::Time::Now();
-  sessions.Set(session.id, base::DictValue()
-                               .Set("provider", std::move(session.provider))
-                               .Set("model", std::move(session.model))
-                               .Set("space", std::move(session.space))
-                               .Set("created", base::TimeToValue(now))
-                               .Set("activity", base::TimeToValue(now))
-                               .Set("archived", false)
-                               .Set("title", std::move(*title))
-                               .Set("key", std::move(*encrypted_key)));
+  auto record = base::DictValue()
+                    .Set("provider", std::move(session.provider))
+                    .Set("model", std::move(session.model))
+                    .Set("space", std::move(session.space))
+                    .Set("created", base::TimeToValue(now))
+                    .Set("activity", base::TimeToValue(now))
+                    .Set("archived", false)
+                    .Set("title", std::move(*title))
+                    .Set("key", std::move(*encrypted_key));
+  if (session.temporary) {
+    record.Set("temporary", true);
+  }
+  sessions.Set(session.id, std::move(record));
   if (!WriteIndex(path, *index)) {
     return std::nullopt;
   }
-  return MakeContext(*index, raw_key, *credential_key, false);
+  auto context = MakeContext(*index, *credential_key);
+  context.chat_key = raw_key;
+  return context;
 }
 
 std::optional<HistoryContext> ResumeHistorySession(
@@ -221,7 +230,11 @@ std::optional<HistoryContext> ResumeHistorySession(
   auto index = ReadIndex(IndexPath(profile_path));
   const auto* record =
       index ? index->FindDict("sessions")->FindDict(session.id) : nullptr;
-  if (!record || !encryptor || !record->FindString("native_thread_id")) {
+  if (!record || !encryptor) {
+    return std::nullopt;
+  }
+  auto provider_session = ReadProviderSession(*record);
+  if (provider_session.session.empty()) {
     return std::nullopt;
   }
   const auto* provider = record->FindString("provider");
@@ -237,8 +250,12 @@ std::optional<HistoryContext> ResumeHistorySession(
       credential_key->size() != kKeyBytes) {
     return std::nullopt;
   }
-  return MakeContext(*index, *key, *credential_key,
-                     record->FindBool("instruction_like").value_or(false));
+  auto context = MakeContext(*index, *credential_key);
+  context.chat_key = std::move(*key);
+  context.provider_session = std::move(provider_session);
+  context.instruction_like =
+      record->FindBool("instruction_like").value_or(false);
+  return context;
 }
 
 std::optional<base::ListValue> ListHistory(
@@ -254,6 +271,9 @@ std::optional<base::ListValue> ListHistory(
   }
   base::ListValue sessions;
   for (const auto [id, value] : *index->FindDict("sessions")) {
+    if (value.GetDict().FindBool("temporary").value_or(false)) {
+      continue;
+    }
     auto session = value.GetDict().Clone();
     auto title = Decrypt(*encryptor, *session.FindString("title"));
     session.Remove("key");
@@ -267,32 +287,33 @@ std::optional<base::ListValue> ListHistory(
   return sessions;
 }
 
-std::optional<TranscriptRequest> PrepareTranscriptRequest(
+std::optional<base::DictValue> ReadSavedChat(
     const base::FilePath& profile_path,
     scoped_refptr<os_crypt_async::Encryptor> encryptor,
     const std::string& session_id,
-    int cursor) {
+    int after) {
   auto index = ReadIndex(IndexPath(profile_path));
   const auto* session =
       index ? index->FindDict("sessions")->FindDict(session_id) : nullptr;
-  if (!session || !encryptor || cursor < 0) {
+  if (!session || !encryptor || after < 0) {
     return std::nullopt;
   }
-  auto key = Decrypt(*encryptor, *session->FindString("key"));
+  const auto key = Decrypt(*encryptor, *session->FindString("key"));
   if (!key || key->size() != kKeyBytes) {
     return std::nullopt;
   }
-  return TranscriptRequest{RetainedHistory(*index),
-                           base::DictValue()
-                               .Set("session_id", session_id)
-                               .Set("cursor", cursor)
-                               .Set("key", base::Base64Encode(*key))};
+  auto page =
+      ReadChat(profile_path, session_id, *key, static_cast<uint32_t>(after));
+  if (page) {
+    page->Set("recoverable", !ReadProviderSession(*session).session.empty());
+  }
+  return page;
 }
 
 bool UpdateHistorySession(const base::FilePath& profile_path,
                           const std::string& session_id,
                           bool instruction_like,
-                          std::optional<base::DictValue> provider_session) {
+                          std::optional<ProviderSessionRef> provider_session) {
   const auto path = IndexPath(profile_path);
   auto index = ReadIndex(path);
   auto* session =
@@ -305,14 +326,29 @@ bool UpdateHistorySession(const base::FilePath& profile_path,
   if (instruction_like) {
     session->Set("instruction_like", true);
   }
-  if (provider_session) {
-    for (const auto* field : {"provider_session_id", "native_thread_id"}) {
-      const auto* value = provider_session->FindString(field);
-      if (value && IsId(*value)) {
-        session->Set(field, *value);
-      }
-    }
+  if (provider_session && IsProviderReference(provider_session->session) &&
+      IsProviderReference(provider_session->thread)) {
+    session->Set("provider_session_id", std::move(provider_session->session));
+    session->Set("native_thread_id", std::move(provider_session->thread));
   }
+  return WriteIndex(path, *index);
+}
+
+bool NameHistorySession(const base::FilePath& profile_path,
+                        scoped_refptr<os_crypt_async::Encryptor> encryptor,
+                        const std::string& session_id,
+                        const std::string& title) {
+  const auto path = IndexPath(profile_path);
+  auto index = ReadIndex(path);
+  auto* session =
+      index ? index->FindDict("sessions")->FindDict(session_id) : nullptr;
+  auto encrypted = session && encryptor && encryptor->IsEncryptionAvailable()
+                       ? EncryptTitle(*encryptor, title)
+                       : std::nullopt;
+  if (!encrypted) {
+    return false;
+  }
+  session->Set("title", std::move(*encrypted));
   return WriteIndex(path, *index);
 }
 
@@ -358,6 +394,7 @@ std::optional<base::ListValue> DeleteHistoryRecords(
   if (!deleted.empty() && !WriteIndex(path, *index)) {
     return std::nullopt;
   }
+  DeleteChats(profile_path, deleted);
   return deleted;
 }
 
@@ -374,12 +411,15 @@ std::optional<HistorySweep> SweepHistory(const base::FilePath& profile_path,
   }
   const auto now = base::Time::Now();
   const auto archive = Period(retention.archive_after_days);
-  const auto expire = Period(retention.delete_after_days);
+  const auto keep = Period(retention.delete_after_days);
   auto& sessions = *index->FindDict("sessions");
   bool dirty = false;
   for (auto [id, value] : sessions) {
     auto& session = value.GetDict();
     const auto activity = *base::ValueToTime(session.Find("activity"));
+    const auto expire = session.FindBool("temporary").value_or(false)
+                            ? kTemporaryLifetime
+                            : keep;
     const auto deletion =
         expire.is_max() ? base::Time::Max() : activity + expire;
     if (deletion <= now) {
@@ -405,13 +445,16 @@ std::optional<HistorySweep> SweepHistory(const base::FilePath& profile_path,
   if ((dirty || !sweep.deleted_ids.empty()) && !WriteIndex(path, *index)) {
     return std::nullopt;
   }
+  DeleteChats(profile_path, sweep.deleted_ids);
   return sweep;
 }
 
 void DeleteProfileAgentData(const base::FilePath& profile_path) {
   const auto path = IndexPath(profile_path);
   auto index = ReadIndex(path);
-  if (!base::DeleteFile(path) || !index) {
+  const bool erased = base::DeleteFile(path);
+  DeleteAllChats(profile_path);
+  if (!erased || !index) {
     return;
   }
   base::FilePath local;

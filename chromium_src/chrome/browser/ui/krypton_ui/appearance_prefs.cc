@@ -31,6 +31,7 @@ void RegisterAppearanceProfilePrefs(
   registry->RegisterIntegerPref(kMenuMaterialPref, KR_MENU_MATERIAL_DEFAULT);
   registry->RegisterIntegerPref(kWindowMaterialPref, KR_WINDOW_MATERIAL_SOLID);
   registry->RegisterIntegerPref(kAppearanceFlagsPref, 0);
+  registry->RegisterBooleanPref(kNewTabPageDecidedPref, false);
   registry->RegisterBooleanPref(kAgentChatNewTabOverridePref, false);
   registry->RegisterIntegerPref(kIconPackPref, KR_ICON_PACK_FLUENT);
   registry->RegisterStringPref(kInterfaceFontPref, {});
@@ -42,6 +43,18 @@ void RegisterAppearanceProfilePrefs(
   registry->RegisterIntegerPref(kChromeOpacityPref, 0);
   registry->RegisterIntegerPref(kGlassModePref, KR_GLASS_OFF);
 }
+void KeepStandardNewTabPage(PrefService& prefs, bool new_profile) {
+  if (prefs.GetBoolean(kNewTabPageDecidedPref)) {
+    return;
+  }
+  prefs.SetBoolean(kNewTabPageDecidedPref, true);
+  if (!new_profile) {
+    prefs.SetInteger(kAppearanceFlagsPref,
+                     prefs.GetInteger(kAppearanceFlagsPref) |
+                         KR_APPEARANCE_STANDARD_NEW_TAB_PAGE);
+  }
+}
+
 KrAppearancePrefs ReadAppearancePrefs(const PrefService& prefs,
                                       bool agent_enabled) {
   const auto bounded = [&](const char* name, int maximum) -> uint32_t {

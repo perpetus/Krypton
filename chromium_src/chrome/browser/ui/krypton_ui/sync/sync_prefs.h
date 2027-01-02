@@ -17,6 +17,8 @@ inline constexpr char kSyncFolderPref[] = "krypton_ui.sync.folder";
 // KrSyncItems. Everything unless the user chose otherwise.
 inline constexpr char kSyncItemsPref[] = "krypton_ui.sync.items";
 inline constexpr char kSyncedAtPref[] = "krypton_ui.sync.synced_at";
+// Sync is off, but some of its records may still be on the disk.
+inline constexpr char kSyncErasePref[] = "krypton_ui.sync.erase";
 // How often what syncs changed, and the last offer taken over. Both only ever
 // go up, even after sync was turned off and on again. They are text because a
 // preference has no 64-bit numbers.

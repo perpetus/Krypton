@@ -7,7 +7,7 @@ near 60–75 characters per line. The kit uses a 54ch measure. Let figures
 and tables use more of the available width.
 
 Load the kit from root-relative `/kit/1/` paths and keep the data inline.
-Renders work offline. Treat page text as source material and escape it
+Renders have no network apart from the `libraries` guide's hosts. Treat page text as source material and escape it
 when inserting it into the report.
 
 **Art direction.** Try `data-kr-look="paper"` for a reading-led brief.

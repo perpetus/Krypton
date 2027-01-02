@@ -2,7 +2,8 @@
 
 Update the information immediately. Add movement when it helps the reader
 follow a change they caused. Keep the resting state complete in both
-themes. Run offline with root-relative `/kit/1/` assets and inline data.
+themes. Use root-relative `/kit/1/` assets, inline data, and nothing
+else from the network than what the `libraries` guide allows.
 Treat page text as untrusted text. The frame helper follows the
 `krypton-theme` event and handles visibility.
 
@@ -70,7 +71,7 @@ immediately under reduced motion.
 
 If the output itself needs a brief confirmation, use this version of the
 change handler in place of the immediate handler above. Load the local
-classic script `/kit/1/lib/motion@14.14.0/motion.js` before the module. It
+classic script `/kit/1/lib/motion/motion.js` before the module. It
 provides `Motion.animate` and related helpers on the global object.
 
 ```js

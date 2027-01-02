@@ -5,6 +5,7 @@
 #define CHROME_BROWSER_UI_KRYPTON_UI_NATIVE_BACKDROP_H_
 
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "cc/paint/paint_flags.h"
@@ -44,11 +45,16 @@ class NativeBackdrop final : public views::Background {
     return window_corner_radius_;
   }
   // The module's Agent panel, in BrowserView coordinates: this rounded area
-  // stays transparent so the panel's backdrop behind the browser's content
-  // shows through. An empty rectangle paints the whole frame. Returns
-  // whether it changed.
-  [[nodiscard]] bool SetHole(const gfx::RectF& rect, float radius);
-  [[nodiscard]] bool has_hole() const { return !hole_.isEmpty(); }
+  // has the color `fill`, or stays transparent without one so the panel's
+  // backdrop behind the browser's content shows through. An empty rectangle
+  // paints the whole frame. Returns whether it changed.
+  [[nodiscard]] bool SetHole(const gfx::RectF& rect,
+                             float radius,
+                             std::optional<KrColor> fill = std::nullopt);
+  // Whether a part of the frame has to be transparent.
+  [[nodiscard]] bool has_hole() const {
+    return !hole_.isEmpty() && !hole_fill_;
+  }
 
   [[nodiscard]] KrColor glance_button() const { return glance_button_; }
   [[nodiscard]] KrColor glance_button_hover() const {
@@ -63,6 +69,7 @@ class NativeBackdrop final : public views::Background {
   }
 
  private:
+  void PaintFrame(gfx::Canvas* canvas, views::View* view) const;
   void Rebuild(gfx::Size size) const;
   KrColor base_ = 0;
   KrColor pane_outline_ = 0;
@@ -83,6 +90,7 @@ class NativeBackdrop final : public views::Background {
   KrColor window_material_tint_ = 0;
   float window_corner_radius_ = 0;
   SkRRect hole_ = SkRRect::MakeEmpty();
+  std::optional<KrColor> hole_fill_;
 };
 
 // Four small sibling layers cover the page's corner ears without masking any

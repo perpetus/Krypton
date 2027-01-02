@@ -23,7 +23,8 @@ enum KrSettingsSection {
   KR_SETTINGS_LINKS = 11,
   KR_SETTINGS_BROWSER_ICON = 12,
   KR_SETTINGS_CONTAINERS = 13,
-  KR_SETTINGS_SYNC = 14
+  KR_SETTINGS_SYNC = 14,
+  KR_SETTINGS_AI = 15
 };
 
 /* Native settings: fixed semantic capabilities, never arbitrary pref names.
@@ -43,7 +44,8 @@ enum KrSettingsControl {
   KR_SETTINGS_INBOX_PREVIEWS = 9,
   KR_SETTINGS_LEGACY_INTERFACE = 10,
   KR_SETTINGS_KRYPTON_SERVICES = 11,
-  KR_SETTINGS_BANGS = 12
+  KR_SETTINGS_BANGS = 12,
+  KR_SETTINGS_NEW_TAB_START = 13
 };
 enum KrBrowserSetting {
   KR_SETTING_STARTUP,
@@ -53,7 +55,14 @@ enum KrBrowserSetting {
   KR_SETTING_INBOX_PREVIEWS = 4,  /* 0 off, 1 on */
   KR_SETTING_LEGACY_INTERFACE = 5, /* 0 off, 1 on; applies at the next start */
   KR_SETTING_KRYPTON_SERVICES = 6, /* 0 off, 1 on */
-  KR_SETTING_BANGS = 7             /* 0 off, 1 on */
+  KR_SETTING_BANGS = 7,            /* 0 off, 1 on */
+  KR_SETTING_NEW_TAB_START = 8     /* KrNewTabStart */
+};
+/* What the search bar of a new tab starts with. */
+enum KrNewTabStart {
+  KR_NEW_TAB_SEARCH = 0,
+  KR_NEW_TAB_CHAT = 1,
+  KR_NEW_TAB_LAST_USED = 2
 };
 enum KrSettingsAction {
   KR_SETTINGS_ACTION_MAKE_DEFAULT,
@@ -106,6 +115,9 @@ typedef struct KrSettingsSnapshot {
    * bangs and sync off too, and keeps what the user chose for them. */
   bool krypton_services;
   bool bangs; /* the user's choice, also while the services are off */
+  /* Optional, valid with its bit in controls, which is set while the
+   * assistant is on. */
+  uint32_t new_tab_start; /* KrNewTabStart */
 } KrSettingsSnapshot;
 typedef struct KrSettingsEdit {
   uint32_t struct_size;

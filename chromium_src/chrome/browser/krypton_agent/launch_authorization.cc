@@ -18,6 +18,7 @@
 #include "base/files/file_util.h"
 #include "base/files/important_file_writer.h"
 #include "base/functional/bind.h"
+#include "base/functional/function_ref.h"
 #include "base/json/json_reader.h"
 #include "base/json/json_writer.h"
 #include "base/logging.h"
@@ -230,6 +231,33 @@ bool ApplyCliGrants(base::FilePath home,
           LogSandboxFailure("cli_acl", "home_acl");
   }
   return ok || LogSandboxFailure("cli_acl", "grant_incomplete");
+}
+
+// Claude Code keeps the conversations of every folder it works in apart. The
+// sandbox gets the ones of `work`, and none of the user's others.
+bool SetClaudeChatAccess(const base::FilePath& home,
+                         const base::FilePath& work,
+                         const base::win::Sid& sid,
+                         bool remove) {
+  // Claude Code shortens a longer name in its own way.
+  constexpr size_t kLongestName = 200;
+  std::wstring name = work.value();
+  for (auto& ch : name) {
+    if (!base::IsAsciiAlphaNumeric(ch)) {
+      ch = L'-';
+    }
+  }
+  if (name.size() > kLongestName) {
+    return false;
+  }
+  const auto chats = home.Append(L"projects").Append(name);
+  if (remove ? !base::PathExists(chats) : !base::CreateDirectory(chats)) {
+    return remove;
+  }
+  return SetCliAccess(
+      chats, sid, /*directory=*/true,
+      FILE_GENERIC_READ | FILE_GENERIC_EXECUTE | FILE_GENERIC_WRITE | DELETE,
+      /*deny=*/0, remove);
 }
 
 bool SameAcl(ACL* actual, ACL* expected) {
@@ -518,6 +546,90 @@ bool PrepareDirectories(const base::FilePath& local,
   return true;
 }
 
+bool RevokeProgramRecords(base::FilePath records, const base::win::Sid& sid) {
+  if (!base::PathExists(records)) {
+    return true;
+  }
+  if (!PinLocalPath(records, /*directory=*/true)) {
+    return false;
+  }
+  base::FileEnumerator files(records, /*recursive=*/false,
+                             base::FileEnumerator::FILES);
+  for (auto record = files.Next(); !record.empty(); record = files.Next()) {
+    std::string json;
+    if (!IsHexName(record.BaseName().MaybeAsASCII(), 64) ||
+        !PinLocalPath(record, /*directory=*/false) ||
+        !base::ReadFileToStringWithMaxSize(record, &json, 32 * 1024)) {
+      return false;
+    }
+    const auto data = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
+    const auto* file_path = data ? data->FindString("path") : nullptr;
+    const auto directory = data ? data->FindBool("directory") : std::nullopt;
+    if (!file_path || !directory) {
+      return false;
+    }
+    auto file = base::FilePath::FromUTF8Unsafe(*file_path);
+    if (base::PathExists(file)) {
+      if (!PinLocalPath(file, *directory)) {
+        return false;
+      }
+      auto handle = OpenProgramForGrant(file, *directory);
+      if (!handle.is_valid() ||
+          !SetProgramAccess(handle.get(), sid, *directory,
+                            base::win::SecurityAccessMode::kRevoke)) {
+        return false;
+      }
+    }
+    if (!base::DeleteFile(record)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Takes a sandbox away with everything it could open. `audit` hears of each
+// thing that went.
+bool RetireContainer(const std::wstring& name,
+                     const base::FilePath& records,
+                     const base::FilePath& grant,
+                     const base::FilePath& work,
+                     base::FunctionRef<void(std::string_view)> audit) {
+  auto container = sandbox::AppContainerBase::Open(name);
+  if (!container ||
+      !RevokeProgramRecords(records, container->GetPackageSid())) {
+    return false;
+  }
+  if (base::PathExists(grant)) {
+    std::string json;
+    if (base::IsLink(grant) ||
+        !base::ReadFileToStringWithMaxSize(grant, &json, 32 * 1024)) {
+      return false;
+    }
+    const auto entry = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
+    const auto* home = entry ? entry->FindString("home") : nullptr;
+    const auto* driver = entry ? entry->FindString("driver") : nullptr;
+    if (!home || !driver) {
+      return false;
+    }
+    const auto folder = base::FilePath::FromUTF8Unsafe(*home);
+    const auto& sid = container->GetPackageSid();
+    if (!ApplyCliGrants(folder, *driver, sid, /*remove=*/true) ||
+        (*driver == "claude" &&
+         !SetClaudeChatAccess(folder, work, sid, /*remove=*/true)) ||
+        !base::DeleteFile(grant)) {
+      return false;
+    }
+    audit("cli_grants");
+  }
+  if (sandbox::AppContainerBase::ProfileExists(name)) {
+    if (!sandbox::AppContainerBase::Delete(name)) {
+      return false;
+    }
+    audit("app_container");
+  }
+  return true;
+}
+
 }  // namespace
 
 bool IsLocalProviderUsageDatabase(std::string_view path) {
@@ -649,6 +761,19 @@ std::optional<ProviderSandbox> PrepareProviderSandbox(
     return reject("container_record_acl");
   }
   const auto key = ContainerName(profile, instance);
+  if (isolation == ProviderIsolation::kJob &&
+      !ActiveSandboxes().contains(key) &&
+      sandbox::AppContainerBase::ProfileExists(key)) {
+    // It ran in a sandbox before, which could open the user's own folders.
+    const auto agent = local.Append(L"Krypton").Append(L"Agent");
+    if (!RetireContainer(
+            key, records.AppendASCII(instance),
+            agent.Append(L"grants").AppendASCII(profile).AppendASCII(instance),
+            agent.Append(L"work").AppendASCII(profile).AppendASCII(instance),
+            [](std::string_view) {})) {
+      LogSandboxFailure("prepare_sandbox", "retire_container");
+    }
+  }
   std::wstring name;
   std::optional<base::win::Sid> sid;
   base::FilePath container_directory;
@@ -718,6 +843,12 @@ std::optional<ProviderSandbox> PrepareProviderSandbox(
                         /*remove=*/false)) {
       return reject("cli_grants");
     }
+    if (program.driver == "claude" &&
+        !SetClaudeChatAccess(program.cli_directory, work, *sid,
+                             /*remove=*/false)) {
+      // Claude Code works without it, but can't go on with a closed chat.
+      LogSandboxFailure("prepare_sandbox", "claude_chats");
+    }
   }
   std::wstring user;
   const auto sid_string = sid ? sid->ToSddlString() : std::nullopt;
@@ -755,47 +886,6 @@ std::optional<ProviderSandbox> PrepareProviderSandbox(
 }
 
 namespace {
-
-bool RevokeProgramRecords(base::FilePath records, const base::win::Sid& sid) {
-  if (!base::PathExists(records)) {
-    return true;
-  }
-  if (!PinLocalPath(records, /*directory=*/true)) {
-    return false;
-  }
-  base::FileEnumerator files(records, /*recursive=*/false,
-                             base::FileEnumerator::FILES);
-  for (auto record = files.Next(); !record.empty(); record = files.Next()) {
-    std::string json;
-    if (!IsHexName(record.BaseName().MaybeAsASCII(), 64) ||
-        !PinLocalPath(record, /*directory=*/false) ||
-        !base::ReadFileToStringWithMaxSize(record, &json, 32 * 1024)) {
-      return false;
-    }
-    const auto data = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
-    const auto* file_path = data ? data->FindString("path") : nullptr;
-    const auto directory = data ? data->FindBool("directory") : std::nullopt;
-    if (!file_path || !directory) {
-      return false;
-    }
-    auto file = base::FilePath::FromUTF8Unsafe(*file_path);
-    if (base::PathExists(file)) {
-      if (!PinLocalPath(file, *directory)) {
-        return false;
-      }
-      auto handle = OpenProgramForGrant(file, *directory);
-      if (!handle.is_valid() ||
-          !SetProgramAccess(handle.get(), sid, *directory,
-                            base::win::SecurityAccessMode::kRevoke)) {
-        return false;
-      }
-    }
-    if (!base::DeleteFile(record)) {
-      return false;
-    }
-  }
-  return true;
-}
 
 void SweepProviderSandboxes(const base::FilePath& local_app_data,
                             std::string_view profile_token,
@@ -886,34 +976,9 @@ void SweepProviderSandboxes(const base::FilePath& local_app_data,
                                 .Set("item", item));
       }
     };
-    auto container = sandbox::AppContainerBase::Open(name);
-    if (!container || !RevokeProgramRecords(records.AppendASCII(hash),
-                                            container->GetPackageSid())) {
+    if (!RetireContainer(name, records.AppendASCII(hash),
+                         grants.AppendASCII(hash), work_dir, audit)) {
       continue;
-    }
-    const auto record = grants.AppendASCII(hash);
-    if (base::PathExists(record)) {
-      std::string json;
-      if (base::IsLink(record) ||
-          !base::ReadFileToStringWithMaxSize(record, &json, 32 * 1024)) {
-        continue;
-      }
-      const auto entry = base::JSONReader::ReadDict(json, base::JSON_PARSE_RFC);
-      const auto* home = entry ? entry->FindString("home") : nullptr;
-      const auto* driver = entry ? entry->FindString("driver") : nullptr;
-      if (!home || !driver ||
-          !ApplyCliGrants(base::FilePath::FromUTF8Unsafe(*home), *driver,
-                          container->GetPackageSid(), /*remove=*/true) ||
-          !base::DeleteFile(record)) {
-        continue;
-      }
-      audit("cli_grants");
-    }
-    if (sandbox::AppContainerBase::ProfileExists(name)) {
-      if (!sandbox::AppContainerBase::Delete(name)) {
-        continue;
-      }
-      audit("app_container");
     }
     if (base::PathExists(config_dir) &&
         base::DeletePathRecursively(config_dir)) {

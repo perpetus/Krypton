@@ -1,0 +1,405 @@
+/* The steps of an answer: one line while they run, one line afterwards. */
+
+/* The line with the time. It folds the steps when the answer is there. */
+.turn {
+  margin-block-end: 10px;
+  padding-block: 2px 8px;
+  border-block-end: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.turn-label,
+.turn-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px;
+  white-space: pre;
+}
+
+.turn-toggle {
+  border-radius: 6px;
+}
+
+.turn-toggle:hover {
+  color: var(--text);
+}
+
+.turn-toggle .chevron {
+  opacity: 1;
+}
+
+/* --------------------------------------------------------------- lines */
+
+.work {
+  margin-block: 2px 8px;
+  color: var(--muted);
+}
+
+.work-head,
+.step-line {
+  display: flex;
+  inline-size: 100%;
+  min-inline-size: 0;
+  border-radius: 6px;
+  text-align: start;
+}
+
+.work-head {
+  flex-direction: column;
+  padding: 2px;
+}
+
+.step-line {
+  align-items: center;
+  gap: 6px;
+  min-block-size: 24px;
+}
+
+.steps .step-line {
+  min-block-size: 28px;
+  padding-inline: 2px;
+}
+
+.step-line.thought {
+  align-items: flex-start;
+}
+
+.step-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 24px;
+  block-size: 24px;
+  color: var(--faint);
+}
+
+.step-text,
+.lit {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.step-detail {
+  color: var(--faint);
+}
+
+.step-detail:is(code) {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface-strong);
+}
+
+.thought-text {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.step-failed {
+  display: grid;
+  flex: none;
+  color: var(--danger);
+}
+
+.step-failed .icon {
+  inline-size: 12px;
+  block-size: 12px;
+}
+
+.step-time {
+  flex: none;
+  margin-inline-start: auto;
+  color: var(--faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  opacity: 0;
+}
+
+.step-line:is(:hover, :focus-visible) .step-time {
+  opacity: 1;
+}
+
+.chevron {
+  flex: none;
+  inline-size: 14px;
+  block-size: 14px;
+  opacity: 0;
+  transition: rotate 200ms ease, opacity 120ms ease;
+}
+
+:is(.step-line, .work-head):is(:hover, :focus-visible) .chevron,
+[aria-expanded="true"] .chevron {
+  opacity: 1;
+}
+
+[aria-expanded="true"] .chevron {
+  rotate: 90deg;
+}
+
+:is(.step-line:is(button), .work-head):hover .step-text {
+  color: var(--text);
+}
+
+/* ------------------------------------------- what an open group of steps shows */
+
+.work.open {
+  margin-block-end: 14px;
+  padding-inline-start: 12px;
+  border-inline-start: 2px solid color-mix(in srgb, var(--border) 80%, transparent);
+}
+
+.work.open > .work-head .step-text {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* The chevron points down where the group is open, like the line beside it. */
+.work-details {
+  display: grid;
+  /* As wide as the chat, not as its longest line. */
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 6px 2px 2px;
+  animation: details-in 180ms ease-out;
+}
+
+@keyframes details-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.lookup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.lookup-words {
+  display: flex;
+  gap: 10px;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.lookup-words .icon {
+  margin-block-start: 3px;
+  color: var(--faint);
+}
+
+.page-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.page-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-inline-size: min(19rem, 100%);
+  min-block-size: 34px;
+  padding: 0 14px 0 9px;
+  border-radius: 17px;
+  background: var(--surface-strong);
+  color: var(--link);
+  transition: background 120ms ease;
+}
+
+.page-pill .source-icon {
+  inline-size: 18px;
+  block-size: 18px;
+  border-radius: 5px;
+}
+
+.page-pill:hover {
+  background: color-mix(in srgb, var(--text) 14%, var(--surface-strong));
+}
+
+.page-pill.more {
+  padding-inline: 14px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.page-number {
+  color: var(--faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.page-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.work-count {
+  color: var(--faint);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------- the open list */
+
+.steps {
+  max-block-size: min(18rem, 50dvh);
+  overflow: hidden auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  /* The edges fade where the list goes on. */
+  mask: linear-gradient(transparent, #000 var(--fade-start),
+                        #000 calc(100% - var(--fade-end)), transparent);
+  animation: fade-start linear both, fade-end linear both;
+  animation-timeline: scroll(self);
+  animation-range: 0 24px, calc(100% - 24px) 100%;
+}
+
+@property --fade-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --fade-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@keyframes fade-start {
+  to {
+    --fade-start: 20px;
+  }
+}
+
+@keyframes fade-end {
+  from {
+    --fade-end: 20px;
+  }
+}
+
+.step-body {
+  max-block-size: 24rem;
+  margin-inline-start: 28px;
+  padding: 4px 2px 8px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+
+.step-output {
+  max-block-size: 16rem;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  font: 12px/1.6 var(--mono);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* -------------------------------------------------- the light on a live line */
+
+.lit {
+  position: relative;
+}
+
+.beam {
+  --beam: 4.5rem;
+  position: absolute;
+  inset-block: 0;
+  /* The box is wider than the text, so that the light starts outside it. */
+  inset-inline: calc(-1 * var(--beam));
+  overflow: hidden;
+  color: var(--text);
+  mask: linear-gradient(to right, transparent, #000 50%, transparent) no-repeat;
+  mask-size: var(--beam) 100%;
+  animation: beam 2.2s steps(30) infinite;
+}
+
+.beam-back {
+  display: block;
+  inline-size: 100%;
+  animation: beam-back 2.2s steps(30) infinite;
+}
+
+.beam .step-text {
+  display: block;
+  margin-inline: var(--beam);
+}
+
+.beam .step-detail {
+  color: inherit;
+}
+
+@keyframes beam {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@keyframes beam-back {
+  to {
+    transform: translateX(-100%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce), (forced-colors: active) {
+  .beam {
+    display: none;
+  }
+
+  .work-details {
+    animation: none;
+  }
+
+  .chevron {
+    transition: none;
+  }
+}
+
+/* ------------------------------------------------------- plans and notes */
+
+.plan {
+  margin-block: 4px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.plan-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-block-end: 6px;
+  font-weight: 600;
+}
+
+.plan-count {
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-block: 4px 10px;
+  color: var(--muted);
+}
+
+.note .icon {
+  margin-block-start: 3px;
+}
+
+.note.failed {
+  color: var(--danger);
+}

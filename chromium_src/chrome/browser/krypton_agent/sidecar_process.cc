@@ -20,6 +20,7 @@
 #include "base/win/scoped_handle.h"
 #include "base/win/startup_information.h"
 #include "chrome/browser/krypton_agent/agent_component.h"
+#include "chrome/browser/krypton_agent/helper_protocol.h"
 #include "chrome/browser/krypton_agent/launch_authorization.h"
 
 namespace krypton_agent {
@@ -296,7 +297,7 @@ class SidecarProcess::State : public base::RefCountedThreadSafe<State> {
         auto value = base::JSONReader::ReadDict(
             std::string_view(pending).substr(start, end - start),
             base::JSON_PARSE_RFC);
-        if (!value || value->FindInt("v") != 1 ||
+        if (!value || !IsHelperFrame(*value) ||
             replies_.fetch_add(1) >= kMaxPending ||
             !main_->PostTask(
                 FROM_HERE,

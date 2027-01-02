@@ -1,0 +1,64 @@
+Krypton: gate offline render picture requests with the actor's site rules.
+
+The image loader requires both request and response permission before
+issuing a credential-free GET, with no renderer or navigation involved.
+
+--- a/chrome/browser/actor/execution_engine.h
++++ b/chrome/browser/actor/execution_engine.h
+@@ -301,6 +301,12 @@
+   // with a negative decision (e.g., false or kTaskWentAway).
+   void CancelPendingNavigations();
+ 
++  // Checks an image address against the task's response rules before any
++  // request is sent. The caller also runs IsAcceptableNavigationDestination.
++  void CheckKryptonPictureAddress(const url::Origin& source,
++                                  const GURL& address,
++                                  DecisionCallback callback);
++
+   static std::string StateToString(State state);
+ 
+   void UserTakeover(mojom::ActionResultCode takeover_response_code,
+--- a/chrome/browser/actor/execution_engine.cc
++++ b/chrome/browser/actor/execution_engine.cc
+@@ -256,8 +256,10 @@
+   NavigationResponseContext(ukm::SourceId ukm_id,
+                             bool skip,
+                             base::ScopedUmaHistogramTimer gating_timer,
+-                            std::optional<std::string> response_mime_type)
+-      : ukm_source_id(ukm_id),
++                            std::optional<std::string> response_mime_type,
++                            bool is_dry_run = false)
++      : OriginGatingDecisionContext(is_dry_run),
++        ukm_source_id(ukm_id),
+         skip_prompt(skip),
+         timer(std::move(gating_timer)),
+         response_mime_type(std::move(response_mime_type)) {}
+@@ -1103,6 +1105,28 @@
+           navigation_handle.GetInitiatorOrigin(), event_type));
+ }
+ 
++void ExecutionEngine::CheckKryptonPictureAddress(
++    const url::Origin& source,
++    const GURL& address,
++    DecisionCallback callback) {
++  GateableEvent event(origin_gating::NavigationResponseEvent{
++      .source = source.GetURL(), .destination = address});
++  GetOriginGatingChecker().ComputeGatingDecision(
++      std::make_unique<NavigationResponseContext>(
++          ukm::kInvalidSourceId, /*skip=*/true,
++          base::ScopedUmaHistogramTimer(
++              "Actor.NavigationGating.TimeElapsedForGating2"),
++          std::nullopt, /*is_dry_run=*/true),
++      std::move(event),
++      base::BindOnce(
++          [](DecisionCallback callback,
++             std::unique_ptr<origin_gating::GatingDecisionContext>,
++             origin_gating::GatingDecision decision) {
++            std::move(callback).Run(decision.is_allowed);
++          },
++          std::move(callback)));
++}
++
+ void ExecutionEngine::CancelPendingNavigations() {
+   TRACE_EVENT0("actor", "ExecutionEngine::CancelPendingNavigations");
+   pending_navigation_cancellations_.Notify();

@@ -5,20 +5,20 @@
 
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include "base/environment.h"
-#include "base/files/file_util.h"
 #include "base/functional/bind.h"
 #include "base/functional/callback_helpers.h"
-#include "base/strings/strcat.h"
 #include "base/strings/utf_string_conversions.h"
 #include "base/task/thread_pool.h"
 #include "chrome/browser/platform_util.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/browser_window/public/browser_window_interface.h"
 #include "chrome/browser/ui/krypton_ui/include/krypton_ui/abi.h"
+#include "chrome/browser/ui/krypton_ui/sync/sync_key_file.h"
 #include "chrome/browser/ui/krypton_ui/sync/sync_service.h"
 #include "chrome/browser/ui/krypton_ui/window_session.h"
 #include "chrome/browser/ui/select_file_policy/chrome_select_file_policy.h"
@@ -73,7 +73,8 @@ KrResult SyncPage::Act(const KrSyncAction& action) {
       (action.text.size > 0 && !action.text.data)) {
     return KR_ERR_INVALID_ARGUMENT;
   }
-  std::string text;
+  // It can be a recovery key.
+  crypto::SecureString text;
   if (action.text.size > 0) {
     text.assign(action.text.data, action.text.size);
   }
@@ -84,7 +85,7 @@ KrResult SyncPage::Act(const KrSyncAction& action) {
              : KR_ERR_UNSUPPORTED;
 }
 
-void SyncPage::Do(uint32_t command, uint32_t items, std::string text) {
+void SyncPage::Do(uint32_t command, uint32_t items, crypto::SecureString text) {
   switch (command) {
     case KR_SYNC_CHOOSE_FOLDER:
       ShowDialog(Dialog::kFolder);
@@ -105,7 +106,7 @@ void SyncPage::Do(uint32_t command, uint32_t items, std::string text) {
       service_->SetItems(items);
       return;
     case KR_SYNC_REMOVE_DEVICE:
-      service_->RemoveDevice(text);
+      service_->RemoveDevice(std::string(text));
       return;
     case KR_SYNC_NEW_RECOVERY_KEY:
       service_->MakeRecoveryKey();
@@ -173,7 +174,7 @@ void SyncPage::FileSelectionCanceled() {
 }
 
 void SyncPage::CopyKey() {
-  const std::string key = service_->state().recovery_key;
+  const crypto::SecureString key = service_->state().recovery_key;
   if (key.empty()) {
     return;
   }
@@ -188,31 +189,33 @@ void SyncPage::SaveKey(const base::FilePath& path) {
   if (state.recovery_key.empty()) {
     return;
   }
-  if (state.folder.IsParent(path)) {
-    // Whoever can read that folder could then read everything in it.
-    Tell("Save the recovery key somewhere outside the synced folder.");
-    return;
-  }
+  crypto::SecureString text("Krypton recovery key\n\n");
+  text.append(state.recovery_key);
+  text.append(
+      "\n\nWith this key and the synced folder, anyone can read your synced "
+      "data. Keep it somewhere safe, and not in that folder.\n");
   base::ThreadPool::PostTaskAndReplyWithResult(
       FROM_HERE,
       {base::MayBlock(), base::TaskPriority::USER_BLOCKING,
        base::TaskShutdownBehavior::BLOCK_SHUTDOWN},
-      base::BindOnce(
-          [](const base::FilePath& path, const std::string& text) {
-            return base::WriteFile(path, text);
-          },
-          path,
-          base::StrCat({"Krypton recovery key\n\n", state.recovery_key,
-                        "\n\nWith this key and the synced folder, anyone can "
-                        "read your synced data. Keep it somewhere safe, and "
-                        "not in that folder.\n"})),
+      base::BindOnce(&SaveSyncKey, path, state.folder, std::move(text)),
       base::BindOnce(&SyncPage::KeySaved, weak_factory_.GetWeakPtr()));
 }
 
-void SyncPage::KeySaved(bool is_saved) {
-  Tell(is_saved ? "The recovery key was saved."
-                : "The recovery key couldn't be saved there. Try another "
-                  "folder.");
+void SyncPage::KeySaved(SyncKeyFile result) {
+  switch (result) {
+    case SyncKeyFile::kSaved:
+      Tell("The recovery key was saved.");
+      return;
+    case SyncKeyFile::kFailed:
+      Tell("The recovery key couldn't be saved there. Try another folder.");
+      return;
+    case SyncKeyFile::kBesideData:
+      Tell(
+          "Save the recovery key somewhere else. That place is in the folder "
+          "or cloud drive that you sync through.");
+      return;
+  }
 }
 
 void SyncPage::OpenFolder() {

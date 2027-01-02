@@ -1,0 +1,39 @@
+Krypton: let a reviewed file-input action open the native picker.
+
+The grant is consumed by the primary document and pauses the agent while
+the user chooses the file through the ordinary browser selection flow.
+
+--- a/chrome/browser/file_select_helper.cc
++++ b/chrome/browser/file_select_helper.cc
+@@ -659,17 +659,25 @@
+     content::RenderFrameHost* render_frame_host,
+     scoped_refptr<content::FileSelectListener> listener,
+     const FileChooserParams& params) {
++  bool native_agent_picker = false;
+ #if BUILDFLAG(IS_WIN)
+-  if (krypton_agent::PauseForBrowserPrompt(
+-          content::WebContents::FromRenderFrameHost(render_frame_host))) {
++  const auto document = render_frame_host->GetWeakDocumentPtr();
++  native_agent_picker =
++      (params.mode == FileChooserParams::Mode::kOpen ||
++       params.mode == FileChooserParams::Mode::kOpenMultiple) &&
++      krypton_agent::ConsumeAgentFilePicker(*render_frame_host);
++  const bool handed_off = krypton_agent::PauseForBrowserPrompt(
++      content::WebContents::FromRenderFrameHost(render_frame_host));
++  render_frame_host = document.AsRenderFrameHostIfValid();
++  if (native_agent_picker != handed_off || !render_frame_host) {
+     listener->FileSelectionCanceled();
+     return;
+   }
+ #endif
+-  // An actor task acting on this tab may have staged files for upload, in
+-  // which case the request is answered with those files and no file picker is
+-  // shown.
+-  if (actor::MaybeInterceptFileChooser(*render_frame_host, listener, params)) {
++  // The agent's native picker goes through the usual browser selection flow.
++  // No file name or path passes through the agent bridge.
++  if (!native_agent_picker &&
++      actor::MaybeInterceptFileChooser(*render_frame_host, listener, params)) {
+     return;
+   }
+ 

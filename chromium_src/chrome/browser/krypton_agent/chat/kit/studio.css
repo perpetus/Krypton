@@ -1,0 +1,302 @@
+/* The ground every drawing stands on. Plain HTML looks designed with it, in
+   both themes and at every width. Everything is in a layer, so a drawing's own
+   styles always win. The guide `design` explains it to the model. */
+
+@layer kit.base, kit.studio;
+@import "base.css" layer(kit.base);
+
+@layer kit.studio {
+  :root {
+    /* A drawing sets these on <html>: one or two colors, and its typefaces. */
+    --seed: #3b6fd4;
+    --second: oklch(from var(--seed) l c calc(h + 150));
+    --display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+    --text: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    --mono: "Cascadia Mono", "DejaVu Sans Mono", Consolas, monospace;
+
+    /* The whole palette follows. Text on any of the surfaces is easy to read. */
+    --bg: light-dark(oklch(from var(--seed) .981 min(c * .06, .007) h),
+                     oklch(from var(--seed) .185 min(c * .14, .02) h));
+    --panel: light-dark(oklch(from var(--seed) .998 min(c * .03, .004) h),
+                        oklch(from var(--seed) .235 min(c * .16, .026) h));
+    --tint: light-dark(oklch(from var(--seed) .935 min(c * .26, .038) h),
+                       oklch(from var(--seed) .3 min(c * .42, .06) h));
+    --ink: light-dark(oklch(from var(--seed) .22 min(c * .25, .035) h),
+                      oklch(from var(--seed) .96 min(c * .08, .012) h));
+    --soft: light-dark(oklch(from var(--seed) .46 min(c * .22, .03) h),
+                       oklch(from var(--seed) .77 min(c * .14, .022) h));
+    --line: light-dark(oklch(from var(--seed) .875 min(c * .16, .022) h),
+                       oklch(from var(--seed) .345 min(c * .2, .03) h));
+    --accent: light-dark(oklch(from var(--seed) clamp(.4, l, .55) c h),
+                         oklch(from var(--seed) clamp(.75, l, .87) min(c, .17) h));
+    --accent-2: light-dark(oklch(from var(--second) clamp(.4, l, .55) c h),
+                           oklch(from var(--second) clamp(.75, l, .87) min(c, .17) h));
+    --on-accent: light-dark(#fff, oklch(from var(--seed) .17 min(c * .2, .03) h));
+
+    --gap: clamp(1.25rem, 4.5cqi, 2.25rem);
+    --edge: clamp(1.25rem, 5.5cqi, 3rem);
+    --radius: .875rem;
+    --ease: cubic-bezier(.2, .75, .2, 1);
+
+    /* Charts, icons and controls of the kit wear the same colors. */
+    --kr-bg: var(--bg);
+    --kr-panel: var(--panel);
+    --kr-text: var(--ink);
+    --kr-muted: var(--soft);
+    --kr-line: var(--line);
+    --kr-control-line: light-dark(oklch(from var(--seed) .6 min(c * .2, .03) h),
+                                  oklch(from var(--seed) .6 min(c * .2, .03) h));
+    --kr-accent: var(--accent);
+    --kr-on-accent: var(--on-accent);
+    --kr-radius: var(--radius);
+    --kr-font-display: var(--display);
+    --kr-font-text: var(--text);
+    --kr-font-mono: var(--mono);
+    --kr-chart-series-1: var(--accent);
+    --kr-chart-series-2: var(--accent-2);
+    --kr-chart-series-3: light-dark(oklch(.5 .11 185), oklch(.82 .11 185));
+    --kr-chart-series-4: light-dark(oklch(.48 .15 320), oklch(.82 .11 320));
+
+    font: 400 1rem/1.55 var(--text);
+    font-synthesis: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    container-type: inline-size;
+    background: var(--bg);
+    color: var(--ink);
+    overflow-wrap: break-word;
+  }
+  main {
+    display: grid;
+    grid-template-columns: [full-start] var(--edge) [main-start] minmax(0, 1fr) [main-end] var(--edge) [full-end];
+    row-gap: var(--gap);
+    padding-block: var(--edge);
+  }
+  main > * { grid-column: main; min-inline-size: 0; }
+  /* From edge to edge. At the top or bottom it also fills the corner. What is
+     said in it stays in line with the rest, and pictures fill it. */
+  main > .bleed {
+    display: grid;
+    grid-column: full;
+    grid-template-columns: subgrid;
+    padding-block: var(--gap);
+  }
+  main > .bleed > * { grid-column: main; min-inline-size: 0; }
+  main > .bleed > :is(svg, img, canvas, picture, .back) { grid-column: full; inline-size: 100%; border-radius: 0; }
+  main > .bleed:has(> :is(svg, img, canvas, picture):first-child) { padding-block-start: 0; }
+  main > .bleed:has(> :is(svg, img, canvas, picture):last-child) { padding-block-end: 0; }
+  main > .bleed:first-child { margin-block-start: calc(-1 * var(--edge)); }
+  main > .bleed:last-child { margin-block-end: calc(-1 * var(--edge)); }
+
+  :is(h1, h2, h3, h4, p, ul, ol, dl, dd, figure, blockquote, pre, table, fieldset) { margin: 0; }
+  :is(header, section, article, footer, aside, figure, li, td, dd, blockquote) > * + * { margin-block-start: .5rem; }
+  :is(header, section, article, footer, aside) > h2 + * { margin-block-start: .875rem; }
+  :is(.row, .grid, .split) > * + *, :is(svg, tr, dl, ul, ol) > * + * { margin-block-start: 0; }
+
+  /* Type: one big voice, and quiet ones around it. */
+  :is(h1, h2, h3, h4, .big, .lead) { text-wrap: balance; }
+  p, li, dd { text-wrap: pretty; }
+  p { max-inline-size: 62ch; }
+  h1 {
+    font: 600 clamp(1.875rem, 1.1rem + 5.2cqi, 3.75rem)/1.04 var(--display);
+    letter-spacing: -.022em;
+  }
+  h2 { font: 600 clamp(1.1875rem, 1rem + 1.3cqi, 1.625rem)/1.2 var(--display); letter-spacing: -.012em; }
+  h3, h4 { font: 600 1rem/1.35 var(--text); }
+  .lead { font-size: clamp(1.0625rem, 1rem + .7cqi, 1.3125rem); line-height: 1.45; }
+  .big {
+    font: 500 clamp(3.25rem, 1.5rem + 11cqi, 7rem)/.9 var(--display);
+    font-variant-numeric: lining-nums;
+    letter-spacing: -.035em;
+  }
+  .big > :is(small, sup) {
+    font-size: .38em;
+    font-weight: 400;
+    letter-spacing: 0;
+    line-height: 1;
+    vertical-align: .95em;
+  }
+  .label, dt, th, figcaption, caption {
+    font: 500 .8125rem/1.35 var(--text);
+    letter-spacing: .005em;
+  }
+  /* Quieter than what is around it, also on a picture or a colored band. */
+  .soft, small, .lead, .label, dt, th, figcaption, caption, .big > sup {
+    color: color-mix(in oklab, currentcolor 74%, transparent);
+  }
+  small { font-size: .8125rem; }
+  .accent { color: var(--accent); }
+  :is(.num, .big, td, time, output, data) { font-variant-numeric: tabular-nums lining-nums; }
+  strong { font-weight: 650; }
+  a { color: var(--accent); text-underline-offset: .2em; text-decoration-thickness: 1px; }
+  mark { padding: .05em .25em; border-radius: .25em; background: var(--tint); color: inherit; }
+  blockquote {
+    padding-inline-start: 1.25rem;
+    border-inline-start: 3px solid var(--accent);
+    font: 400 clamp(1.1875rem, 1rem + 1.4cqi, 1.5625rem)/1.4 var(--display);
+  }
+  hr { block-size: 1px; margin: 0; border: 0; background: var(--line); }
+  code, kbd, pre { font-family: var(--mono); font-size: .9em; }
+  pre { overflow-x: auto; padding: 1rem; border-radius: var(--radius); background: var(--panel); }
+
+  /* Lists and figures: rules between things, no boxes around them. */
+  ul, ol { padding: 0; list-style: none; }
+  :is(ul, ol).rules > li { padding-block: .75rem; border-block-start: 1px solid var(--line); }
+  :is(ul, ol).rules > li:first-child { border: 0; }
+  ul:not([class]) > li { position: relative; padding-inline-start: 1.125rem; }
+  ul:not([class]) > li::before {
+    content: "";
+    position: absolute;
+    inset: .68em auto auto 0;
+    inline-size: .375rem;
+    block-size: 1.5px;
+    background: var(--accent);
+  }
+  ul:not([class]) > li + li { margin-block-start: .375rem; }
+  /* Numbered steps carry a large numeral. */
+  ol:not([class]) { counter-reset: step; }
+  ol:not([class]) > li {
+    display: grid;
+    grid-template-columns: 2.25rem minmax(0, 1fr);
+    padding-block: .875rem;
+    border-block-start: 1px solid var(--line);
+  }
+  ol:not([class]) > li::before {
+    counter-increment: step;
+    content: counter(step);
+    grid-row: 1 / span 9;
+    color: var(--accent);
+    font: 500 1.5rem/1.05 var(--display);
+  }
+  ol:not([class]) > li > * { grid-column: 2; }
+  ol:not([class]) > li > * + * { margin-block-start: .25rem; }
+
+  /* <dl><div><dt>…<dd>…</div></dl>: values that belong together. */
+  dl {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--min, 8.5rem)), 1fr));
+    gap: 1.125rem 1.5rem;
+  }
+  dl > div { padding-block-start: .625rem; border-block-start: 1px solid var(--line); }
+  dd { margin-block-start: .1875rem; font-size: 1.125rem; font-weight: 600; line-height: 1.3; }
+
+  table { border-collapse: collapse; inline-size: 100%; }
+  th, td { padding: .6875rem .875rem .6875rem 0; border: 0; border-block-end: 1px solid var(--line); text-align: start; vertical-align: top; }
+  :is(th, td):last-child { padding-inline-end: 0; }
+  tbody tr:last-child > * { border: 0; }
+  tbody th { color: inherit; font-size: 1rem; font-weight: 600; }
+  tbody tr { transition: background-color .15s; }
+  tbody tr:hover { background: color-mix(in oklab, var(--tint) 45%, transparent); }
+  .scroll { overflow-x: auto; }
+
+  img { display: block; max-inline-size: 100%; border-radius: var(--radius); }
+  svg { display: block; max-inline-size: 100%; overflow: visible; }
+  /* Attributes of the picture itself count, so these only fill in. */
+  svg { font: 500 12px var(--text); }
+  svg text:not([fill], [fill]:not(svg) *) { fill: color-mix(in oklab, currentcolor 74%, transparent); }
+
+  /* Places for things. */
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1.25rem; }
+  .row.between { justify-content: space-between; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--min, 13rem)), 1fr));
+    gap: var(--gap);
+  }
+  .split { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap); align-items: center; }
+  @container (min-width: 34rem) {
+    .split { grid-template-columns: minmax(0, var(--a, 1fr)) minmax(0, var(--b, 1fr)); }
+  }
+  .panel { padding: clamp(1rem, 3.5cqi, 1.5rem); border-radius: var(--radius); background: var(--panel); }
+  .tint { background: var(--tint); }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: .375rem;
+    padding: .1875rem .625rem;
+    border-radius: 2rem;
+    background: var(--tint);
+    font-size: .8125rem;
+    font-weight: 500;
+  }
+  /* A stage for a picture that the drawing makes itself. It fills the stage,
+     and what is said stands in front of it. */
+  .scene { position: relative; isolation: isolate; overflow: clip; }
+  .scene > .back { position: absolute; z-index: -1; inset: 0; grid-column: full; pointer-events: none; }
+  .scene > .back > svg { inline-size: 100%; block-size: 100%; }
+  /* A fine grain like paper or film, over a color or a picture. */
+  .grain { position: relative; isolation: isolate; }
+  .grain::after {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    border-radius: inherit;
+    opacity: .45;
+    mix-blend-mode: soft-light;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1.1 -.1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    pointer-events: none;
+  }
+
+  button, select, input:not([type=range], [type=checkbox], [type=radio]) {
+    min-block-size: 2.25rem;
+    padding: .375rem .875rem;
+    border: 1px solid var(--kr-control-line);
+    border-radius: .625rem;
+    background: var(--panel);
+    color: var(--ink);
+    transition: background-color .15s, border-color .15s, scale .15s var(--ease);
+  }
+  button:hover { background: var(--tint); }
+  button:active { scale: .97; }
+  button:is(.primary, [aria-pressed=true], [aria-selected=true]) {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  input:is([type=range], [type=checkbox], [type=radio]), progress { accent-color: var(--accent); }
+
+  /* Motion. studio.js marks a part with data-in when it comes into view; its
+     contents arrive one after the other. Without the script nothing waits. */
+  @media (prefers-reduced-motion: no-preference) {
+    :root[data-moves] main > :not([data-in]) { visibility: hidden; }
+    :root[data-moves] main > [data-in]:not(.bleed),
+    :root[data-moves] main > [data-in].bleed > *,
+    :root[data-moves] main > [data-in] :is(li, tr, dl > div) {
+      animation: kr-arrive .7s var(--ease) backwards;
+      animation-delay: calc(min(sibling-index(), 14) * 45ms);
+    }
+    :root[data-moves] main > .bleed[data-in] { animation: kr-appear .6s ease-out backwards; }
+    :root[data-moves] [data-in] .still, :root[data-moves] .still[data-in] { animation: none; }
+    [data-moves] [data-draw] {
+      stroke-dasharray: 1;
+      animation: kr-draw var(--time, 1.5s) cubic-bezier(.45, .05, .25, 1) var(--wait, .25s) both;
+    }
+    [data-moves] [data-grow] {
+      transform-box: fill-box;
+      transform-origin: 0 50%;
+      animation: kr-grow-x var(--time, .9s) var(--ease) calc(var(--wait, .2s) + min(sibling-index(), 14) * 50ms) backwards;
+    }
+    [data-moves] [data-grow]:dir(rtl) { transform-origin: 100% 50%; }
+    [data-moves] [data-grow=up] { transform-origin: 50% 100%; animation-name: kr-grow-y; }
+    [data-moves] [data-pop] {
+      transform-box: fill-box;
+      transform-origin: 50% 50%;
+      animation: kr-pop .55s cubic-bezier(.3, 1.5, .5, 1) calc(var(--wait, .5s) + min(sibling-index(), 14) * 60ms) backwards;
+    }
+    /* Waits with its part. */
+    [data-moves] main > :not([data-in]) :is([data-draw], [data-grow], [data-pop]) { animation: none; }
+  }
+  @keyframes kr-arrive { from { opacity: 0; translate: 0 .875rem; } }
+  @keyframes kr-appear { from { opacity: 0; } }
+  @keyframes kr-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes kr-grow-x { from { scale: 0 1; } }
+  @keyframes kr-grow-y { from { scale: 1 0; } }
+  @keyframes kr-pop { from { opacity: 0; scale: .3; } }
+
+  @media print {
+    main > * { visibility: visible !important; }
+  }
+}

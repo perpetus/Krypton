@@ -1,66 +1,246 @@
-.kr-deck {
-  padding: var(--kr-space-3);
-  container: kr-deck / inline-size;
-  --kr-slide-padding: clamp(1rem, 4cqi, 2.5rem);
-  --kr-slide-title: clamp(1.5rem, 5cqi, 2.75rem);
-  --kr-slide-heading: clamp(1.25rem, 3.5cqi, 2rem);
-  --kr-slide-body: var(--kr-text-body);
-  --kr-slide-caption: var(--kr-text-small);
+/* A deck: slides of 1280 × 720 pixels, each one scaled as a whole, and a viewer
+   around them that slides.js builds. The guide `slides` explains it to the
+   model. */
+
+@layer kit.base, kit.studio, kit.slides;
+@import "studio.css";
+
+@layer kit.slides {
+  /* What the audience sees is the same whatever theme the browser has. */
+  .deck { display: contents; color-scheme: light; }
+  .deck.dark, .deck > section.dark { color-scheme: dark; }
+  .deck > section.light { color-scheme: light; }
+
+  .deck > section {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 36px;
+    box-sizing: border-box;
+    inline-size: 1280px;
+    block-size: 720px;
+    padding: 72px 88px 84px;
+    overflow: hidden;
+    container-type: size;
+    background: var(--bg);
+    color: var(--ink);
+    font: 400 30px/1.42 var(--text);
+  }
+  .deck > section > * + * { margin-block-start: 0; }
+  .deck > section.top { justify-content: flex-start; }
+  .deck > section.cover { justify-content: flex-end; padding-block-end: 72px; }
+  .deck > section.full { padding: 0; }
+  .deck > section.split { display: grid; align-content: center; }
+  /* A picture takes the room that the words leave. */
+  .deck > section:not(.split) > :is(svg, figure, img) { flex: 0 1 auto; min-block-size: 0; max-block-size: 100%; }
+  .deck .split > * { min-inline-size: 0; max-block-size: 564px; }
+  .deck > section div > * + * { margin-block-start: 18px; }
+  .deck > section div > :is(h1, h2) + * { margin-block-start: 28px; }
+  .deck > section :is(.row, .grid, .split, dl, .back) > * + * { margin-block-start: 0; }
+  .deck > section.tint { background: var(--tint); }
+  .deck > section.accent { background: var(--accent); color: var(--on-accent); }
+
+  .deck h1 { font-size: 104px; line-height: .98; letter-spacing: -.03em; max-inline-size: 11em; }
+  .deck h2 { font-size: 58px; line-height: 1.06; letter-spacing: -.02em; max-inline-size: 18em; }
+  .deck :is(h3, h4) { font-size: 32px; line-height: 1.25; }
+  .deck p { max-inline-size: 40em; }
+  .deck .lead { font-size: 38px; line-height: 1.32; }
+  .deck .big { font-size: 250px; line-height: .86; }
+  .deck :is(.label, small, dt, th, figcaption, caption) { font-size: 22px; line-height: 1.35; }
+  .deck dd { font-size: 40px; line-height: 1.15; }
+  .deck blockquote { padding-inline-start: 40px; border-inline-start-width: 6px; font-size: 52px; line-height: 1.24; }
+  .deck :is(td, tbody th) { font-size: 27px; }
+  .deck :is(th, td) { padding: 16px 24px 16px 0; }
+  .deck :is(.split, .grid) { gap: 64px; }
+  .deck .split { grid-template-columns: minmax(0, var(--a, 1fr)) minmax(0, var(--b, 1fr)); }
+  .deck .grid { grid-template-columns: repeat(auto-fit, minmax(var(--min, 280px), 1fr)); gap: 44px; }
+  .deck .row { gap: 24px 36px; }
+  .deck dl { gap: 36px 44px; grid-template-columns: repeat(auto-fit, minmax(var(--min, 220px), 1fr)); }
+  .deck dl > div { padding-block-start: 18px; }
+  .deck .panel { padding: 40px; border-radius: 24px; }
+  .deck .chip { padding: 8px 22px; border-radius: 40px; font-size: 22px; }
+  .deck ul:not([class]) > li { padding-inline-start: 38px; }
+  .deck ul:not([class]) > li + li { margin-block-start: 18px; }
+  .deck ul:not([class]) > li::before { inline-size: 18px; block-size: 3px; }
+  .deck ol:not([class]) > li { grid-template-columns: 84px minmax(0, 1fr); padding-block: 22px; }
+  .deck ol:not([class]) > li::before { font-size: 46px; }
+  .deck :is(ul, ol).rules > li { padding-block: 20px; }
+  .deck svg { font-size: 22px; }
+  .deck img { border-radius: 20px; }
+  .deck .kr-chart-plot { block-size: 430px; }
+  .deck > section > .back { position: absolute; z-index: -1; inset: 0; pointer-events: none; }
+  .deck > section > .back > :is(svg, img, canvas) { inline-size: 100%; block-size: 100%; object-fit: cover; border-radius: 0; }
+
+  /* A slide comes in at once, and what stands on it one after the other. */
+  @media (prefers-reduced-motion: no-preference) {
+    :root[data-moves] .deck > section[data-in] { animation: kr-appear .3s ease-out backwards; }
+    :root[data-moves] .deck > section[data-in] > :not(.kr-foot, .back) {
+      animation: kr-arrive .7s var(--ease) calc(min(sibling-index(), 8) * 90ms) backwards;
+    }
+  }
+
+  /* The line at the foot of a slide. */
+  .kr-foot {
+    position: absolute;
+    inset: auto 88px 34px;
+    display: flex;
+    justify-content: space-between;
+    color: color-mix(in oklab, currentcolor 58%, transparent);
+    font: 500 18px/1 var(--text);
+    font-variant-numeric: tabular-nums;
+  }
 }
-.kr-slide {
+
+/* --------------------------------------------------------------- the viewer */
+
+/* A screen shows one slide. Its width decides how large the slide is. */
+.kr-screen {
+  display: block;
+  position: relative;
+  aspect-ratio: 16 / 9;
+  container-type: inline-size;
+  overflow: clip;
+  border-radius: clamp(8px, 1.4cqi, 16px);
+}
+.kr-screen > .deck > section {
+  position: absolute !important;
+  inset: 0 auto auto 0;
+  margin: 0 !important;
+  transform: scale(calc(100cqi / 1280px)) !important;
+  transform-origin: 0 0 !important;
+}
+.kr-main > .deck > section:not([data-current]) { display: none !important; }
+.kr-thumb :is(*, ::before, ::after) { animation: none !important; transition: none !important; }
+
+body:has(> .kr-viewer) { container-type: normal; margin: 0; background: none; }
+.kr-viewer {
+  --v-bg: light-dark(#e9e9ec, #161617);
+  --v-ink: light-dark(#1d1d20, #ececef);
+  --v-soft: light-dark(#63636b, #9a9aa3);
+  --v-hover: light-dark(#0000000f, #ffffff14);
+  color: var(--v-ink);
+  font: 500 14px/1.3 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+.kr-viewer .kr-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-inline-size: 32px;
+  min-block-size: 32px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: default;
+  scale: 1;
+}
+.kr-viewer .kr-button:hover { background: var(--v-hover); }
+.kr-viewer .kr-button:disabled { opacity: .35; }
+.kr-viewer .kr-button > svg { inline-size: 17px; block-size: 17px; }
+.kr-viewer :is(button, a):focus-visible { outline: 2px solid var(--v-ink); outline-offset: 2px; }
+.kr-viewer .kr-present { background: var(--v-ink); color: var(--v-bg); font-weight: 600; }
+.kr-viewer .kr-present:hover { background: color-mix(in oklab, var(--v-ink) 86%, var(--v-bg)); }
+.kr-viewer .kr-present kbd { padding: 1px 6px; border-radius: 5px; background: color-mix(in oklab, currentcolor 14%, transparent); font: 500 12px/1.4 inherit; }
+.kr-count { min-inline-size: 5.5em; color: var(--v-soft); text-align: center; font-variant-numeric: tabular-nums; }
+
+.kr-viewer .kr-pages { display: flex; margin: 0; padding: 0; list-style: none; }
+.kr-viewer .kr-pages > li { margin: 0; padding: 0; }
+.kr-viewer .kr-page {
+  display: block;
+  inline-size: 100%;
+  min-block-size: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--v-soft);
+  font: inherit;
+  text-align: start;
+  cursor: default;
+  scale: 1;
+}
+.kr-page > .kr-screen { opacity: .62; transition: opacity 140ms ease; }
+.kr-page:is(:hover, [aria-current]) > .kr-screen { opacity: 1; }
+.kr-page[aria-current] > .kr-screen { outline: 2px solid var(--v-ink); outline-offset: 2px; }
+
+/* In a chat: the slide, its controls and a strip of all slides. */
+.kr-viewer[data-view=chat] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 0 0 10px; }
+.kr-viewer[data-view=chat] .kr-bar { display: flex; align-items: center; gap: 4px; padding-inline: 8px; }
+.kr-viewer[data-view=chat] .kr-present { margin-inline-start: auto; padding-inline: 14px; }
+.kr-viewer[data-view=chat] .kr-present kbd { display: none; }
+.kr-viewer[data-view=chat] .kr-pages { gap: 10px; padding: 4px 12px; overflow: auto hidden; scrollbar-width: none; }
+.kr-viewer[data-view=chat] .kr-pages > li { flex: none; inline-size: 104px; }
+.kr-viewer[data-view=chat] .kr-page > .kr-number { display: none; }
+
+/* In a tab: a rail with all slides, and the slide as large as it can be. */
+.kr-viewer[data-view=page] {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: 236px minmax(0, 1fr);
+  block-size: 100dvh;
+  background: var(--v-bg);
+}
+.kr-viewer[data-view=page] .kr-rail { display: flex; flex-direction: column; min-block-size: 0; padding: 0 0 10px; }
+.kr-viewer[data-view=page] .kr-pages {
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  min-block-size: 0;
+  padding: 18px 16px 48px 0;
+  overflow: hidden auto;
+  scrollbar-width: none;
+  mask: linear-gradient(#000 calc(100% - 64px), transparent);
+}
+.kr-viewer[data-view=page] .kr-page { display: grid; grid-template-columns: 34px minmax(0, 1fr); }
+.kr-page > .kr-number { padding-block-start: 4px; text-align: center; font-variant-numeric: tabular-nums; }
+.kr-viewer[data-view=page] .kr-present { margin: 0 14px 8px; min-block-size: 40px; border-radius: 10px; }
+.kr-viewer[data-view=page] .kr-bar { display: flex; align-items: center; justify-content: space-between; padding-inline: 14px; }
+.kr-viewer[data-view=page] .kr-main {
+  align-self: center;
+  justify-self: center;
+  inline-size: min(100% - 32px, (100dvh - 32px) * 16 / 9);
+  border-radius: 16px;
+  box-shadow: 0 1px 2px #0003, 0 18px 50px -18px #0006;
+}
+
+/* All slides at once. */
+.kr-viewer[data-view=page][data-overview] { grid-template-columns: minmax(0, 1fr); }
+.kr-viewer[data-overview] .kr-main { display: none; }
+.kr-viewer[data-view=page][data-overview] .kr-pages {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
   align-content: start;
-  gap: var(--kr-space-3);
-  padding: var(--kr-slide-padding, 1rem);
-  font-size: var(--kr-slide-body, 1rem);
-  overflow-wrap: break-word;
-  background: var(--kr-panel);
-  border: 1px solid var(--kr-line);
-  border-radius: var(--kr-radius);
+  gap: 24px;
+  padding: 28px;
 }
-.kr-slide[hidden] { display: none; }
-.kr-slide :is(h1, h2, p, ul, ol, figure) { margin-block: 0; }
-.kr-slide h1 {
-  font-size: var(--kr-slide-title, var(--kr-text-title));
-  line-height: var(--kr-leading-display);
-  letter-spacing: var(--kr-tracking-display);
-}
-.kr-slide h2 {
-  font-size: var(--kr-slide-heading, var(--kr-text-heading));
-  line-height: var(--kr-leading-heading);
-}
-.kr-slide figcaption { font-size: var(--kr-slide-caption); color: var(--kr-muted); }
-.kr-slide-title, .kr-slide-metric { align-content: center; }
-.kr-slide-split { display: grid; gap: var(--kr-space-4); grid-template-columns: minmax(0, 1fr); }
-.kr-slide .kr-chart-plot { block-size: clamp(10rem, 28cqi, 18rem); }
-@container kr-deck (min-width: 38rem) {
-  .kr-slide { aspect-ratio: 16 / 9; }
-  .kr-slide-split { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@container kr-deck (min-width: 43rem) {
-  .kr-slide h2 { letter-spacing: var(--kr-tracking-display); }
-}
-.kr-controls { margin-block-start: .75rem; }
-.kr-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .5rem; }
-.kr-overview[hidden] { display: none; }
-.kr-overview [aria-current=true] { border-color: var(--kr-accent); font-weight: 650; }
-.kr-deck:fullscreen {
-  align-content: center;
-  display: grid;
-  min-height: 100vh;
-  overflow: auto;
-  background: var(--kr-bg);
-}
-.kr-deck:fullscreen .kr-slide,
-.kr-deck:fullscreen .kr-controls,
-.kr-deck:fullscreen .kr-overview {
-  inline-size: min(100%, 145vh);
-  margin-inline: auto;
-}
+.kr-viewer[data-view=page][data-overview] .kr-page { display: flex; flex-direction: column-reverse; gap: 6px; }
+.kr-viewer[data-view=page][data-overview] .kr-number { text-align: start; }
+.kr-viewer[data-view=page][data-overview] .kr-present { align-self: start; margin-inline: 28px; padding-inline: 22px; }
+.kr-viewer[data-view=chat][data-overview] .kr-pages { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); overflow: visible; padding-block-start: 12px; }
+.kr-viewer[data-view=chat][data-overview] .kr-pages > li { inline-size: auto; }
+
+/* On the big screen, only the slide. */
+.kr-viewer[data-view=show] { position: fixed; inset: 0; display: grid; place-items: center; background: #000; }
+.kr-viewer[data-view=show] :is(.kr-rail, .kr-bar) { display: none; }
+.kr-viewer[data-view=show] .kr-main { inline-size: min(100vw, 100dvh * 16 / 9); border-radius: 0; }
+.kr-viewer[data-view=show][data-still] { cursor: none; }
+
+/* The picture that the model gets: every slide, in order. */
+.kr-viewer[data-view=sheet] { background: var(--v-bg); padding: 12px; }
+.kr-viewer[data-view=sheet] :is(.kr-main, .kr-bar, .kr-present) { display: none; }
+.kr-viewer[data-view=sheet] .kr-pages { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.kr-viewer[data-view=sheet] .kr-page { display: grid; grid-template-columns: 20px minmax(0, 1fr); }
+.kr-viewer[data-view=sheet] .kr-page > .kr-screen { opacity: 1; outline: 0; }
+
 @media print {
-  @page { size: landscape; margin: .5cm; }
-  .kr-slide[hidden] { display: grid; }
-  .kr-slide { aspect-ratio: 16 / 9; break-after: page; break-inside: avoid; }
-  .kr-deck .kr-controls, .kr-deck .kr-overview { display: none; }
+  @page { size: 1280px 720px; margin: 0; }
+  .kr-viewer { display: block !important; block-size: auto !important; background: none !important; }
+  .kr-viewer :is(.kr-rail, .kr-bar) { display: none !important; }
+  .kr-viewer .kr-main { display: block !important; inline-size: 1280px !important; aspect-ratio: auto; container-type: normal; overflow: visible; border-radius: 0 !important; box-shadow: none !important; }
+  .kr-main > .deck > section { position: relative !important; display: flex !important; transform: none !important; visibility: visible !important; break-after: page; print-color-adjust: exact; }
+  .kr-main > .deck > section:last-child { break-after: auto; }
 }

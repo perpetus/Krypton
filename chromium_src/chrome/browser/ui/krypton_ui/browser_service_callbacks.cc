@@ -3,6 +3,7 @@
 #include "chrome/browser/ui/krypton_ui/browser_adapter.h"
 
 #include "base/functional/bind.h"
+#include "chrome/browser/ui/krypton_ui/agent_panel.h"
 #include "chrome/browser/ui/krypton_ui/browser_services.h"
 #include "chrome/browser/ui/krypton_ui/local_model_settings.h"
 #include "chrome/browser/ui/krypton_ui/native_images.h"
@@ -61,6 +62,12 @@ void BrowserAdapter::BindBrowserServices(KrBrowser& host) {
     auto& owner = *static_cast<BrowserAdapter*>(self);
     owner.location_->OnNativeState(*state);
     const bool open = (state->flags & KR_ADDRESS_OPEN) != 0;
+    const bool chat = (state->flags & KR_ADDRESS_CHAT) != 0;
+    // The bar of a page says nothing about how the next new tab should start.
+    if (owner.agent_panel_ &&
+        (chat || (open && (state->flags & KR_ADDRESS_NEW_TAB)))) {
+      owner.agent_panel_->FieldOpened(chat);
+    }
     if (auto* services = owner.browser_services_.get();
         services && services->address_visible_ != open) {
       // Set now, so that the state sent for every key press changes nothing.

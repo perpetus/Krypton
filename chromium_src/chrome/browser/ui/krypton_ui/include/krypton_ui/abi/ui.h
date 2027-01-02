@@ -11,12 +11,16 @@ extern "C" {
 
 struct KrAddressEdit;
 struct KrAgentActivity;
+struct KrAgentConnection;
+struct KrAgentHandOver;
+struct KrAgentProgram;
 struct KrAgentProvider;
 struct KrAgentRequest;
 struct KrAgentSession;
 struct KrAgentSite;
 struct KrAgentSkill;
 struct KrAgentState;
+struct KrAgentSuggestion;
 struct KrAppearancePrefs;
 struct KrBoost;
 struct KrBrowser;
@@ -500,6 +504,26 @@ typedef struct KrShellUI {
                                         KrImageId image);
   /* Optional. Replaces the state that the sync settings show. */
   KrResult (*set_sync_state)(void* self, const struct KrSyncState* state);
+  /* Optional. What the user can ask next in the shown chat, the best first.
+   * Rows are stride bytes apart; count zero removes them. */
+  KrResult (*set_agent_suggestions)(void* self,
+                                    const struct KrAgentSuggestion* rows,
+                                    size_t count,
+                                    size_t stride);
+  /* Optional. The card that hands the shown chat's task to a program. Null
+   * removes it. */
+  KrResult (*set_agent_hand_over)(void* self, const struct KrAgentHandOver* card);
+  /* Required with agent_program_action, while a program uses the browser. */
+  KrResult (*upsert_agent_connection)(void* self,
+                                      const struct KrAgentConnection* program);
+  KrResult (*remove_agent_connection)(void* self, KrAgentRecordId id);
+  /* Required with agent_program_action. The programs on this computer that can
+   * use the browser, and those that the user always allows. Rows are stride
+   * bytes apart; count zero empties the list. */
+  KrResult (*set_agent_programs)(void* self,
+                                 const struct KrAgentProgram* rows,
+                                 size_t count,
+                                 size_t stride);
 } KrShellUI;
 
 typedef struct KrCreateParams {

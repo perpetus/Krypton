@@ -15,7 +15,7 @@
   --kr-status-warning-ink: #714b0e;
   --kr-status-error-border: #aa5760;
   --kr-status-error-ink: #922d39;
-  --kr-chart-grid: var(--kr-line);
+  --kr-chart-grid: color-mix(in srgb, var(--kr-line) 50%, transparent);
   --kr-chart-series-1: var(--kr-accent);
   --kr-chart-series-2: #9b4a13;
   --kr-chart-series-3: #007067;
@@ -230,7 +230,7 @@ img, svg, canvas { max-inline-size: 100%; }
 
 :is(:root, [data-theme])[data-kr-look] {
   --kr-grain: light-dark(rgb(33 22 35 / .035), rgb(255 246 255 / .035));
-  --kr-chart-grid: var(--kr-line);
+  --kr-chart-grid: color-mix(in srgb, var(--kr-line) 50%, transparent);
   --kr-chart-series-1: var(--kr-accent);
   --kr-chart-series-2: light-dark(#9b4a13, #ffb377);
   --kr-chart-series-3: light-dark(#00645c, #6cdbc9);

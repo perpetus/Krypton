@@ -20,7 +20,9 @@ enum KrTabFlags {
   KR_TAB_SLEEPING = 1u << 9,  /* discarded or not loaded; do not wake preview */
   KR_TAB_AGENT_WORKING = 1u << 10, /* active agent task bound to this tab */
   KR_TAB_AWAY_FROM_PIN = 1u
-      << 11 /* pinned tab navigated away from its pinned page */
+      << 11, /* pinned tab navigated away from its pinned page */
+  /* Krypton's own new tab page. The module draws it over the page area. */
+  KR_TAB_START_PAGE = 1u << 12
 };
 
 typedef struct KrTab {

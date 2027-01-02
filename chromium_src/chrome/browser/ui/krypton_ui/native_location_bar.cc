@@ -952,6 +952,9 @@ void NativeLocationBar::PublishSuggestionSnapshot(
     if (controller_->edit_model()->GetPopupSelection().line == index) {
       flags |= KR_SUGGESTION_SELECTED;
     }
+    if (!match.associated_keyword.empty()) {
+      flags |= KR_SUGGESTION_TAB_SEARCHES_SITE;
+    }
     KrImageId image = 0;
     const bool rich =
         match.type == omnibox::AutocompleteMatchType::kCalculator ||
@@ -1004,8 +1007,9 @@ void NativeLocationBar::PublishSuggestionSnapshot(
     }
     if (command.kind == KR_SUGGESTION_OPEN_TAB) {
       flags |= KR_SUGGESTION_TAB_SWITCH;
-    } else if (command.kind == KR_SUGGESTION_BANG && snapshot->own_rows) {
-      flags |= KR_SUGGESTION_COMPLETES;
+    } else if (command.kind == KR_SUGGESTION_BANG) {
+      flags |= snapshot->own_rows ? KR_SUGGESTION_COMPLETES
+                                  : KR_SUGGESTION_TAB_SEARCHES_SITE;
     }
     KrImageId image = 0;
     if (images_ && !command.icon.IsEmpty()) {

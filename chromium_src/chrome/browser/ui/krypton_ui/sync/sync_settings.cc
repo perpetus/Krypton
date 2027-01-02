@@ -6,14 +6,13 @@
 #include <algorithm>
 #include <optional>
 #include <string>
-#include <string_view>
 
 #include "base/containers/span.h"
 #include "base/strings/string_number_conversions.h"
-#include "base/strings/string_util.h"
 #include "build/build_config.h"
 #include "chrome/browser/ui/krypton_ui/include/krypton_ui/abi.h"
 #include "chrome/browser/ui/krypton_ui/layout_prefs.h"
+#include "chrome/browser/ui/krypton_ui/sync/sync_text.h"
 #include "chrome/browser/ui/krypton_ui/tab_archive_prefs.h"
 #include "components/prefs/pref_service.h"
 
@@ -151,17 +150,12 @@ std::string ReadSetting(const PrefService& prefs,
   }
 }
 
-bool IsValidText(std::string_view text) {
-  return text.size() <= kMaxTextBytes && base::IsStringUTF8(text) &&
-         std::ranges::none_of(text, base::IsAsciiControl<char>);
-}
-
 void WriteSetting(PrefService& prefs,
                   const Setting& setting,
                   const std::string& text,
                   Flags& flags) {
   if (setting.form == Form::kText) {
-    if (IsValidText(text)) {
+    if (IsSyncLabel(text, kMaxTextBytes)) {
       prefs.SetString(setting.pref, text);
     }
     return;

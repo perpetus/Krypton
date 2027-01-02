@@ -13,6 +13,8 @@
 #include "chrome/browser/download/download_prefs.h"
 #include "chrome/browser/importer/external_process_importer_host.h"
 #include "chrome/browser/importer/importer_list.h"
+#include "chrome/browser/krypton_agent/agent_component.h"
+#include "chrome/browser/krypton_agent/choice_prefs.h"
 #include "chrome/browser/lifetime/application_lifetime.h"
 #include "chrome/browser/prefs/session_startup_pref.h"
 #include "chrome/browser/profiles/profile.h"
@@ -163,7 +165,8 @@ void BrowserServices::UpdateObservation() {
             prefs::kDownloadDefaultDirectory, prefs::kPromptForDownload,
             prefs::kProfileName, kArchiveInactiveTabsPref,
             kInboxPreviewsEnabledPref, kInboxPreviewsPromptedPref,
-            prefs::kHeliumServicesEnabled, prefs::kHeliumBangsEnabled}) {
+            prefs::kHeliumServicesEnabled, prefs::kHeliumBangsEnabled,
+            krypton_agent::kNewTabStart}) {
         prefs_.Add(key, changed);
       }
       local_prefs_.Init(g_browser_process->local_state());
@@ -230,6 +233,14 @@ void BrowserServices::PublishSettings() {
     if (Managed(prefs, prefs::kHeliumBangsEnabled)) {
       value.managed |= Bit(KR_SETTINGS_BANGS);
     }
+    if (krypton_agent::IsProductionAgentEnabled()) {
+      value.controls |= Bit(KR_SETTINGS_NEW_TAB_START);
+      value.new_tab_start =
+          static_cast<uint32_t>(krypton_agent::GetNewTabStart(prefs));
+      if (Managed(prefs, krypton_agent::kNewTabStart)) {
+        value.managed |= Bit(KR_SETTINGS_NEW_TAB_START);
+      }
+    }
     if (Managed(local_state, kShowReleaseNotesPref))
       value.managed |= Bit(KR_SETTINGS_RELEASE_NOTES);
 #if BUILDFLAG(IS_WIN) && defined(ARCH_CPU_X86_64)
@@ -292,12 +303,16 @@ void BrowserServices::Complete(uint64_t request, KrResult result) {
 }
 
 KrResult BrowserServices::EditSetting(const KrSettingsEdit& edit) {
-  const uint32_t max_value = edit.setting == KR_SETTING_ARCHIVE_INACTIVE_TABS
-                                 ? kLastArchiveInactiveTabsValue
-                             : edit.setting == KR_SETTING_STARTUP ? 2u
-                                                                  : 1u;
+  uint32_t max_value = 1;
+  if (edit.setting == KR_SETTING_ARCHIVE_INACTIVE_TABS) {
+    max_value = kLastArchiveInactiveTabsValue;
+  } else if (edit.setting == KR_SETTING_STARTUP) {
+    max_value = 2;
+  } else if (edit.setting == KR_SETTING_NEW_TAB_START) {
+    max_value = KR_NEW_TAB_LAST_USED;
+  }
   if (!settings_visible_ || !observing_ || !edit.request_id ||
-      edit.setting > KR_SETTING_BANGS || edit.value > max_value) {
+      edit.setting > KR_SETTING_NEW_TAB_START || edit.value > max_value) {
     return KR_ERR_INVALID_ARGUMENT;
   }
   return session_->Defer(base::BindOnce(&BrowserServices::ApplySetting,
@@ -335,6 +350,13 @@ void BrowserServices::ApplySetting(KrSettingsEdit edit) {
              settings_section_ == KR_SETTINGS_GENERAL &&
              !Managed(*prefs, kArchiveInactiveTabsPref)) {
     prefs->SetInteger(kArchiveInactiveTabsPref, edit.value);
+    result = KR_OK;
+  } else if (edit.setting == KR_SETTING_NEW_TAB_START &&
+             settings_section_ == KR_SETTINGS_GENERAL &&
+             krypton_agent::IsProductionAgentEnabled() &&
+             !Managed(*prefs, krypton_agent::kNewTabStart)) {
+    prefs->SetInteger(krypton_agent::kNewTabStart,
+                      static_cast<int>(edit.value));
     result = KR_OK;
   } else if (edit.setting == KR_SETTING_INBOX_PREVIEWS &&
              settings_section_ == KR_SETTINGS_APPEARANCE) {

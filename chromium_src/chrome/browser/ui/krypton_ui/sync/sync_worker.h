@@ -22,6 +22,7 @@
 #include "base/synchronization/atomic_flag.h"
 #include "base/timer/timer.h"
 #include "chrome/browser/ui/krypton_ui/sync/sync_types.h"
+#include "crypto/process_bound_string.h"
 
 namespace os_crypt_async {
 class Encryptor;
@@ -67,7 +68,7 @@ class SyncWorker {
   // KS_NO_PROBLEM there is no session.
   uint32_t Create(const base::FilePath& folder, const SyncBrowser& browser);
   uint32_t Join(const base::FilePath& folder,
-                const std::string& recovery_key,
+                const crypto::SecureString& recovery_key,
                 const SyncBrowser& browser);
   uint32_t Open(const base::FilePath& folder, const SyncBrowser& browser);
 

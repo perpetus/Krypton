@@ -12,12 +12,12 @@
 
 #include "base/functional/function_ref.h"
 #include "base/strings/string_number_conversions.h"
-#include "base/strings/string_util.h"
 #include "chrome/browser/krypton_agent/history_space.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/krypton_ui/essential_prefs.h"
 #include "chrome/browser/ui/krypton_ui/space_profiles.h"
 #include "chrome/browser/ui/krypton_ui/sync/sync_settings.h"
+#include "chrome/browser/ui/krypton_ui/sync/sync_text.h"
 #include "chrome/browser/ui/krypton_ui/workspace_prefs.h"
 #include "chrome/browser/ui/krypton_ui/workspace_session.h"
 #include "chrome/browser/ui/krypton_ui/workspace_theme_prefs.h"
@@ -37,6 +37,14 @@ enum EssentialField : uint32_t {
   kEssentialAddress = 2,
   kEssentialTitle = 3,
 };
+
+// Far more than anyone has. A device that writes nonsense can't make this one
+// slow. What goes beyond that is skipped here and stays in the synced data.
+constexpr size_t kMaxItems = 500;
+constexpr size_t kMaxNameBytes = 1024;
+constexpr size_t kMaxGlyphBytes = 128;
+constexpr size_t kMaxThemeBytes = 4096;
+constexpr size_t kMaxAddressBytes = 8192;
 
 std::string FieldOr(const SyncItem& item, uint32_t field, std::string other) {
   const auto found = item.fields.find(field);
@@ -81,7 +89,8 @@ Workspace SpaceFrom(const SyncItem& item, const Workspace& mine) {
   space.id = item.id;
   space.name = FieldOr(item, kSpaceName, mine.name);
   space.glyph = FieldOr(item, kSpaceGlyph, mine.glyph);
-  if (!NormalizeWorkspace(space)) {
+  if (!IsSyncLabel(space.name, kMaxNameBytes) ||
+      !IsSyncLabel(space.glyph, kMaxGlyphBytes) || !NormalizeWorkspace(space)) {
     space.name = mine.name;
     space.glyph = mine.glyph;
   }
@@ -100,8 +109,14 @@ bool WriteSpaces(Profile& profile, const SyncList& list) {
   std::map<KrSpaceId, std::string> themes;
   for (const SyncItem& item : list.items) {
     const auto known = std::ranges::find(mine, item.id, &Workspace::id);
+    if (known == mine.end() && spaces.size() >= kMaxItems) {
+      continue;
+    }
     spaces.push_back(SpaceFrom(item, known == mine.end() ? unnamed : *known));
-    themes.emplace(item.id, FieldOr(item, kSpaceTheme, {}));
+    if (auto theme = FieldOr(item, kSpaceTheme, {});
+        theme.size() <= kMaxThemeBytes) {
+      themes.emplace(item.id, std::move(theme));
+    }
   }
   // Tabs of another profile can't move to this profile's first Space, so their
   // Space has to stay.
@@ -150,10 +165,13 @@ void WriteEssentialList(PrefService& prefs, const SyncList& list) {
   std::vector<Essential> essentials;
   for (const SyncItem& item : list.items) {
     const auto known = std::ranges::find(mine, item.id, &Essential::id);
+    if (known == mine.end() && essentials.size() >= kMaxItems) {
+      continue;
+    }
     Essential essential = known == mine.end() ? Essential{} : *known;
     essential.id = item.id;
     if (auto home = FieldOr(item, kEssentialAddress, {});
-        SyncsEssential(home)) {
+        home.size() <= kMaxAddressBytes && SyncsEssential(home)) {
       essential.home = std::move(home);
     }
     if (essential.home.empty()) {
@@ -163,7 +181,7 @@ void WriteEssentialList(PrefService& prefs, const SyncList& list) {
       essential.url = essential.home;
     }
     if (auto title = FieldOr(item, kEssentialTitle, {});
-        title.size() <= kMaxTabTitleBytes && base::IsStringUTF8(title)) {
+        IsSyncLabel(title, kMaxTabTitleBytes)) {
       essential.custom_title = std::move(title);
     }
     essentials.push_back(std::move(essential));

@@ -9,7 +9,9 @@
 #include <vector>
 
 #include "base/functional/callback.h"
+#include "base/time/time.h"
 #include "base/values.h"
+#include "chrome/browser/krypton_agent/chat/chat_look.h"
 #include "chrome/browser/krypton_agent/isolated_network.h"
 #include "chrome/browser/krypton_agent/source_records.h"
 #include "ui/views/view_tracker.h"
@@ -38,6 +40,13 @@ struct TranscriptEntry {
   std::string id, kind, status, title, detail, text, output;
   // Where the entry sits in its message, in UTF-16 code units.
   uint32_t offset = 0;
+  // `ended` is null while the entry runs.
+  base::Time started;
+  base::Time ended;
+  // The name of the browser's own tool, or empty.
+  std::string tool;
+  // The pages that the step found or read.
+  std::vector<SourceCitation> pages;
 };
 
 // Owns only the transcript. The caller places its WebContents in the bounds
@@ -61,14 +70,27 @@ class ChatCard {
   void SetSources(std::string_view id, std::vector<SourceCitation> sources);
   void SetItem(std::string_view message_id, TranscriptEntry item);
   void SetWorking(bool working);
-  void SetDark(bool dark);
+  void SetLook(const ChatLook& look);
+  bool dark() const { return look_.dark; }
+  // Replaces the handler that Create was given.
+  void SetLinkHandler(IsolatedLinkHandler on_link);
   void SetPromptSuggestionHandler(
       base::RepeatingCallback<void(std::string)> handler);
+  // Shows a drawing at `offset` of the message, in UTF-16 code units, or behind
+  // the text it has now.
   std::string ShowHtml(std::string_view message_id,
                        std::string html,
                        std::string title,
-                       int width,
-                       int height);
+                       int height,
+                       std::vector<SourceCitation> form_sources = {},
+                       std::optional<uint32_t> offset = std::nullopt);
+  // Shows a new version of the drawing `render_id` in its place. Returns the
+  // new one's ID, or nothing when the chat doesn't have the old one.
+  std::string ReplaceHtml(std::string_view render_id,
+                          std::string html,
+                          std::string title,
+                          int height,
+                          std::vector<SourceCitation> form_sources = {});
   void PreviewHtml(std::string html,
                    int width,
                    bool dark,
@@ -82,7 +104,7 @@ class ChatCard {
   std::unique_ptr<content::WebContents> contents_;
   views::ViewTracker attached_view_;
   std::unique_ptr<HtmlPreview> preview_;
-  bool dark_ = false;
+  ChatLook look_;
 };
 
 }  // namespace krypton_agent

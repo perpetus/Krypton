@@ -115,6 +115,12 @@ krypton/agent/0012-agent-render-kit-credits.patch
 krypton/agent/0013-agent-pin-history-entry.patch
 krypton/krypton-ui/0031-native-bubble-anchor-fallback.patch
 krypton/agent/0014-agent-headless-research.patch
+krypton/agent/0015-agent-native-file-picker.patch
+krypton/agent/0016-agent-picture-address-policy.patch
+krypton/agent/0017-agent-page-dialogs.patch
+krypton/agent/0019-agent-new-window.patch
+krypton/agent/0020-agent-page-keys.patch
+krypton/agent/0021-agent-connector.patch
 krypton/build/chrome-dll-automatic-link-workers.patch
 krypton/windows/archive-version-registration.patch
 krypton/krypton-ui/0032-tab-sleep-selection.patch

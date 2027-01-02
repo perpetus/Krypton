@@ -1,0 +1,167 @@
+Krypton: let the agent press keys on a page.
+
+The typing tool clicks an element and writes into it. A text that starts with
+a mark of its own is a sequence of keys instead, for whatever has the focus.
+The keys go straight to the page's widget, so no shortcut of the browser or the
+system can come of them, and a tab in the background works the same.
+
+--- a/chrome/renderer/actor/key_dispatcher.cc
++++ b/chrome/renderer/actor/key_dispatcher.cc
+@@ -269,7 +269,13 @@ void KeyDispatcher::ContinueIncrementalTyping() {
+     // be considered successful in terms that the tool has acted on the page. In
+     // particular, a preventDefault()'ed KeyDown event will force suppressing
+     // the following Char event but this is expected and common.
+-    if (down_result == WebInputEventResult::kHandledSuppressed) {
++    // Krypton: a page that takes a key for itself did what the key is for, and
++    // the browser writes nothing then.
++    const bool krypton_keys = action_->text.starts_with("\xEE\x80\x80");
++    const bool krypton_taken =
++        krypton_keys && down_result == WebInputEventResult::kHandledSuppressed;
++    if (down_result == WebInputEventResult::kHandledSuppressed &&
++        !krypton_keys) {
+       Finish(
+           MakeResult(mojom::ActionResultCode::kTypeKeyDownSuppressed,
+                      /*requires_page_stabilization=*/true,
+@@ -287,7 +293,8 @@ void KeyDispatcher::ContinueIncrementalTyping() {
+       return;
+     }
+ 
+-    if (params.dom_key != "Dead") {
++    if (params.dom_key != "Dead" &&
++        !(krypton_keys && (krypton_taken || !params.text))) {
+       WebInputEventResult char_result = CreateAndDispatchKeyEvent(
+           *widget, WebInputEvent::Type::kChar, params);
+       if (!weak_this) {
+--- a/chrome/renderer/actor/type_tool.cc
++++ b/chrome/renderer/actor/type_tool.cc
+@@ -215,6 +215,36 @@ constexpr auto kAltGrMap = base::MakeFixedFlatMap<char16_t, char16_t>({
+     {u'Å', u'W'},
+ });
+ 
++// Krypton: keys that have no character, by the codes that test drivers use. A
++// text that starts with the mark is a sequence of keys. The browser takes both
++// out of everything else that it types.
++constexpr char16_t kKryptonKeysMark = 0xE000;
++
++struct KryptonKey {
++  ui::KeyboardCode key_code;
++  const char* dom_code;
++  const char* dom_key;
++  // What the key writes, or 0.
++  char16_t text = 0;
++};
++
++constexpr auto kKryptonKeys = base::MakeFixedFlatMap<char16_t, KryptonKey>({
++    {0xE003, {ui::VKEY_BACK, "Backspace", "Backspace", ui::VKEY_BACK}},
++    {0xE004, {ui::VKEY_TAB, "Tab", "Tab", ui::VKEY_TAB}},
++    {0xE007, {ui::VKEY_RETURN, "Enter", "Enter", ui::VKEY_RETURN}},
++    {0xE00C, {ui::VKEY_ESCAPE, "Escape", "Escape"}},
++    {0xE00D, {ui::VKEY_SPACE, "Space", " ", ui::VKEY_SPACE}},
++    {0xE00E, {ui::VKEY_PRIOR, "PageUp", "PageUp"}},
++    {0xE00F, {ui::VKEY_NEXT, "PageDown", "PageDown"}},
++    {0xE010, {ui::VKEY_END, "End", "End"}},
++    {0xE011, {ui::VKEY_HOME, "Home", "Home"}},
++    {0xE012, {ui::VKEY_LEFT, "ArrowLeft", "ArrowLeft"}},
++    {0xE013, {ui::VKEY_UP, "ArrowUp", "ArrowUp"}},
++    {0xE014, {ui::VKEY_RIGHT, "ArrowRight", "ArrowRight"}},
++    {0xE015, {ui::VKEY_DOWN, "ArrowDown", "ArrowDown"}},
++    {0xE017, {ui::VKEY_DELETE, "Delete", "Delete"}},
++});
++
+ bool PrepareTargetForMode(WebLocalFrame& frame, mojom::TypeAction::Mode mode) {
+   // TODO(crbug.com/409570203): Use DELETE_EXISTING regardless of `mode` but
+   // we'll have to implement the different insertion modes.
+@@ -263,6 +293,29 @@ KeyDispatcher::KeyParams TypeTool::GetBackspaceKeyParams() const {
+   return params;
+ }
+ 
++bool TypeTool::PressesKryptonKeys() const {
++  base::i18n::UTF8CharIterator first(action_->text);
++  return !first.end() && first.get() == kKryptonKeysMark;
++}
++
++std::optional<KeyDispatcher::KeyParams> TypeTool::GetKryptonKeyParams(
++    char16_t c) const {
++  const auto found = kKryptonKeys.find(c);
++  if (found == kKryptonKeys.end()) {
++    return GetKeyParamsForChar(c);
++  }
++  const KryptonKey& key = found->second;
++  KeyDispatcher::KeyParams params;
++  params.windows_key_code = key.key_code;
++  params.dom_code = key.dom_code;
++  params.dom_key = key.dom_key;
++  params.native_key_code = ui::KeycodeConverter::DomCodeToNativeKeycode(
++      ui::KeycodeConverter::CodeStringToDomCode(params.dom_code));
++  params.text = key.text;
++  params.unmodified_text = key.text;
++  return params;
++}
++
+ std::optional<KeyDispatcher::KeyParams> TypeTool::GetKeyParamsForChar(
+     char16_t c) const {
+   // This function only supports ASCII characters. Non-ASCII characters are
+@@ -450,6 +503,30 @@ mojom::ActionResultPtr TypeTool::SimulateKeyPress(
+ void TypeTool::Execute(ToolFinishedCallback callback) {
+   CHECK(resolved_target_.has_value())
+       << "Execute tool was called before validation";
++  if (PressesKryptonKeys()) {
++    base::i18n::UTF8CharIterator iter(action_->text);
++    for (iter.Advance(); !iter.end(); iter.Advance()) {
++      const int32_t code_point = iter.get();
++      const auto params =
++          code_point <= 0xFFFF
++              ? GetKryptonKeyParams(static_cast<char16_t>(code_point))
++              : std::nullopt;
++      if (!params) {
++        std::move(callback).Run(
++            MakeResult(mojom::ActionResultCode::kTypeUnsupportedCharacters));
++        return;
++      }
++      key_sequence_.push_back(*params);
++    }
++    if (key_sequence_.empty()) {
++      std::move(callback).Run(MakeOkResult());
++      return;
++    }
++    key_dispatcher_.emplace(std::move(key_sequence_), std::move(action_),
++                            *resolved_target_, *this, std::move(callback),
++                            task_id_, *journal_);
++    return;
++  }
+   // Injecting a click to get focus.
+   journal_->Log(task_id_, "TypeTool::Execute::Focus",
+                 JournalDetailsBuilder()
+@@ -645,6 +722,18 @@ ValidationResult TypeTool::Validate() {
+ 
+   CHECK(target_);
+ 
++  if (PressesKryptonKeys()) {
++    // The keys go to what has the focus, which needs no place on the page.
++    const WebElement root =
++        frame_->GetWebFrame()->GetDocument().DocumentElement();
++    if (!root) {
++      return ValidationResult(
++          MakeResult(mojom::ActionResultCode::kFrameWentAway));
++    }
++    resolved_target_ = ResolvedTarget{.node = root};
++    return ValidationResult(MakeOkResult());
++  }
++
+   auto resolved_target = ValidateAndResolveTarget();
+   if (!resolved_target.has_value()) {
+     return ValidationResult(std::move(resolved_target.error()));
+--- a/chrome/renderer/actor/type_tool.h
++++ b/chrome/renderer/actor/type_tool.h
+@@ -54,6 +54,11 @@ class TypeTool : public ToolBase {
+ 
+  private:
+   // Return true if input text can be procssed into a series of keypresses.
++  // Krypton: presses keys for what has the focus, instead of typing into the
++  // target.
++  bool PressesKryptonKeys() const;
++  std::optional<KeyDispatcher::KeyParams> GetKryptonKeyParams(char16_t c) const;
++
+   bool ProcessInputText(
+       std::vector<KeyDispatcher::KeyParams>& key_sequence) const;
+   KeyDispatcher::KeyParams GetBackspaceKeyParams() const;

@@ -1,0 +1,15 @@
+Krypton: put krypton-connect into the installer.
+
+The user's own agent programs run it to reach the browser. The browser copies
+it to a folder whose path stays the same across updates.
+
+--- a/chrome/installer/mini_installer/chrome.release
++++ b/chrome/installer/mini_installer/chrome.release
+@@ -19,6 +19,7 @@ chrome_proxy.exe: %(ChromeDir)s\
+ # Chrome version dir entries, sorted alphabetically.
+ #
+ krypton.dll: %(VersionDir)s\
++krypton-connect.exe: %(VersionDir)s\
+ chrome_100_percent.pak: %(VersionDir)s\
+ chrome_child.dll: %(VersionDir)s\
+ chrome_elf.dll: %(VersionDir)s\

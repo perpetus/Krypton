@@ -425,6 +425,26 @@ void NativeBackdrop::Paint(gfx::Canvas* canvas, views::View* view) const {
         SkClipOp::kIntersect, true);
   }
 #endif
+  PaintFrame(canvas, view);
+  if (hole_.isEmpty())
+    return;
+  cc::PaintFlags flags;
+  flags.setAntiAlias(true);
+  if (hole_fill_) {
+    flags.setColor(*hole_fill_);
+  } else if (FrameMaterialOf(view->GetWidget()) ==
+                 FrameMaterial::kTransparent &&
+             view->GetWidget()->ShouldWindowContentsBeTransparent()) {
+    // The Agent panel's backdrop lies behind the browser's content; only a
+    // transparent frame lets it show.
+    flags.setBlendMode(SkBlendMode::kClear);
+  } else {
+    return;
+  }
+  canvas->sk_canvas()->drawRRect(hole_, flags);
+}
+
+void NativeBackdrop::PaintFrame(gfx::Canvas* canvas, views::View* view) const {
   if (native_material_active_) {
     canvas->DrawColor(window_material_tint_, SkBlendMode::kSrc);
     return;
@@ -445,31 +465,25 @@ void NativeBackdrop::Paint(gfx::Canvas* canvas, views::View* view) const {
     canvas->DrawRect(bounds, paint);
   if (grain_.getShader())
     canvas->DrawRect(bounds, grain_);
-  // The Agent panel's backdrop lies behind the browser's content; only a
-  // transparent frame lets it show.
-  if (!hole_.isEmpty() &&
-      FrameMaterialOf(view->GetWidget()) == FrameMaterial::kTransparent &&
-      view->GetWidget()->ShouldWindowContentsBeTransparent()) {
-    cc::PaintFlags clear;
-    clear.setAntiAlias(true);
-    clear.setBlendMode(SkBlendMode::kClear);
-    canvas->sk_canvas()->drawRRect(hole_, clear);
-  }
 }
+
 bool NativeBackdrop::SetNativeMaterialActive(bool active) {
   return std::exchange(native_material_active_, active) != active;
 }
 
-bool NativeBackdrop::SetHole(const gfx::RectF& rect, float radius) {
+bool NativeBackdrop::SetHole(const gfx::RectF& rect,
+                             float radius,
+                             std::optional<KrColor> fill) {
   SkRRect hole = SkRRect::MakeEmpty();
   if (!rect.IsEmpty() && std::isfinite(radius) && radius >= 0) {
     hole = SkRRect::MakeRectXY(
         SkRect::MakeXYWH(rect.x(), rect.y(), rect.width(), rect.height()),
         radius, radius);
   }
-  if (hole == hole_)
+  if (hole == hole_ && fill == hole_fill_)
     return false;
   hole_ = hole;
+  hole_fill_ = fill;
   return true;
 }
 

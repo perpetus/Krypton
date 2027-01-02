@@ -8,6 +8,7 @@
 #include "base/task/bind_post_task.h"
 #include "base/time/time.h"
 #include "chrome/browser/browser_process.h"
+#include "chrome/browser/krypton_agent/helper_protocol.h"
 #include "chrome/browser/krypton_agent/sidecar_process.h"
 #include "chrome/browser/profiles/profile.h"
 #include "components/os_crypt/async/browser/os_crypt_async.h"
@@ -16,6 +17,37 @@
 #include "services/network/public/cpp/shared_url_loader_factory.h"
 
 namespace krypton_agent {
+namespace {
+
+// The user has five minutes for the sign-in itself. Before it, a program can
+// update itself.
+constexpr base::TimeDelta kLoginLimit = base::Minutes(10);
+
+constexpr char kNotStarted[] = "The AI component could not start.";
+constexpr char kStopped[] = "The AI component stopped.";
+constexpr char kNoAnswer[] = "The AI component did not answer in time.";
+constexpr char kNoReason[] = "The AI component could not do that.";
+constexpr char kOtherVersion[] =
+    "The AI component does not fit this version of Krypton.";
+
+std::string_view ReasonFor(AgentComponent::Error error) {
+  switch (error) {
+    case AgentComponent::Error::kDisabled:
+      return "AI is turned off.";
+    case AgentComponent::Error::kNoPinnedRelease:
+      return "This version of Krypton has no AI component.";
+    case AgentComponent::Error::kBusy:
+      return "The AI component is still being prepared.";
+    case AgentComponent::Error::kDirectory:
+      return "Krypton could not write to the folder of the AI component.";
+    case AgentComponent::Error::kDownload:
+      return "The AI component could not be downloaded.";
+    case AgentComponent::Error::kVerification:
+      return "The file of the AI component is damaged or not the expected one.";
+  }
+}
+
+}  // namespace
 
 PanelConnection::PanelConnection(Profile& profile, Events events)
     : profile_(profile), events_(std::move(events)) {}
@@ -68,22 +100,20 @@ bool PanelConnection::UpdateComponent() {
     return false;
   }
   Close();
-  installing_ = true;
-  component_.Ensure(
-      profile_->GetDefaultStoragePartition()
-          ->GetURLLoaderFactoryForBrowserProcess(),
-      base::BindPostTaskToCurrentDefault(base::BindOnce(
-          &PanelConnection::OnComponent, weak_factory_.GetWeakPtr())),
-      base::BindRepeating(&PanelConnection::OnProgress,
-                          weak_factory_.GetWeakPtr()));
-  Changed();
+  EnsureComponent(/*download=*/true);
   return true;
 }
 
 void PanelConnection::Connect() {
+  EnsureComponent(downloads_component_);
+}
+
+void PanelConnection::EnsureComponent(bool download) {
   installing_ = true;
   component_.Ensure(
-      nullptr,
+      download ? profile_->GetDefaultStoragePartition()
+                     ->GetURLLoaderFactoryForBrowserProcess()
+               : nullptr,
       base::BindPostTaskToCurrentDefault(base::BindOnce(
           &PanelConnection::OnComponent, weak_factory_.GetWeakPtr())),
       base::BindRepeating(&PanelConnection::OnProgress,
@@ -93,6 +123,7 @@ void PanelConnection::Connect() {
 
 void PanelConnection::OnProgress(bool verifying, double progress) {
   verifying_ = verifying;
+  downloading_ |= !verifying;
   progress_ = progress;
   Changed();
 }
@@ -100,10 +131,12 @@ void PanelConnection::OnProgress(bool verifying, double progress) {
 void PanelConnection::OnComponent(
     base::expected<base::FilePath, AgentComponent::Error> path) {
   installing_ = false;
+  downloading_ = false;
   verifying_ = false;
   const auto* pin = PinnedAgentComponent();
   if (!path || !pin || !IsProductionAgentEnabled()) {
-    Fail();
+    Fail(path.has_value() ? std::string_view(kNotStarted)
+                          : ReasonFor(path.error()));
     return;
   }
   verified_ = true;
@@ -111,22 +144,23 @@ void PanelConnection::OnComponent(
       *path, *pin, std::nullopt,
       base::BindRepeating(&PanelConnection::OnMessage,
                           weak_factory_.GetWeakPtr()),
-      base::BindOnce(&PanelConnection::Fail, weak_factory_.GetWeakPtr()),
+      base::BindOnce(&PanelConnection::Fail, weak_factory_.GetWeakPtr(),
+                     kStopped),
       base::BindOnce(&PanelConnection::OnReady, weak_factory_.GetWeakPtr()));
   if (!process_) {
-    Fail();
+    Fail(kNotStarted);
     return;
   }
-  timeout_.Start(
-      FROM_HERE, base::Seconds(20),
-      base::BindOnce(&PanelConnection::Fail, weak_factory_.GetWeakPtr()));
+  timeout_.Start(FROM_HERE, base::Seconds(20),
+                 base::BindOnce(&PanelConnection::Fail,
+                                weak_factory_.GetWeakPtr(), kNoAnswer));
   Changed();
 }
 
 void PanelConnection::OnReady(base::DictValue authorization) {
   auto* crypt = g_browser_process->os_crypt_async();
   if (!authorization.empty() || !crypt || !IsProductionAgentEnabled()) {
-    Fail();
+    Fail(kNotStarted);
     return;
   }
   crypt->GetInstance(base::BindOnce(&PanelConnection::OnEncryptor,
@@ -142,7 +176,7 @@ void PanelConnection::OnEncryptor(
                          std::move(encryptor)),
           base::BindOnce(&PanelConnection::OnContext,
                          weak_factory_.GetWeakPtr()))) {
-    Fail();
+    Fail(kNotStarted);
   }
 }
 
@@ -154,11 +188,13 @@ void PanelConnection::OnContext(std::optional<HistoryContext> context) {
   if (!context || !pin || !IsProductionAgentEnabled() ||
       !Send("b-panel-hello", "hello",
             base::DictValue()
-                .Set("protocol_version", pin->protocol)
+                .Set("protocol_version", kHelperProtocol)
                 .Set("profile_token", std::move(context->profile_token))
                 .Set("diagnostics", pin->unsigned_development)
-                .Set("credentials", std::move(context->credentials)))) {
-    Fail();
+                .Set("credentials",
+                     base::DictValue().Set(
+                         "key", std::move(context->credential_key))))) {
+    Fail(kNotStarted);
   }
 }
 
@@ -167,17 +203,14 @@ void PanelConnection::OnMessage(base::DictValue message) {
   const auto* id = message.FindString("id");
   const auto* result = message.FindDict("result");
   if (!type || !IsProductionAgentEnabled()) {
-    Fail();
+    Fail(kStopped);
     return;
   }
   if (!hello_) {
     const auto* pin = PinnedAgentComponent();
-    const auto* version =
-        result ? result->FindString("sidecar_version") : nullptr;
     if (*type != "response" || !id || *id != "b-panel-hello" || !pin ||
-        !version || *version != pin->version ||
-        result->FindInt("protocol_version") != pin->protocol) {
-      Fail();
+        !result || !IsHelperWelcome(*result, pin->version)) {
+      Fail(kOtherVersion);
       return;
     }
     hello_ = true;
@@ -190,7 +223,9 @@ void PanelConnection::OnMessage(base::DictValue message) {
   }
   if (*type == "event") {
     const auto* event = message.FindString("event");
-    if (event && *event == "provider.changed") {
+    if (event &&
+        (*event == "provider.changed" || *event == "providers.checked" ||
+         *event == "auth.status")) {
       events_.Run(std::move(message));
     }
     return;
@@ -203,8 +238,14 @@ void PanelConnection::OnMessage(base::DictValue message) {
   auto reply = std::move(queue_.front().reply);
   queue_.pop_front();
   auto weak = weak_factory_.GetWeakPtr();
-  std::move(reply).Run(result ? std::make_optional(result->Clone())
-                              : std::nullopt);
+  if (result) {
+    std::move(reply).Run(result->Clone());
+  } else {
+    const auto* error = message.FindDict("error");
+    const auto* reason = error ? error->FindString("message") : nullptr;
+    std::move(reply).Run(
+        base::unexpected(reason && !reason->empty() ? *reason : kNoReason));
+  }
   if (weak) {
     weak->Dispatch();
   }
@@ -218,24 +259,29 @@ void PanelConnection::Dispatch() {
   auto& request = queue_.front();
   request_id_ = base::StrCat({"b-panel-", base::NumberToString(++sequence_)});
   if (!Send(request_id_, request.method, std::move(request.params))) {
-    Fail();
+    Fail(kStopped);
     return;
   }
   timeout_.Start(
       FROM_HERE,
-      request.method == "auth.login" ? base::Minutes(5) : base::Seconds(20),
-      base::BindOnce(&PanelConnection::Fail, weak_factory_.GetWeakPtr()));
+      request.method == "auth.login" ? kLoginLimit : base::Seconds(20),
+      base::BindOnce(&PanelConnection::Fail, weak_factory_.GetWeakPtr(),
+                     kNoAnswer));
+}
+
+void PanelConnection::AnswerLogin(base::DictValue params, bool cancel) {
+  if (hello_) {
+    // Nobody waits for the reply: the login itself ends with the outcome.
+    Send(base::StrCat({"b-login-", base::NumberToString(++sequence_)}),
+         cancel ? "auth.cancel" : "auth.callback", std::move(params));
+  }
 }
 
 bool PanelConnection::Send(std::string_view id,
                            std::string_view method,
                            base::DictValue params) {
-  return process_ && process_->Send(base::DictValue()
-                                        .Set("v", 1)
-                                        .Set("type", "request")
-                                        .Set("id", id)
-                                        .Set("method", method)
-                                        .Set("params", std::move(params)));
+  return process_ &&
+         process_->Send(HelperRequest(id, method, std::move(params)));
 }
 
 void PanelConnection::Close() {
@@ -249,21 +295,23 @@ void PanelConnection::Close() {
   preparing_providers_ = false;
   hello_ = false;
   installing_ = false;
+  downloading_ = false;
   verifying_ = false;
   verified_ = false;
   progress_ = 0;
 }
 
-void PanelConnection::Fail() {
+void PanelConnection::Fail(std::string_view reason) {
   auto queue = std::move(queue_);
   Close();
   auto weak = weak_factory_.GetWeakPtr();
-  events_.Run(base::DictValue().Set("event", "component.error"));
+  events_.Run(
+      base::DictValue().Set("event", "component.error").Set("message", reason));
   for (auto& request : queue) {
     if (!weak) {
       return;
     }
-    std::move(request.reply).Run(std::nullopt);
+    std::move(request.reply).Run(base::unexpected(std::string(reason)));
   }
 }
 

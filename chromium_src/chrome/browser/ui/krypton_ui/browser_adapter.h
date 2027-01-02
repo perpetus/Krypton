@@ -203,7 +203,7 @@ class BrowserAdapter final : public TabStripModelObserver,
   // Schedules the frame and backdrop update outside theme propagation.
   void UpdateFrameMaterial();
   void UpdatePageCornerOverlays();
-  // Maps the module's Agent surface into the frame and refreshes its hole.
+  // Maps the module's Agent surface into the frame.
   void UpdateAgentSurface();
   [[nodiscard]] KrResult FolderCommand(const KrFolderCommand& command,
                                        bool rename_created = false);
@@ -316,6 +316,10 @@ class BrowserAdapter final : public TabStripModelObserver,
   void PublishProgress(tabs::TabInterface& tab);
   void PublishActions();
   void PublishLayout();
+  // What the interface asks for around the assistant (browser_agent.cc).
+  void BindAgent(KrBrowser& host);
+  void OpenAgentTab(base::OnceClosure fallback);
+  void ObserveAgentFeature();
   static void BindInterfaceTheme(KrBrowser& host);
   void PublishInterfaceTheme();
   // What the module asks for after something went wrong inside it
@@ -493,6 +497,8 @@ class BrowserAdapter final : public TabStripModelObserver,
   // The module's Agent surface in browser-client DIPs; empty when closed.
   KrRect agent_surface_{};
   float agent_surface_radius_ = 0;
+  // Unset while the module draws the surface's own backdrop.
+  std::optional<KrColor> agent_surface_color_;
   std::unique_ptr<PageCornerOverlays> page_corner_overlays_;
   std::optional<FrameCorners> frame_corners_;
 #if BUILDFLAG(IS_WIN)

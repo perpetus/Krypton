@@ -11,6 +11,7 @@
 #include "components/prefs/pref_service.h"
 #include "components/prefs/scoped_user_pref_update.h"
 #include "net/base/registry_controlled_domains/registry_controlled_domain.h"
+#include "net/base/url_util.h"
 #include "url/gurl.h"
 #include "url/origin.h"
 #include "url/url_constants.h"
@@ -48,6 +49,18 @@ std::optional<std::string> ParseEntry(std::string_view entry) {
 }
 
 }  // namespace
+
+std::string AgentSite(const GURL& url) {
+  if (!url.is_valid() || !url.SchemeIsHTTPOrHTTPS()) {
+    return {};
+  }
+  if (net::IsLocalhost(url)) {
+    // Each port can be another program.
+    return net::GetHostAndOptionalPort(url);
+  }
+  auto site = Site(url);
+  return site.empty() ? url.GetHost() : site;
+}
 
 SiteEntryStatus GetAgentSiteEntryStatus(const Profile& profile,
                                         std::string_view entry) {

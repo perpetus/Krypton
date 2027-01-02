@@ -25,17 +25,17 @@
 #include "base/types/expected.h"
 #include "chrome/browser/krypton_agent/agent_component.h"
 #include "chrome/browser/krypton_agent/agent_tools.h"
-#include "chrome/browser/krypton_agent/chat/render_kit_assets.h"
+#include "chrome/browser/krypton_agent/chat/render_libraries.h"
+#include "chrome/browser/krypton_agent/chat/render_source.h"
 #include "chrome/browser/krypton_agent/chat/transcript.mojom.h"
 #include "chrome/browser/krypton_agent/chat/transcript_assets.h"
-#include "chrome/browser/krypton_agent/page_reader.h"
+#include "chrome/browser/krypton_agent/page_picture.h"
 #include "chrome/browser/page_content_annotations/page_content_screenshot_service_factory.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/ui/navigator/browser_navigator.h"
 #include "chrome/browser/ui/navigator/browser_navigator_params.h"
 #include "chrome/common/chrome_isolated_world_ids.h"
 #include "components/page_content_annotations/content/page_content_screenshot_service.h"
-#include "components/paint_preview/common/mojom/paint_preview_types.mojom.h"
 #include "content/public/browser/krypton_agent_partition.h"
 #include "content/public/browser/navigation_controller.h"
 #include "content/public/browser/navigation_handle.h"
@@ -43,7 +43,6 @@
 #include "content/public/browser/render_widget_host_view.h"
 #include "content/public/browser/site_instance.h"
 #include "content/public/browser/storage_partition_config.h"
-#include "content/public/browser/url_data_source.h"
 #include "content/public/browser/weak_document_ptr.h"
 #include "content/public/browser/web_contents.h"
 #include "content/public/browser/web_contents_observer.h"
@@ -62,7 +61,6 @@
 #include "third_party/blink/public/mojom/devtools/console_message.mojom.h"
 #include "third_party/skia/include/core/SkBitmap.h"
 #include "third_party/skia/include/core/SkColor.h"
-#include "third_party/zlib/google/compression_utils.h"
 #include "ui/gfx/codec/png_codec.h"
 #include "ui/gfx/geometry/rect.h"
 #include "ui/views/controls/webview/webview.h"
@@ -80,12 +78,6 @@ constexpr char kUrl[] = "chrome-untrusted://krypton-agent-chat/";
 // Message and item IDs are the browser's own ("user-3", a 32-digit digest).
 constexpr size_t kMaxIdBytes = 128;
 
-const chat_assets::KitAsset* KitAsset(std::string_view path) {
-  const auto* entry = std::ranges::find(chat_assets::kKitAssets, path,
-                                        &chat_assets::KitAsset::path);
-  return entry == std::end(chat_assets::kKitAssets) ? nullptr : entry;
-}
-
 std::unique_ptr<content::WebContents> CreateIsolatedContents(
     Profile& profile,
     const GURL& url,
@@ -101,10 +93,57 @@ std::unique_ptr<content::WebContents> CreateIsolatedContents(
   return content::WebContents::Create(params);
 }
 
+// Keeps a drawing from flashing in the other theme before it loads its style.
+// The attributes that the drawing has on its own <html> join these.
+// `capture` marks the page that the model gets a picture of.
+// The mark of the tab that shows a drawing.
+constexpr char kDrawingIcon[] =
+    "<link rel='icon' href=\"data:image/svg+xml,"
+    "%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' "
+    "stroke-width='6' stroke-linecap='round'%3E"
+    "%3Cpath stroke='%232a3bff' d='M7 5v14'/%3E"
+    "%3Cpath stroke='%238a4bff' d='m11 13 6 6'/%3E"
+    "%3Cpath stroke='%2324b4ff' d='m9 13 8-8'/%3E%3C/svg%3E\">";
+
+std::string WithColorScheme(std::string html, bool dark, bool capture = false) {
+  html.insert(0, kDrawingIcon);
+  if (capture) {
+    html.insert(0, "<!doctype html><html data-capture>");
+  }
+  html.insert(0, dark ? "<!doctype html><html data-theme='dark'>"
+                        "<meta name='color-scheme' content='dark'>"
+                      : "<!doctype html><html data-theme='light'>"
+                        "<meta name='color-scheme' content='light'>");
+  return html;
+}
+
+// Zero for an unknown time.
+double Milliseconds(base::Time time) {
+  return time.is_null() ? 0 : time.InMillisecondsFSinceUnixEpoch();
+}
+
+mojom::SourceCitationPtr ToMojom(const SourceCitation& source) {
+  return mojom::SourceCitation::New(source.id, source.title, source.site,
+                                    source.display_url, source.favicon_png,
+                                    source.cited);
+}
+
 mojom::TranscriptItemPtr ToMojom(const TranscriptEntry& item) {
-  return mojom::TranscriptItem::New(item.id, item.kind, item.status, item.title,
-                                    item.detail, item.text, item.output,
-                                    item.offset);
+  std::vector<mojom::SourceCitationPtr> pages;
+  for (const auto& page : item.pages) {
+    pages.push_back(ToMojom(page));
+  }
+  return mojom::TranscriptItem::New(
+      item.id, item.kind, item.status, item.title, item.detail, item.text,
+      item.output, item.offset, item.tool, Milliseconds(item.started),
+      Milliseconds(item.ended), std::move(pages));
+}
+
+mojom::TranscriptColorsPtr ToMojom(const std::optional<ChatColors>& colors) {
+  return colors
+             ? mojom::TranscriptColors::New(colors->background, colors->border,
+                                            colors->text, colors->accent)
+             : nullptr;
 }
 
 class DisplayState final : public content::WebContentsUserData<DisplayState>,
@@ -145,9 +184,10 @@ class DisplayState final : public content::WebContentsUserData<DisplayState>,
       return;
     }
     entry->second.finished = true;
-    if (transcript_) {
-      transcript_->Finish(entry->first);
+    if (!working_since_.is_null()) {
+      entry->second.worked = base::Time::Now() - working_since_;
     }
+    SendFinish(entry->first, entry->second);
   }
 
   void SetSources(std::string_view id, std::vector<SourceCitation> sources) {
@@ -155,12 +195,9 @@ class DisplayState final : public content::WebContentsUserData<DisplayState>,
     if (entry == messages_.end() || !entry->second.sources.empty()) {
       return;
     }
-    for (auto& source : sources) {
-      source_locations_.try_emplace(source.id, std::move(source.destination));
-      entry->second.sources.push_back(mojom::SourceCitation::New(
-          std::move(source.id), std::move(source.title), std::move(source.site),
-          std::move(source.display_url), std::move(source.favicon_png),
-          source.cited));
+    for (const auto& source : sources) {
+      entry->second.source_locations.try_emplace(source.id, source.destination);
+      entry->second.sources.push_back(ToMojom(source));
     }
     if (transcript_) {
       transcript_->SetSources(entry->first, mojo::Clone(entry->second.sources));
@@ -172,6 +209,9 @@ class DisplayState final : public content::WebContentsUserData<DisplayState>,
     if (entry == messages_.end() || item.id.empty() ||
         item.id.size() > kMaxIdBytes) {
       return;
+    }
+    for (const auto& page : item.pages) {
+      entry->second.source_locations.try_emplace(page.id, page.destination);
     }
     auto& items = entry->second.items;
     auto existing = std::ranges::find(items, item.id, &TranscriptEntry::id);
@@ -189,31 +229,70 @@ class DisplayState final : public content::WebContentsUserData<DisplayState>,
   }
 
   void SetWorking(bool working) {
-    working_ = working;
+    if (working && !working_since_.is_null()) {
+      return;
+    }
+    working_since_ = working ? base::Time::Now() : base::Time();
     if (transcript_) {
-      transcript_->SetWorking(working_);
+      transcript_->SetWorking(Milliseconds(working_since_));
     }
   }
 
   std::string ShowHtml(std::string_view message_id,
                        std::string html,
                        std::string title,
-                       int width,
-                       int height) {
-    auto id = RegisterIsolatedRender(*web_contents(), std::move(html));
+                       int height,
+                       std::vector<SourceCitation> form_sources,
+                       std::optional<uint32_t> offset) {
+    const auto message = messages_.find(message_id);
+    if (message == messages_.end()) {
+      return {};
+    }
+    auto id = RegisterIsolatedRender(
+        *web_contents(), RenderLibraries::UseBrowser(std::move(html)));
     if (id.empty()) {
       return {};
     }
     auto& render = renders_.emplace_back(
-        Render{std::string(message_id), id, std::move(title), width, height});
+        Render{.message_id = std::string(message_id),
+               .id = id,
+               .title = std::move(title),
+               .height = height,
+               .offset = offset.value_or(static_cast<uint32_t>(
+                   base::UTF8ToUTF16(message->second.text).size()))});
+    render.SetSources(std::move(form_sources));
     SendRender(render);
     return id;
   }
 
-  void SetDark(bool dark) {
-    dark_ = dark;
+  std::string ReplaceHtml(std::string_view render_id,
+                          std::string html,
+                          std::string title,
+                          int height,
+                          std::vector<SourceCitation> form_sources) {
+    const auto render = std::ranges::find(renders_, render_id, &Render::id);
+    if (render == renders_.end()) {
+      return {};
+    }
+    auto id = RegisterIsolatedRender(
+        *web_contents(), RenderLibraries::UseBrowser(std::move(html)));
+    if (id.empty()) {
+      return {};
+    }
+    const auto old = std::exchange(render->id, id);
+    render->title = std::move(title);
+    render->height = height;
+    render->SetSources(std::move(form_sources));
     if (transcript_) {
-      transcript_->SetTheme(dark_);
+      transcript_->ReplaceHtml(old, id, render->title, render->height);
+    }
+    return id;
+  }
+
+  void SetLook(const ChatLook& look) {
+    look_ = look;
+    if (transcript_) {
+      transcript_->SetTheme(look_.dark, ToMojom(look_.colors));
     }
   }
 
@@ -228,7 +307,7 @@ class DisplayState final : public content::WebContentsUserData<DisplayState>,
     }
     transcript_.reset();
     transcript_.Bind(std::move(transcript));
-    SetDark(dark_);
+    SetLook(look_);
     for (const auto& id : order_) {
       const auto& message = messages_.at(id);
       transcript_->Append(id, message.text);
@@ -239,32 +318,31 @@ class DisplayState final : public content::WebContentsUserData<DisplayState>,
         transcript_->SetSources(id, mojo::Clone(message.sources));
       }
       if (message.finished) {
-        transcript_->Finish(id);
+        SendFinish(id, message);
       }
     }
     for (const auto& render : renders_) {
       SendRender(render);
     }
-    transcript_->SetWorking(working_);
+    transcript_->SetWorking(Milliseconds(working_since_));
   }
 
-  void OpenSource(const std::string& source_id) override {
+  void OpenSource(const std::string& request) override {
     if (!IsProductionAgentEnabled() ||
         web_contents()->GetLastCommittedURL().spec() != kUrl) {
       return;
     }
-    const auto source = source_locations_.find(source_id);
     auto* frame = web_contents()->GetPrimaryMainFrame();
     auto* profile =
         Profile::FromBrowserContext(web_contents()->GetBrowserContext());
-    if (source == source_locations_.end() ||
-        !source->second.SchemeIsHTTPOrHTTPS() ||
-        source->second.has_username() || source->second.has_password() ||
-        !frame || !profile->IsRegularProfile() ||
+    const GURL* source = ResolveSource(request);
+    if (!source || !source->SchemeIsHTTPOrHTTPS() ||
+        source->has_username() || source->has_password() ||
+        !frame || !profile || !profile->IsRegularProfile() ||
         !frame->ConsumeTransientUserActivation()) {
       return;
     }
-    NavigateParams params(profile, source->second, ui::PAGE_TRANSITION_LINK);
+    NavigateParams params(profile, *source, ui::PAGE_TRANSITION_LINK);
     params.disposition = WindowOpenDisposition::kNewForegroundTab;
     Navigate(&params);
   }
@@ -318,6 +396,40 @@ class DisplayState final : public content::WebContentsUserData<DisplayState>,
       : content::WebContentsUserData<DisplayState>(*contents),
         content::WebContentsObserver(contents) {}
 
+  const GURL* ResolveSource(std::string_view request) const {
+    const auto slash = request.find('/');
+    if (slash == std::string_view::npos) {
+      return nullptr;
+    }
+    const auto id = request.substr(0, slash);
+    const auto message = messages_.find(id);
+    if (message != messages_.end()) {
+      const auto& locations = message->second.source_locations;
+      const auto source = locations.find(request.substr(slash + 1));
+      return source == locations.end() ? nullptr : &source->second;
+    }
+    const auto render = std::ranges::find(renders_, id, &Render::id);
+    if (render == renders_.end()) {
+      return nullptr;
+    }
+    const auto source = render->sources.find(request.substr(slash + 1));
+    if (source == render->sources.end()) {
+      return nullptr;
+    }
+    auto* primary = web_contents()->GetPrimaryMainFrame();
+    if (!primary) {
+      return nullptr;
+    }
+    const GURL url(base::StrCat({kAgentRenderOrigin, id}));
+    bool active = false;
+    primary->ForEachRenderFrameHost([&](content::RenderFrameHost* frame) {
+      active |= frame->GetParent() == primary &&
+                frame->GetLastCommittedURL() == url &&
+                frame->HasTransientUserActivation();
+    });
+    return active ? &source->second : nullptr;
+  }
+
   bool AllowRenderRequest(std::string_view id) {
     auto* frame = web_contents()->GetPrimaryMainFrame();
     return IsProductionAgentEnabled() && frame &&
@@ -355,21 +467,39 @@ class DisplayState final : public content::WebContentsUserData<DisplayState>,
   struct Message {
     std::string text;
     bool finished = false;
+    // How long the answer took, where this window saw it.
+    base::TimeDelta worked;
     std::vector<mojom::SourceCitationPtr> sources;
+    // By the source's ID, which another message can use for another page.
+    base::flat_map<std::string, GURL> source_locations;
     std::vector<TranscriptEntry> items;
   };
   struct Render {
     std::string message_id;
     std::string id;
     std::string title;
-    int width;
     int height;
+    uint32_t offset;
+    base::flat_map<std::string, GURL> sources;
+
+    void SetSources(std::vector<SourceCitation> links) {
+      sources.clear();
+      for (auto& link : links) {
+        sources.try_emplace(std::move(link.id), std::move(link.destination));
+      }
+    }
   };
+
+  void SendFinish(const std::string& id, const Message& message) {
+    if (transcript_) {
+      transcript_->Finish(id, message.worked.InMillisecondsF());
+    }
+  }
 
   void SendRender(const Render& render) {
     if (transcript_) {
       transcript_->ShowHtml(render.message_id, render.id, render.title,
-                            render.width, render.height);
+                            render.height, render.offset);
     }
   }
 
@@ -377,109 +507,17 @@ class DisplayState final : public content::WebContentsUserData<DisplayState>,
   mojo::Receiver<mojom::TranscriptConnection> receiver_{this};
   mojo::Remote<mojom::Transcript> transcript_;
   base::flat_map<std::string, Message> messages_;
-  base::flat_map<std::string, GURL> source_locations_;
   std::vector<std::string> order_;
   std::vector<Render> renders_;
   base::RepeatingCallback<void(std::string)> suggest_prompt_;
-  bool dark_ = false;
-  bool working_ = false;
+  ChatLook look_;
+  // Null while no answer runs.
+  base::Time working_since_;
 
   WEB_CONTENTS_USER_DATA_KEY_DECL();
 };
 
 WEB_CONTENTS_USER_DATA_KEY_IMPL(DisplayState);
-
-class RenderSource final : public content::URLDataSource {
- public:
-  std::string GetSource() override { return kAgentRenderOrigin; }
-  std::string GetMimeType(const GURL& url) override {
-    const auto path = URLToRequestPath(url);
-    if (!path.starts_with("kit/")) {
-      return "text/html";
-    }
-    if (path.ends_with(".css")) {
-      return "text/css";
-    }
-    if (path.ends_with(".js") || path.ends_with(".mjs")) {
-      return "application/javascript";
-    }
-    return "text/plain";
-  }
-  bool ShouldServeMimeTypeAsContentTypeHeader() override { return true; }
-  std::string GetAccessControlAllowOriginForOrigin(
-      const std::string& origin) override {
-    // Module imports from the sandbox have an opaque origin. Only kit assets
-    // can be requested as subresources under the render's CSP.
-    return origin == "null" ? "*" : "";
-  }
-  bool AllowCaching() override { return false; }
-  bool ShouldReplaceExistingSource() override { return false; }
-  bool ShouldDenyXFrameOptions() override { return false; }
-
-  void StartDataRequest(const GURL& url,
-                        const content::WebContents::Getter& getter,
-                        GotDataCallback callback) override {
-    auto* contents = getter.Run();
-    auto* frame = contents ? contents->GetPrimaryMainFrame() : nullptr;
-    if (!frame || !IsProductionAgentEnabled() ||
-        !content::IsKryptonAgentPartition(frame->GetStoragePartition())) {
-      std::move(callback).Run(nullptr);
-      return;
-    }
-    const auto path = URLToRequestPath(url);
-    if (!url.has_query() && !url.has_ref()) {
-      if (const auto* asset = KitAsset(path)) {
-        auto& body = kit_cache_[path];
-        if (!body) {
-          std::string decoded;
-          if (compression::GzipUncompress(asset->gzip, &decoded)) {
-            body = base::MakeRefCounted<base::RefCountedString>(
-                std::move(decoded));
-          }
-        }
-        std::move(callback).Run(body);
-        return;
-      }
-    }
-    const auto* html = contents ? FindIsolatedRender(*contents, url) : nullptr;
-    scoped_refptr<base::RefCountedString> body;
-    if (html) {
-      body = base::MakeRefCounted<base::RefCountedString>(*html);
-    }
-    std::move(callback).Run(std::move(body));
-  }
-
-  std::string GetContentSecurityPolicy(
-      network::mojom::CSPDirectiveName directive) override {
-    using Directive = network::mojom::CSPDirectiveName;
-    switch (directive) {
-      case Directive::DefaultSrc:
-        return "default-src 'none'; sandbox allow-scripts; "
-               "frame-ancestors chrome-untrusted://krypton-agent-chat;";
-      case Directive::ScriptSrc:
-        return "script-src 'unsafe-inline' "
-               "chrome-untrusted://krypton-agent-render/kit/;";
-      case Directive::StyleSrc:
-        return "style-src 'unsafe-inline' "
-               "chrome-untrusted://krypton-agent-render/kit/;";
-      case Directive::ImgSrc:
-        return "img-src data: blob: "
-               "chrome-untrusted://krypton-agent-render/kit/;";
-      case Directive::FontSrc:
-        return "font-src data: blob: "
-               "chrome-untrusted://krypton-agent-render/kit/;";
-      case Directive::FormAction:
-        return "form-action 'none';";
-      case Directive::BaseURI:
-        return "base-uri 'none';";
-      default:
-        return {};
-    }
-  }
-
- private:
-  base::flat_map<std::string, scoped_refptr<base::RefCountedString>> kit_cache_;
-};
 
 class ChatUI final : public ui::UntrustedWebUIController {
  public:
@@ -492,20 +530,15 @@ class ChatUI final : public ui::UntrustedWebUIController {
         base::BindRepeating(
             [](const std::string& path,
                content::WebUIDataSource::GotDataCallback reply) {
-              std::string_view body;
-              if (path.empty()) {
-                body = chat_assets::kTranscriptHtml;
-              } else if (path == "transcript.css") {
-                body = chat_assets::kTranscriptCss;
-              } else if (path == "transcript.js") {
-                body = chat_assets::kTranscriptJs;
-              } else if (path == "transcript.mojom-webui.js") {
-                body = chat_assets::kTranscriptMojo;
-              }
+              const auto* asset = std::ranges::find(
+                  chat_assets::kPageAssets,
+                  path.empty() ? std::string_view("transcript.html") : path,
+                  &chat_assets::PageAsset::path);
               std::move(reply).Run(
-                  body.empty() ? nullptr
-                               : base::MakeRefCounted<base::RefCountedString>(
-                                     std::string(body)));
+                  asset == std::end(chat_assets::kPageAssets)
+                      ? nullptr
+                      : base::MakeRefCounted<base::RefCountedString>(
+                            std::string(asset->body)));
             }));
     using Directive = network::mojom::CSPDirectiveName;
     source->OverrideContentSecurityPolicy(Directive::DefaultSrc,
@@ -574,15 +607,6 @@ void RegisterChat() {
 
 }  // namespace
 
-std::optional<std::string> GetHtmlGuide(std::string_view topic) {
-  const auto* asset = KitAsset(base::StrCat({"kit/1/guides/", topic, ".md"}));
-  std::string guide;
-  if (!asset || !compression::GzipUncompress(asset->gzip, &guide)) {
-    return std::nullopt;
-  }
-  return guide;
-}
-
 class HtmlPreview final : public content::WebContentsObserver {
  public:
   HtmlPreview(Profile& profile,
@@ -597,21 +621,22 @@ class HtmlPreview final : public content::WebContentsObserver {
       return;
     }
     RegisterChat();
-    content::URLDataSource::Add(&profile, std::make_unique<RenderSource>());
+    AddRenderSource(profile);
     contents_ = CreateIsolatedContents(profile, GURL(kAgentRenderOrigin),
                                        /*paint_while_hidden=*/true);
     Observe(contents_.get());
     contents_->Resize(gfx::Rect(width_, kCaptureHeight));
-    html.insert(
-        0, dark ? "<!doctype html><meta name='color-scheme' content='dark'>"
-                : "<!doctype html><meta name='color-scheme' content='light'>");
-    const auto id = RegisterIsolatedRender(*contents_, std::move(html),
-                                           /*full_view=*/true);
+    const auto id = RegisterIsolatedRender(
+        *contents_,
+        RenderLibraries::UseBrowser(
+            WithColorScheme(std::move(html), dark, /*capture=*/true)),
+        /*full_view=*/true);
     render_url_ = GURL(base::StrCat({kAgentRenderOrigin, "view/", id}));
     capture_ = web_contents()->IncrementCapturerCount(
         gfx::Size(width_, kCaptureHeight), /*stay_hidden=*/false,
         /*stay_awake=*/false, /*is_activity=*/false);
-    timeout_.Start(FROM_HERE, base::Seconds(8),
+    // A library can take a while the first time.
+    timeout_.Start(FROM_HERE, base::Seconds(20),
                    base::BindOnce(&HtmlPreview::Fail,
                                   weak_factory_.GetWeakPtr(), "timeout"));
     web_contents()->GetController().LoadURLWithParams(
@@ -687,7 +712,12 @@ class HtmlPreview final : public content::WebContentsObserver {
           ISOLATED_WORLD_ID_CHROME_INTERNAL);
       return;
     }
+    // Parts that still arrive would be missing in the picture. Endless
+    // animations have no end to go to.
     frame->ExecuteJavaScriptInIsolatedWorld(
+        u"for (const a of document.getAnimations()) {"
+        u"  if (a.effect?.getComputedTiming().endTime !== Infinity) a.finish();"
+        u"}"
         u"Math.ceil(Math.max(document.body?.getBoundingClientRect().bottom ?? "
         u"0,"
         u" document.documentElement.scrollHeight > innerHeight"
@@ -734,8 +764,8 @@ class HtmlPreview final : public content::WebContentsObserver {
     if (!reply_) {
       return;
     }
-    if (!document_.AsRenderFrameHostIfValid() ||
-        !web_contents()->GetRenderWidgetHostView()) {
+    const auto* view = web_contents()->GetRenderWidgetHostView();
+    if (!document_.AsRenderFrameHostIfValid() || !view) {
       Fail("no_view");
       return;
     }
@@ -748,16 +778,9 @@ class HtmlPreview final : public content::WebContentsObserver {
     }
     const int height = std::max(kMinHtmlHeight, result.GetIfInt().value_or(0));
     const int captured = std::min(height, kCaptureHeight);
-    constexpr auto kScrollOffset =
-        paint_preview::mojom::ClipCoordOverride::kScrollOffset;
     service->RequestScreenshot(
         web_contents(),
-        {.clip_rect = gfx::Rect(width_, captured),
-         .scale_factor = 1.0,
-         .clip_x_coord_override = kScrollOffset,
-         .clip_y_coord_override = kScrollOffset,
-         .redaction_params = {},
-         .max_per_capture_bytes = kMaxPaintPreviewRecordingBytes},
+        PictureOf(gfx::Rect(width_, captured), *view, /*whole_page=*/false),
         base::BindOnce(&HtmlPreview::Encode, weak_factory_.GetWeakPtr(), height,
                        captured));
   }
@@ -840,7 +863,7 @@ std::unique_ptr<ChatCard> ChatCard::Create(Profile& profile,
     return nullptr;
   }
   RegisterChat();
-  content::URLDataSource::Add(&profile, std::make_unique<RenderSource>());
+  AddRenderSource(profile);
   const GURL url(kUrl);
   auto contents = CreateIsolatedContents(profile, url);
   contents->SetPageBaseBackgroundColor(SK_ColorTRANSPARENT);
@@ -930,9 +953,16 @@ void ChatCard::SetWorking(bool working) {
   DisplayState::FromWebContents(contents_.get())->SetWorking(working);
 }
 
-void ChatCard::SetDark(bool dark) {
-  dark_ = dark;
-  DisplayState::FromWebContents(contents_.get())->SetDark(dark);
+void ChatCard::SetLook(const ChatLook& look) {
+  if (look_ == look) {
+    return;
+  }
+  look_ = look;
+  DisplayState::FromWebContents(contents_.get())->SetLook(look);
+}
+
+void ChatCard::SetLinkHandler(IsolatedLinkHandler on_link) {
+  SetIsolatedLinkHandler(*contents_, std::move(on_link));
 }
 
 void ChatCard::SetPromptSuggestionHandler(
@@ -944,13 +974,22 @@ void ChatCard::SetPromptSuggestionHandler(
 std::string ChatCard::ShowHtml(std::string_view message_id,
                                std::string html,
                                std::string title,
-                               int width,
-                               int height) {
-  html.insert(
-      0, dark_ ? "<!doctype html><meta name='color-scheme' content='dark'>"
-               : "<!doctype html><meta name='color-scheme' content='light'>");
+                               int height,
+                               std::vector<SourceCitation> form_sources,
+                               std::optional<uint32_t> offset) {
   return DisplayState::FromWebContents(contents_.get())
-      ->ShowHtml(message_id, std::move(html), std::move(title), width, height);
+      ->ShowHtml(message_id, WithColorScheme(std::move(html), look_.dark),
+                 std::move(title), height, std::move(form_sources), offset);
+}
+
+std::string ChatCard::ReplaceHtml(std::string_view render_id,
+                                  std::string html,
+                                  std::string title,
+                                  int height,
+                                  std::vector<SourceCitation> form_sources) {
+  return DisplayState::FromWebContents(contents_.get())
+      ->ReplaceHtml(render_id, WithColorScheme(std::move(html), look_.dark),
+                    std::move(title), height, std::move(form_sources));
 }
 
 void ChatCard::PreviewHtml(std::string html,

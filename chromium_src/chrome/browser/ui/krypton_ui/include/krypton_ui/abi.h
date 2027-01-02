@@ -351,7 +351,9 @@ enum KrTabFlags {
   KR_TAB_SLEEPING = 1u << 9,  /* discarded or not loaded; do not wake preview */
   KR_TAB_AGENT_WORKING = 1u << 10, /* active agent task bound to this tab */
   KR_TAB_AWAY_FROM_PIN = 1u
-      << 11 /* pinned tab navigated away from its pinned page */
+      << 11, /* pinned tab navigated away from its pinned page */
+  /* Krypton's own new tab page. The module draws it over the page area. */
+  KR_TAB_START_PAGE = 1u << 12
 };
 
 typedef struct KrTab {
@@ -597,7 +599,10 @@ enum KrAppearanceFlags {
   /* Set by the host when this installation supports custom app icons. */
   KR_APPEARANCE_BROWSER_ICON_AVAILABLE = 1u << 12,
   /* Render shortcut labels as symbols; zero uses Windows text. */
-  KR_APPEARANCE_SHORTCUT_SYMBOLS = 1u << 13
+  KR_APPEARANCE_SHORTCUT_SYMBOLS = 1u << 13,
+  /* Bits 14 to 18 are choices of the interface that the host only keeps. */
+  /* A New Tab Page is the browser's standard one; zero shows Krypton's own. */
+  KR_APPEARANCE_STANDARD_NEW_TAB_PAGE = 1u << 19
 };
 /* Chrome icon set. Records without icon_pack mean FLUENT. */
 enum KrIconPack {
@@ -1162,7 +1167,9 @@ enum KrSuggestionFlags {
   KR_SUGGESTION_TAB_SWITCH = 1u << 4,
   /* Accepting it finishes the text, as a suggested "!w" does. The field stays
    * open. Sent only while KR_ADDRESS_SHOWS_KEYWORDS is set. */
-  KR_SUGGESTION_COMPLETES = 1u << 5
+  KR_SUGGESTION_COMPLETES = 1u << 5,
+  /* While this row is selected, Tab starts a search on its site. */
+  KR_SUGGESTION_TAB_SEARCHES_SITE = 1u << 6
 };
 
 enum KrSuggestionTextStyle {
@@ -1203,7 +1210,10 @@ enum KrAddressFlags {
    * host leaves the field alone while a keyword is in use. */
   KR_ADDRESS_SHOWS_KEYWORDS = 1u << 3,
   /* The field shows a keyword now, so text holds only the words after it. */
-  KR_ADDRESS_KEYWORD = 1u << 4
+  KR_ADDRESS_KEYWORD = 1u << 4,
+  /* The field is a chat with the assistant. The state counts as closed then,
+   * without text: what the user writes stays in the module until ASK. */
+  KR_ADDRESS_CHAT = 1u << 5
 };
 typedef struct KrAddressState {
   size_t struct_size;
@@ -1301,7 +1311,8 @@ enum KrSettingsSection {
   KR_SETTINGS_LINKS = 11,
   KR_SETTINGS_BROWSER_ICON = 12,
   KR_SETTINGS_CONTAINERS = 13,
-  KR_SETTINGS_SYNC = 14
+  KR_SETTINGS_SYNC = 14,
+  KR_SETTINGS_AI = 15
 };
 
 /* Native settings: fixed semantic capabilities, never arbitrary pref names.
@@ -1321,7 +1332,8 @@ enum KrSettingsControl {
   KR_SETTINGS_INBOX_PREVIEWS = 9,
   KR_SETTINGS_LEGACY_INTERFACE = 10,
   KR_SETTINGS_KRYPTON_SERVICES = 11,
-  KR_SETTINGS_BANGS = 12
+  KR_SETTINGS_BANGS = 12,
+  KR_SETTINGS_NEW_TAB_START = 13
 };
 enum KrBrowserSetting {
   KR_SETTING_STARTUP,
@@ -1331,7 +1343,14 @@ enum KrBrowserSetting {
   KR_SETTING_INBOX_PREVIEWS = 4,  /* 0 off, 1 on */
   KR_SETTING_LEGACY_INTERFACE = 5, /* 0 off, 1 on; applies at the next start */
   KR_SETTING_KRYPTON_SERVICES = 6, /* 0 off, 1 on */
-  KR_SETTING_BANGS = 7             /* 0 off, 1 on */
+  KR_SETTING_BANGS = 7,            /* 0 off, 1 on */
+  KR_SETTING_NEW_TAB_START = 8     /* KrNewTabStart */
+};
+/* What the search bar of a new tab starts with. */
+enum KrNewTabStart {
+  KR_NEW_TAB_SEARCH = 0,
+  KR_NEW_TAB_CHAT = 1,
+  KR_NEW_TAB_LAST_USED = 2
 };
 enum KrSettingsAction {
   KR_SETTINGS_ACTION_MAKE_DEFAULT,
@@ -1384,6 +1403,9 @@ typedef struct KrSettingsSnapshot {
    * bangs and sync off too, and keeps what the user chose for them. */
   bool krypton_services;
   bool bangs; /* the user's choice, also while the services are off */
+  /* Optional, valid with its bit in controls, which is set while the
+   * assistant is on. */
+  uint32_t new_tab_start; /* KrNewTabStart */
 } KrSettingsSnapshot;
 typedef struct KrSettingsEdit {
   uint32_t struct_size;
@@ -2371,8 +2393,28 @@ enum KrAgentStateFlags {
   KR_AGENT_TRANSCRIPT = 1u << 2,       /* a transcript is ready to place */
   KR_AGENT_SAVED_TRANSCRIPT = 1u << 3, /* it shows a saved, read-only session */
   KR_AGENT_COMPONENT_UPDATE = 1u << 4, /* "Update AI component" applies */
-  KR_AGENT_COMPONENT_VERIFYING = 1u << 5
+  KR_AGENT_COMPONENT_VERIFYING = 1u << 5,
+  KR_AGENT_SUGGESTS_PROMPTS = 1u << 6,   /* offers what to ask next */
+  KR_AGENT_SUGGESTS_HAND_OVER = 1u << 7, /* may offer a hand-over by itself */
+  KR_AGENT_ACCEPTS_PROGRAMS = 1u << 8,   /* programs can ask to connect */
+  /* The next new tab starts with a chat. It follows KR_SETTING_NEW_TAB_START,
+   * and KR_ADDRESS_CHAT where that is the last used one. */
+  KR_AGENT_NEW_TAB_CHAT = 1u << 9
 };
+/* When answers come with cards, drawings and pictures. */
+typedef enum KrAgentVisualAnswers {
+  KR_AGENT_VISUALS_AUTOMATIC = 0,
+  KR_AGENT_VISUALS_ON_REQUEST = 1,
+  KR_AGENT_VISUALS_OFF = 2
+} KrAgentVisualAnswers;
+/* How much a chat may do before it asks. The host enforces it at every step. */
+typedef enum KrAgentPermissionLevel {
+  KR_AGENT_PERMISSION_UNAVAILABLE = 0, /* the host has no levels */
+  KR_AGENT_PERMISSION_READ_ONLY = 1,
+  KR_AGENT_PERMISSION_ASK_FIRST = 2,
+  KR_AGENT_PERMISSION_AUTO = 3, /* asks before what can't be undone */
+  KR_AGENT_PERMISSION_FULL_ACCESS = 4
+} KrAgentPermissionLevel;
 /* Light and dark follow the window theme sent through set_window_theme. */
 typedef struct KrAgentState {
   size_t struct_size;
@@ -2393,6 +2435,22 @@ typedef struct KrAgentState {
   KrStr user_content_warning;
   uint32_t navigation_permission; /* KrAgentNavigationPermission */
   KrTabId context_tab;            /* tab attached to the next message, or 0 */
+  /* Appended: the user's last choice in this profile, for the next chat. No
+   * provider means that nothing was chosen yet. */
+  KrAgentProviderId next_provider;
+  KrStr next_model;
+  KrStr next_reasoning;    /* a KrAgentChoice id; empty for the default */
+  uint32_t visual_answers;   /* KrAgentVisualAnswers */
+  uint32_t permission_level; /* KrAgentPermissionLevel */
+  KrTabId chat_tab; /* the new tab page that the chat fills, or 0 */
+  /* Appended: the width that the user gave the chat beside a page, in DIPs, or
+   * 0 for the interface's own. */
+  uint32_t chat_width;
+  /* Appended: what the user's search engine suggests for the text of a chat
+   * field, and that text. See SUGGEST_SEARCHES. */
+  KrStr search_text;
+  const KrStr* searches;
+  size_t search_count;
 } KrAgentState;
 
 typedef enum KrAgentProviderTier {
@@ -2408,6 +2466,23 @@ enum KrAgentProviderFlags {
   KR_AGENT_PROVIDER_CONSENTED = 1u << 5,  /* one-time consent recorded */
   KR_AGENT_PROVIDER_DEFAULT = 1u << 6
 };
+/* How far connecting a provider is. The records and the question that waits
+ * for it stay as they are, whatever comes of it. */
+typedef enum KrAgentSetup {
+  KR_AGENT_SETUP_NONE = 0,
+  KR_AGENT_SETUP_DOWNLOADING = 1, /* setup_progress */
+  KR_AGENT_SETUP_UNPACKING = 2,
+  KR_AGENT_SETUP_SIGNING_IN = 3, /* the user signs in, in a tab */
+  KR_AGENT_SETUP_FAILED = 4      /* setup_error */
+} KrAgentSetup;
+typedef enum KrAgentSetupError {
+  KR_AGENT_SETUP_ERROR_OTHER = 0,
+  KR_AGENT_SETUP_ERROR_OFFLINE = 1,
+  KR_AGENT_SETUP_ERROR_NO_SPACE = 2,
+  KR_AGENT_SETUP_ERROR_NOT_VERIFIED = 3, /* not what the provider published */
+  KR_AGENT_SETUP_ERROR_TIMED_OUT = 4,
+  KR_AGENT_SETUP_ERROR_NOT_ELIGIBLE = 5 /* the account can't be used here */
+} KrAgentSetupError;
 /* One level of a model's reasoning control (T3's reasoning option). */
 typedef struct KrAgentChoice {
   size_t struct_size;
@@ -2425,6 +2500,8 @@ typedef struct KrAgentModel {
   const KrAgentChoice* reasoning;
   size_t reasoning_count;
   size_t reasoning_size;
+  /* Appended: the user keeps it among the favourites. */
+  bool is_favorite;
 } KrAgentModel;
 /* One T3 provider instance. A restricted instance, or one with provider-side
  * web access, needs SET_CONSENT before its first START. */
@@ -2443,14 +2520,47 @@ typedef struct KrAgentProvider {
   /* Appended: the provider's mark as T3 names it ("claude", "openai",
    * "opencode", "cursor", "acp"); empty for none. */
   KrStr icon;
+  /* Appended. CONNECT first downloads download_bytes when that isn't zero. */
+  uint64_t download_bytes;
+  uint32_t setup;         /* KrAgentSetup */
+  int32_t setup_progress; /* 0-100 while downloading, otherwise -1 */
+  uint32_t setup_error;   /* KrAgentSetupError, valid while FAILED */
+  uint32_t reserved;
 } KrAgentProvider;
+
+/* A question to ask next. After an answer they come from a small model, so
+ * they can repeat what a page said: one that is sent carries
+ * KR_AGENT_START_SUGGESTED. */
+typedef enum KrAgentVisual {
+  KR_AGENT_VISUAL_NONE = 0,
+  KR_AGENT_VISUAL_STUDY_CARDS = 1,
+  KR_AGENT_VISUAL_QUIZ = 2,
+  KR_AGENT_VISUAL_TIMELINE = 3,
+  KR_AGENT_VISUAL_COMPARE = 4,
+  KR_AGENT_VISUAL_STEPS = 5,
+  KR_AGENT_VISUAL_GALLERY = 6,
+  KR_AGENT_VISUAL_CHART = 7,
+  KR_AGENT_VISUAL_DRAWING = 8,
+  KR_AGENT_VISUAL_DIAGRAM = 9,
+  KR_AGENT_VISUAL_FACTS = 10,
+  KR_AGENT_VISUAL_WEATHER = 11
+} KrAgentVisual;
+typedef struct KrAgentSuggestion {
+  size_t struct_size;
+  uint32_t visual; /* KrAgentVisual: what the answer would show */
+  uint32_t reserved;
+  KrStr text; /* sent word for word */
+} KrAgentSuggestion;
 
 typedef enum KrAgentRequestKind {
   KR_AGENT_REQUEST_ACTION = 0,        /* confirm an action on the page */
   KR_AGENT_REQUEST_NAVIGATION = 1,    /* open a site that is not allowed yet */
   KR_AGENT_REQUEST_HANDOFF = 2,       /* the agent hands control to the user */
   KR_AGENT_REQUEST_FIRST_CONTEXT = 3, /* preview what the first turn shares */
-  KR_AGENT_REQUEST_SIGN_IN = 4        /* read a site with the user signed in */
+  KR_AGENT_REQUEST_SIGN_IN = 4,       /* read a site with the user signed in */
+  /* A program on this computer asks to use the browser. `target` is its full
+   * path and `preview` the short code that it shows too. */
+  KR_AGENT_REQUEST_CONNECT = 5
 } KrAgentRequestKind;
 enum KrAgentRequestFlags {
   KR_AGENT_REQUEST_USER_CONTENT = 1u << 0, /* the site has user content */
@@ -2461,7 +2571,9 @@ enum KrAgentRequestFlags {
 typedef enum KrAgentDecision {
   KR_AGENT_DENY = 0,              /* also "Stop" for a handoff */
   KR_AGENT_ALLOW_ONCE = 1,        /* also "Continue" for a handoff */
-  KR_AGENT_ALWAYS_ALLOW_SITE = 2, /* persistent navigation allowlist */
+  /* Adds the site to the list of allowed ones. For a CONNECT request: the
+   * program may use the browser from now on. */
+  KR_AGENT_ALWAYS_ALLOW_SITE = 2,
   KR_AGENT_ALLOW_SITE_IN_CHAT =
       3 /* sign-in grant for this site and chat only */
 } KrAgentDecision;
@@ -2475,6 +2587,9 @@ typedef struct KrAgentRequest {
   KrStr detail;
   KrStr target;  /* URL or origin, when the request has one */
   KrStr preview; /* FIRST_CONTEXT: the filtered context to be shared */
+  /* Appended. The program that asks, by its KrAgentConnection or, before it
+   * has one, by the ID that it gets. Zero for the shown chat. */
+  KrAgentRecordId connection;
 } KrAgentRequest;
 
 typedef enum KrAgentActivityState {
@@ -2571,17 +2686,48 @@ typedef enum KrAgentCommandKind {
   KR_AGENT_COMMAND_ADD_SITE = 22,     /* text; flags KrAgentSiteFlags */
   KR_AGENT_COMMAND_REMOVE_SITE = 23,  /* id */
   /* value 1: the full-page New Tab chat, with no page beside it; 0: docked
-     beside the active page. Sent while visible, on open and on each change. */
+     beside the active page. Sent while visible, on open and on each change. A
+     module with set_agent_suggestions sends it only when the user moves the
+     chat: into a tab of its own, which chat_tab then names, or out of it. */
   KR_AGENT_COMMAND_SET_SURFACE = 24,
   KR_AGENT_COMMAND_SET_NAVIGATION_PERMISSION = 25, /* value: permission */
-  KR_AGENT_COMMAND_SET_CONTEXT_TAB = 26 /* id: browser tab id, or 0 to clear */
+  KR_AGENT_COMMAND_SET_CONTEXT_TAB = 26, /* id: browser tab id, or 0 to clear */
+  /* A new chat with a question from the search bar: provider, model,
+     reasoning, text, flags, context_tabs. It fills the active tab where that is
+     a new tab page, and stands beside the page otherwise. */
+  KR_AGENT_COMMAND_ASK = 27,
+  /* The user opened a chat field, and a question may follow. Nothing of it is
+     known yet. */
+  KR_AGENT_COMMAND_PREPARE = 28,
+  /* provider: download what it needs, let the user sign in and record the
+     consent. Its record shows how far that is. */
+  KR_AGENT_COMMAND_CONNECT = 29,
+  KR_AGENT_COMMAND_CANCEL_CONNECT = 30,     /* provider */
+  KR_AGENT_COMMAND_SET_NEXT_MODEL = 31,     /* provider, model, reasoning */
+  KR_AGENT_COMMAND_SET_VISUAL_ANSWERS = 32, /* value: KrAgentVisualAnswers */
+  KR_AGENT_COMMAND_SET_PROMPT_SUGGESTIONS = 33,    /* value 1 on, 0 off */
+  KR_AGENT_COMMAND_SET_HAND_OVER_SUGGESTIONS = 34, /* value 1 on, 0 off */
+  KR_AGENT_COMMAND_SET_PROGRAM_ACCESS = 35,        /* value 1 on, 0 off */
+  KR_AGENT_COMMAND_SET_PERMISSION_LEVEL = 36, /* value: KrAgentPermissionLevel */
+  /* provider, model, value 1 keep, 0 forget */
+  KR_AGENT_COMMAND_SET_FAVORITE_MODEL = 37,
+  /* value: KrAgentState.chat_width, which the profile remembers */
+  KR_AGENT_COMMAND_SET_CHAT_WIDTH = 38,
+  /* text: what stands in a chat field, or nothing when it's empty or closed.
+     The answer comes in KrAgentState.searches, where the user lets the search
+     engine suggest. */
+  KR_AGENT_COMMAND_SUGGEST_SEARCHES = 39
 } KrAgentCommandKind;
 enum KrAgentStartFlags {
   KR_AGENT_START_ALLOW_ACTIONS = 1u << 0,
   KR_AGENT_START_ALLOW_RESEARCH = 1u << 1,
   KR_AGENT_START_ALLOW_TAB_LIST = 1u << 2,
   KR_AGENT_START_ALLOW_ORGANIZE = 1u << 3,
-  KR_AGENT_START_ALLOW_HISTORY = 1u << 4
+  KR_AGENT_START_ALLOW_HISTORY = 1u << 4,
+  /* ASK, SEND: the text is a KrAgentSuggestion, not the user's own words. */
+  KR_AGENT_START_SUGGESTED = 1u << 5,
+  /* ASK: the bar was opened for a new tab, which the chat fills. */
+  KR_AGENT_START_IN_NEW_TAB = 1u << 6
 };
 /* Only from explicit user input. ADD_SITE sets KR_AGENT_SITE_USER_CONTENT
  * after the module showed the user-content warning. */
@@ -2602,6 +2748,10 @@ typedef struct KrAgentCommand {
    * reasoning control; empty uses the model's default (SEND keeps the
    * session's). */
   KrStr reasoning;
+  /* Appended. ASK, START, SEND and RESUME_SESSION: the tabs that come along.
+   * Without any, START, SEND and RESUME_SESSION take KrAgentState.context_tab. */
+  const KrTabId* context_tabs;
+  size_t context_tab_count;
 } KrAgentCommand;
 
 #ifdef __cplusplus
@@ -2609,6 +2759,153 @@ typedef struct KrAgentCommand {
 #endif
 
 #endif /* KRYPTON_UI_ABI_AGENT_H_ */
+
+/* abi/agent_look.h */
+#ifndef KRYPTON_UI_ABI_AGENT_LOOK_H_
+#define KRYPTON_UI_ABI_AGENT_LOOK_H_
+
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+enum KrAgentLookFlags { KR_AGENT_LOOK_DARK = 1u << 0 };
+
+/* The colors of the chat around its transcript, which the host draws. They are
+ * opaque. */
+typedef struct KrAgentLook {
+  size_t struct_size;
+  uint32_t flags; /* KrAgentLookFlags */
+  KrColor background;
+  KrColor border; /* of cards */
+  KrColor text;
+  KrColor accent;
+  KrColor accent_text;
+} KrAgentLook;
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
+
+#endif /* KRYPTON_UI_ABI_AGENT_LOOK_H_ */
+
+/* abi/agent_programs.h */
+#ifndef KRYPTON_UI_ABI_AGENT_PROGRAMS_H_
+#define KRYPTON_UI_ABI_AGENT_PROGRAMS_H_
+
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* The user's own agent programs. One can take a chat's task over, in its own
+ * window and with its normal rights on this computer, and drive the browser
+ * from there. It starts only after START, which needs a click on the card. */
+enum KrAgentProgramFlags {
+  /* Krypton's tools are in the program's own settings. */
+  KR_AGENT_PROGRAM_HAS_TOOLS = 1u << 0,
+  /* ADD_TOOLS can put them there. */
+  KR_AGENT_PROGRAM_TAKES_TOOLS = 1u << 1,
+  /* It connects without a question, with `access`. */
+  KR_AGENT_PROGRAM_ALLOWED = 1u << 2,
+  KR_AGENT_PROGRAM_CHANGING = 1u << 3, /* ADD_TOOLS or REMOVE_TOOLS runs */
+  KR_AGENT_PROGRAM_CHANGE_FAILED = 1u << 4
+};
+typedef struct KrAgentProgram {
+  size_t struct_size;
+  KrAgentRecordId id;
+  KrStr name;
+  KrStr icon; /* a mark as in KrAgentProvider; empty for none */
+  KrStr path; /* what the browser starts, in full */
+  /* Appended. Only in set_agent_programs. */
+  uint32_t flags;  /* KrAgentProgramFlags */
+  uint32_t access; /* KrAgentProgramAccess, while ALLOWED */
+  KrStr signer;    /* who signed it; empty for nobody */
+} KrAgentProgram;
+
+enum KrAgentHandOverFlags {
+  /* The browser offers it by itself, and `reason` says why. */
+  KR_AGENT_HAND_OVER_SUGGESTED = 1u << 0,
+  KR_AGENT_HAND_OVER_STARTING = 1u << 1,
+  KR_AGENT_HAND_OVER_FAILED = 1u << 2 /* the program didn't start */
+};
+/* The card in the shown chat. */
+typedef struct KrAgentHandOver {
+  size_t struct_size;
+  KrAgentRecordId id;
+  uint32_t flags; /* KrAgentHandOverFlags */
+  uint32_t reserved;
+  KrAgentRecordId program; /* the one to select first */
+  KrStr reason;
+  KrStr task;   /* what the program gets, word for word; the user can edit it */
+  KrStr folder; /* where it works, in full */
+  /* Elements are program_size bytes apart. None means that no such program is
+   * installed. */
+  const KrAgentProgram* programs;
+  size_t program_count;
+  size_t program_size;
+} KrAgentHandOver;
+
+typedef enum KrAgentProgramAccess {
+  KR_AGENT_PROGRAM_READS = 0, /* the tabs of the chat */
+  /* Controls the browser by itself, and asks before it sends, buys, deletes,
+   * uploads or signs in. */
+  KR_AGENT_PROGRAM_ACTS = 1,
+  /* Controls the browser, and asks before each new site and tab too. */
+  KR_AGENT_PROGRAM_ASKS = 2
+} KrAgentProgramAccess;
+enum KrAgentConnectionFlags {
+  KR_AGENT_CONNECTION_WORKING = 1u << 0,
+  KR_AGENT_CONNECTION_HANDED_OVER = 1u << 1, /* from a chat, not its own idea */
+  /* It works in another window, which shows that. */
+  KR_AGENT_CONNECTION_ELSEWHERE = 1u << 2
+};
+/* A program that uses the browser now. The window shows it with a way to stop
+ * it for as long as the record exists. */
+typedef struct KrAgentConnection {
+  size_t struct_size;
+  KrAgentRecordId id;
+  uint32_t flags;  /* KrAgentConnectionFlags */
+  uint32_t access; /* KrAgentProgramAccess */
+  KrStr name;
+  KrStr icon;
+  KrStr path;
+  /* Appended. What it does now, in a few words. Empty while it does nothing. */
+  KrStr activity;
+} KrAgentConnection;
+
+typedef enum KrAgentProgramActionKind {
+  /* The user asks for the card. The browser answers with a KrAgentHandOver.
+   * `task` is what they typed, if anything. */
+  KR_AGENT_PROGRAM_OFFER = 0,
+  KR_AGENT_PROGRAM_START = 1,         /* id, program, access, task */
+  KR_AGENT_PROGRAM_STAY = 2,          /* id; no more offers in this chat */
+  KR_AGENT_PROGRAM_CHOOSE_FOLDER = 3, /* id; the browser's dialog */
+  KR_AGENT_PROGRAM_DISCONNECT = 4,    /* id of a connection */
+  /* The settings are on screen, so the browser looks for programs again. */
+  KR_AGENT_PROGRAM_LIST = 5,
+  KR_AGENT_PROGRAM_ADD_TOOLS = 6,    /* program */
+  KR_AGENT_PROGRAM_REMOVE_TOOLS = 7, /* program */
+  KR_AGENT_PROGRAM_FORGET = 8,       /* program; it asks again next time */
+  /* access, of the program or of the connection `id` */
+  KR_AGENT_PROGRAM_SET_ACCESS = 9,
+  /* Copies the setup for a program that isn't in the list. */
+  KR_AGENT_PROGRAM_COPY_SETUP = 10
+} KrAgentProgramActionKind;
+typedef struct KrAgentProgramAction {
+  size_t struct_size;
+  uint32_t kind;   /* KrAgentProgramActionKind */
+  uint32_t access; /* KrAgentProgramAccess */
+  KrAgentRecordId id;
+  KrAgentRecordId program;
+  KrStr task;
+} KrAgentProgramAction;
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
+
+#endif /* KRYPTON_UI_ABI_AGENT_PROGRAMS_H_ */
 
 /* abi/inbox.h */
 #ifndef KRYPTON_UI_ABI_INBOX_H_
@@ -3142,6 +3439,75 @@ typedef struct KrFindAction {
 
 #endif /* KRYPTON_UI_ABI_FIND_H_ */
 
+/* abi/sync_account.h */
+#ifndef KRYPTON_UI_ABI_SYNC_ACCOUNT_H_
+#define KRYPTON_UI_ABI_SYNC_ACCOUNT_H_
+
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/* Sync over the internet instead of through a folder. The data is encrypted on
+ * the device in both cases. An account only says who the user is: Google or an
+ * e-mail address can't open the data. That takes the sync words, a passkey or
+ * another device's approval. */
+
+enum KrSyncMethods {
+  KR_SYNC_WITH_PASSKEY = 1u << 0,
+  KR_SYNC_WITH_GOOGLE = 1u << 1,
+  KR_SYNC_WITH_EMAIL = 1u << 2,
+  /* No account. The sync words name the data and open it. */
+  KR_SYNC_WITH_WORDS = 1u << 3
+};
+
+typedef enum KrSyncSignIn {
+  KR_SYNC_SIGNED_OUT = 0,
+  KR_SYNC_PASSKEY_OPEN = 1, /* the system asks for the passkey */
+  KR_SYNC_GOOGLE_OPEN = 2,  /* the user signs in in a tab */
+  KR_SYNC_EMAIL_SENT = 3,   /* waits for the link that went to name */
+  KR_SYNC_SIGNED_IN = 4,
+  KR_SYNC_DEVICE_ASKED = 5 /* signed in; another device has to approve */
+} KrSyncSignIn;
+
+enum KrSyncAccountFlags {
+  /* The account has synced data: offer ways to open it, not CREATE. */
+  KR_SYNC_ACCOUNT_HAS_DATA = 1u << 0,
+  /* One of the account's passkeys can open the data. */
+  KR_SYNC_ACCOUNT_HAS_PASSKEY = 1u << 1,
+  /* Another device is there to approve this one. */
+  KR_SYNC_ACCOUNT_HAS_DEVICES = 1u << 2
+};
+
+/* Another device that waits for approval on this one. */
+typedef struct KrSyncRequest {
+  size_t struct_size;
+  KrStr id; /* opaque; names the request in APPROVE and DENY */
+  KrStr device;
+  /* Three numbers of up to three digits, of which the other device shows one.
+   * The host knows which. Picking another one counts as DENY. */
+  uint32_t numbers[3];
+  uint32_t reserved;
+} KrSyncRequest;
+
+typedef struct KrSyncAccount {
+  size_t struct_size;
+  uint32_t methods; /* KrSyncMethods that work here, in every state */
+  uint32_t method;  /* the KrSyncMethods bit in use; 0 for none */
+  uint32_t sign_in; /* KrSyncSignIn */
+  uint32_t flags;   /* KrSyncAccountFlags */
+  uint32_t number;  /* DEVICE_ASKED: what this device shows; below 1000 */
+  uint32_t reserved;
+  KrStr name; /* address or name of the account, for display; may be empty */
+  const KrSyncRequest* request; /* may be null */
+} KrSyncAccount;
+
+#ifdef __cplusplus
+} /* extern "C" */
+#endif
+
+#endif /* KRYPTON_UI_ABI_SYNC_ACCOUNT_H_ */
+
 /* abi/sync.h */
 #ifndef KRYPTON_UI_ABI_SYNC_H_
 #define KRYPTON_UI_ABI_SYNC_H_
@@ -3152,9 +3518,10 @@ extern "C" {
 #endif
 
 /* Sync through a folder that the user picks, such as one that a cloud drive
- * keeps on all their devices. Everything in it is encrypted on the device. The
- * host syncs and stores; the module shows the state and reports what the user
- * asks for. Off until the user turns it on. */
+ * keeps on all their devices, or over the internet: see sync_account.h.
+ * Everything is encrypted on the device. The host syncs and stores; the module
+ * shows the state and reports what the user asks for. Off until the user turns
+ * it on. */
 
 typedef enum KrSyncStatus {
   KR_SYNC_OFF = 0,
@@ -3185,7 +3552,14 @@ typedef enum KrSyncProblem {
   KR_SYNC_DAMAGED = 6,        /* the data in the folder can't be trusted */
   KR_SYNC_TOO_NEW = 7,        /* written by a newer version of Krypton */
   KR_SYNC_FAILED = 8,
-  KR_SYNC_FILES_MISSING = 9 /* some files haven't arrived in the folder yet */
+  KR_SYNC_FILES_MISSING = 9, /* some files haven't arrived in the folder yet */
+  KR_SYNC_OFFLINE = 10,      /* tried again when the connection is back */
+  KR_SYNC_SIGN_IN_FAILED = 11,   /* also when the user stopped it elsewhere */
+  KR_SYNC_EMAIL_MISTYPED = 12,   /* not an e-mail address */
+  KR_SYNC_EMAIL_EXPIRED = 13,    /* the link is too old, or was used before */
+  KR_SYNC_TOO_MANY_TRIES = 14,   /* wait before the next one */
+  KR_SYNC_PASSKEY_UNUSABLE = 15, /* there is none, or it can't open data */
+  KR_SYNC_NOT_APPROVED = 16      /* the other device said no, or nothing */
 } KrSyncProblem;
 
 enum KrSyncItems {
@@ -3214,11 +3588,14 @@ typedef struct KrSyncState {
   KrStr folder;         /* the chosen folder, for display; empty before that */
   int64_t synced_at_ms; /* Unix time of the last complete sync; 0 for none */
   /* Only while the user has to save it: after CREATE and NEW_RECOVERY_KEY,
-   * until HIDE_RECOVERY_KEY. Never log, store or announce it. */
+   * until HIDE_RECOVERY_KEY. Sync words come with one space between two of
+   * them. Never log, store or announce it. */
   KrStr recovery_key;
   const KrSyncDevice* devices; /* this device first, then by name */
   size_t device_count;
   size_t device_size; /* stride of devices */
+  /* Null when this browser syncs through folders only. */
+  const KrSyncAccount* account;
 } KrSyncState;
 
 typedef enum KrSyncCommand {
@@ -3236,14 +3613,39 @@ typedef enum KrSyncCommand {
   KR_SYNC_COPY_RECOVERY_KEY = 8,  /* kept out of the clipboard history */
   KR_SYNC_SAVE_RECOVERY_KEY = 9,  /* the host asks where to save the file */
   KR_SYNC_HIDE_RECOVERY_KEY = 10, /* the user has saved it */
-  KR_SYNC_OPEN_FOLDER = 11
+  KR_SYNC_OPEN_FOLDER = 11,
+
+  /* Signing in, while sync is off. Each replaces the one before. */
+  KR_SYNC_SIGN_IN_PASSKEY = 12,
+  KR_SYNC_SIGN_IN_GOOGLE = 13,
+  KR_SYNC_SIGN_IN_EMAIL = 14, /* text: the address; again for another link */
+  /* Back to KR_SYNC_SIGNED_OUT. Nothing was synced yet. */
+  KR_SYNC_CANCEL_SIGN_IN = 15,
+
+  /* Turning sync on over the internet. items: what to sync. Without an account,
+   * the sync words are the only way to the data. */
+  KR_SYNC_CREATE_ONLINE = 16,
+  KR_SYNC_JOIN_WITH_WORDS = 17,   /* text: the sync words */
+  KR_SYNC_JOIN_WITH_PASSKEY = 18, /* signed in, the account has data */
+  KR_SYNC_ASK_DEVICE = 19,        /* signed in, the account has data */
+  /* From DEVICE_ASKED back to SIGNED_IN. */
+  KR_SYNC_STOP_ASKING = 20,
+
+  KR_SYNC_ADD_PASSKEY = 21,    /* sync is on: one that opens the data */
+  KR_SYNC_APPROVE_DEVICE = 22, /* text: the request's id, and number */
+  KR_SYNC_DENY_DEVICE = 23,    /* text: the request's id */
+  /* Signed in or on: deletes the account and the data on the server for good.
+   * All devices keep what they have. Then sync is off and signed out. */
+  KR_SYNC_DELETE_ONLINE = 24
 } KrSyncCommand;
 
 typedef struct KrSyncAction {
   size_t struct_size;
   uint32_t command; /* KrSyncCommand */
   uint32_t items;   /* KrSyncItems: CREATE, JOIN and SET_ITEMS */
-  KrStr text;       /* JOIN and REMOVE_DEVICE; never log it */
+  KrStr text;       /* see the command; never log it */
+  uint32_t number;  /* APPROVE_DEVICE: the one the user picked */
+  uint32_t reserved;
 } KrSyncAction;
 
 #ifdef __cplusplus
@@ -3263,6 +3665,8 @@ extern "C" {
 
 struct KrAddressState;
 struct KrAgentCommand;
+struct KrAgentLook;
+struct KrAgentProgramAction;
 struct KrAppearancePrefs;
 struct KrBoost;
 struct KrDialogAction;
@@ -3499,7 +3903,9 @@ typedef struct KrBrowser {
                                  uint32_t command);
   /* Returns false if the window cannot open its Agent chat. */
   bool (*open_agent_chat)(void* self);
-  /* Optional Agent panel. Publish its records only while it is visible;
+  /* Optional Agent panel. A UI table with set_agent_suggestions gets the state,
+   * the providers and the saved chats at all times, for the search bar and the
+   * settings. Publish the other records only while the panel is visible;
    * false also detaches the transcript. */
   void (*agent_panel_visibility_changed)(void* self, bool visible);
   /* Reserved transcript bounds in browser-client DIPs, beside the native
@@ -3701,6 +4107,16 @@ typedef struct KrBrowser {
   /* Required with observe_sync. Copy the action before returning, and act after
    * that. The outcome arrives as a new state. */
   KrResult (*sync_action)(void* self, const struct KrSyncAction* action);
+  /* Optional. Copy the action before returning, and act after that. What came
+   * of it arrives through the UI table's set_agent_hand_over and
+   * upsert_agent_connection. */
+  KrResult (*agent_program_action)(void* self,
+                                   const struct KrAgentProgramAction* action);
+  /* Optional. The chat's colors, before its first set_agent_surface and on each
+   * change. The module that calls this draws no backdrop behind the chat, so
+   * the host fills the agent surface with the background color instead of
+   * leaving it transparent. Copy the record before returning. */
+  void (*set_agent_look)(void* self, const struct KrAgentLook* look);
 } KrBrowser;
 
 #ifdef __cplusplus
@@ -3720,12 +4136,16 @@ extern "C" {
 
 struct KrAddressEdit;
 struct KrAgentActivity;
+struct KrAgentConnection;
+struct KrAgentHandOver;
+struct KrAgentProgram;
 struct KrAgentProvider;
 struct KrAgentRequest;
 struct KrAgentSession;
 struct KrAgentSite;
 struct KrAgentSkill;
 struct KrAgentState;
+struct KrAgentSuggestion;
 struct KrAppearancePrefs;
 struct KrBoost;
 struct KrBrowser;
@@ -4209,6 +4629,26 @@ typedef struct KrShellUI {
                                         KrImageId image);
   /* Optional. Replaces the state that the sync settings show. */
   KrResult (*set_sync_state)(void* self, const struct KrSyncState* state);
+  /* Optional. What the user can ask next in the shown chat, the best first.
+   * Rows are stride bytes apart; count zero removes them. */
+  KrResult (*set_agent_suggestions)(void* self,
+                                    const struct KrAgentSuggestion* rows,
+                                    size_t count,
+                                    size_t stride);
+  /* Optional. The card that hands the shown chat's task to a program. Null
+   * removes it. */
+  KrResult (*set_agent_hand_over)(void* self, const struct KrAgentHandOver* card);
+  /* Required with agent_program_action, while a program uses the browser. */
+  KrResult (*upsert_agent_connection)(void* self,
+                                      const struct KrAgentConnection* program);
+  KrResult (*remove_agent_connection)(void* self, KrAgentRecordId id);
+  /* Required with agent_program_action. The programs on this computer that can
+   * use the browser, and those that the user always allows. Rows are stride
+   * bytes apart; count zero empties the list. */
+  KrResult (*set_agent_programs)(void* self,
+                                 const struct KrAgentProgram* rows,
+                                 size_t count,
+                                 size_t stride);
 } KrShellUI;
 
 typedef struct KrCreateParams {

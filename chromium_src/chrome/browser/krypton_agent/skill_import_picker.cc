@@ -32,11 +32,13 @@ bool SkillImportPicker::Open(content::WebContents& owner,
   dialog_ = ui::SelectFileDialog::Create(
       this, std::make_unique<ChromeSelectFilePolicy>(&owner));
   selection_ = std::move(selection);
-  const bool folder = kind == Kind::kFolder;
+  const bool folder = kind != Kind::kZip;
   dialog_->SelectFile(
       folder ? ui::SelectFileDialog::SELECT_EXISTING_FOLDER
              : ui::SelectFileDialog::SELECT_OPEN_FILE,
-      folder ? u"Choose a skill folder" : u"Choose a skill or plugin ZIP",
+      kind == Kind::kWorkFolder ? u"Choose the folder to work in"
+      : folder                  ? u"Choose a skill folder"
+                                : u"Choose a skill or plugin ZIP",
       base::FilePath(), folder ? nullptr : &zip_types_, folder ? 0 : 1, {},
       owner.GetTopLevelNativeWindow(), nullptr);
   return true;

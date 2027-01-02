@@ -1,5 +1,8 @@
-import './lib/chart.js@4.6.2/chart.umd.min.js';
+import './lib/chart.js/chart.umd.min.js';
 import {whileVisible} from './ui.js';
+
+// Turns any CSS color into plain red, green and blue.
+const pixel = new OffscreenCanvas(1, 1).getContext('2d', {willReadFrequently: true});
 
 const seriesToken = index => '--kr-chart-series-' + (index % 4 + 1);
 
@@ -28,7 +31,7 @@ export function chart(canvas, configuration, {datasetColors = false} = {}) {
     function read(name) {
       if (colors.has(name)) return colors.get(name);
       let value = css.getPropertyValue(name).trim();
-      if (value.startsWith('light-dark(')) {
+      if (value && !/^#[0-9a-f]{3,8}$/i.test(value)) {
         // Chart colour utilities need a resolved colour to parse and blend.
         if (!probe) {
           probe = document.createElement('span');
@@ -36,7 +39,11 @@ export function chart(canvas, configuration, {datasetColors = false} = {}) {
           document.body.append(probe);
         }
         probe.style.color = value;
-        value = getComputedStyle(probe).color;
+        pixel.clearRect(0, 0, 1, 1);
+        pixel.fillStyle = getComputedStyle(probe).color;
+        pixel.fillRect(0, 0, 1, 1);
+        const [red, green, blue, alpha] = pixel.getImageData(0, 0, 1, 1).data;
+        value = `rgba(${red}, ${green}, ${blue}, ${alpha / 255})`;
       }
       colors.set(name, value);
       return value;
@@ -58,6 +65,7 @@ export function chart(canvas, configuration, {datasetColors = false} = {}) {
   }
 
   if (bindings.length) withPalette(colorDatasets);
+  globalThis.Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
   const instance = new globalThis.Chart(canvas, {
     ...configuration,
     options: {...options, responsive: true, maintainAspectRatio: false, animation: false},

@@ -11,6 +11,7 @@
 
 #include "base/files/file_path.h"
 #include "chrome/browser/ui/krypton_ui/sync/krypton_sync.h"
+#include "crypto/process_bound_string.h"
 
 // What the browser and the sync module tell each other, as values that can move
 // between sequences. The fields mean the same as in krypton_sync.h.
@@ -54,7 +55,7 @@ struct SyncReport {
   std::string code;
   bool is_current = false;
   bool needs_key = false;
-  std::string recovery_key;
+  crypto::SecureString recovery_key;
   std::vector<SyncDevice> devices;
 };
 

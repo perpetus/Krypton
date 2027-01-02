@@ -46,6 +46,7 @@
 #include "chrome/browser/browser_process.h"
 #include "chrome/browser/krypton_agent/agent_component.h"
 #include "chrome/browser/krypton_agent/agent_session.h"
+#include "chrome/browser/krypton_agent/isolated_network.h"
 #include "chrome/browser/lifetime/application_lifetime.h"
 #include "chrome/browser/profiles/profile.h"
 #include "chrome/browser/search/search.h"
@@ -92,6 +93,7 @@
 #include "chrome/browser/ui/krypton_ui/sidebar_services.h"
 #include "chrome/browser/ui/krypton_ui/site_data_menu_model.h"
 #include "chrome/browser/ui/krypton_ui/site_permissions.h"
+#include "chrome/browser/ui/krypton_ui/start_page.h"
 #include "chrome/browser/ui/krypton_ui/sync/sync_service.h"
 #include "chrome/browser/ui/krypton_ui/top_edge_color.h"
 #include "chrome/browser/ui/krypton_ui/workspace_session.h"
@@ -874,6 +876,8 @@ base::expected<void, std::string> BrowserAdapter::Attach() {
   // Window-level settings and the Space catalog belong to the frame's profile.
   if (!browser_->GetProfile()->IsOffTheRecord()) {
     MigrateLayoutPrefs(WindowPrefs());
+    KeepStandardNewTabPage(WindowPrefs(),
+                           browser_->GetProfile()->IsNewProfile());
   }
   layout_prefs_.Init(&WindowPrefs());
   browser_icon_changed_ = ObserveBrowserIcon(base::BindRepeating(
@@ -921,23 +925,7 @@ base::expected<void, std::string> BrowserAdapter::Attach() {
                 },
                 weak_factory_.GetWeakPtr()));
   }
-  if (auto *registry = krypton::privacy::GetRegistry()) {
-    agent_privacy_changed_ = registry->Observe(base::BindRepeating(
-        [](base::WeakPtr<BrowserAdapter> owner, krypton::privacy::Id id) {
-          if (!owner || owner->closed_ ||
-              id != krypton::privacy::Id::kAiAgent) {
-            return;
-          }
-          if (!krypton_agent::IsProductionAgentEnabled()) {
-            owner->WindowPrefs().ClearPref(kAgentChatNewTabOverridePref);
-          }
-          owner->PublishLayout();
-          if (owner->agent_panel_) {
-            owner->agent_panel_->PrivacyChanged();
-          }
-        },
-        weak_factory_.GetWeakPtr()));
-  }
+  ObserveAgentFeature();
   agent_panel_->SetDark(initial.dark);
   PublishInterfaceTheme();
   PublishLayout();
@@ -1014,6 +1002,7 @@ base::expected<void, std::string> BrowserAdapter::Attach() {
       &BrowserAdapter::OnEssentialsChanged, weak_factory_.GetWeakPtr()));
   PublishSelection();
   PublishNavigation();
+  agent_panel_->Start();
   ScheduleActions();
   auto state = session_.UpdateWindowState(WindowFlags());
   if (!state.has_value()) {
@@ -1216,6 +1205,9 @@ void BrowserAdapter::PublishTab(tabs::TabInterface &tab) {
   const auto space = WorkspaceForTab(contents);
   const auto url = contents->GetVisibleURL().spec();
   auto title = CustomTitleForTab(contents);
+  if (title.empty() && agent_panel_) {
+    title = agent_panel_->TitleFor(tab);
+  }
   if (title.empty()) {
     title = url == krypton_agent::kAgentNewTabUrl
                 ? "Agent chat"
@@ -1256,6 +1248,9 @@ void BrowserAdapter::PublishTab(tabs::TabInterface &tab) {
   }
   if (krypton_agent::IsAgentWorkingOnTab(tab)) {
     flags |= KR_TAB_AGENT_WORKING;
+  }
+  if (ShowsStartPage(*contents)) {
+    flags |= KR_TAB_START_PAGE;
   }
   ui::ImageModel image;
   if (auto *driver = favicon::ContentFaviconDriver::FromWebContents(contents)) {
@@ -1508,6 +1503,12 @@ void BrowserAdapter::PublishNavigation() {
   auto &model = *LocationBarModel::From(&*browser_);
   auto display = base::UTF16ToUTF8(model.GetURLForDisplay());
   auto full = base::UTF16ToUTF8(model.GetFormattedFullURL());
+  if (contents && contents->GetVisibleURL().spec().starts_with(
+                      krypton_agent::kAgentRenderOrigin)) {
+    // The assistant's drawing has a title. Its address says nothing.
+    display.clear();
+    full.clear();
+  }
   const auto security = Security(model.GetSecurityLevel());
   const bool back = contents && contents->GetController().CanGoBack();
   const bool forward = contents && contents->GetController().CanGoForward();
@@ -1827,9 +1828,8 @@ void BrowserAdapter::PublishLayout() {
   if (KR_HAS_SLOT(api, KrShellUI, set_appearance_prefs) &&
       api->set_appearance_prefs) {
     const bool regular_profile = browser_->GetProfile()->IsRegularProfile();
-    const bool agent_enabled =
-        regular_profile && krypton_agent::IsProductionAgentEnabled();
-    auto appearance = ReadAppearancePrefs(WindowPrefs(), agent_enabled);
+    auto appearance = ReadAppearancePrefs(
+        WindowPrefs(), agent_panel_ && agent_panel_->has_own_tab());
     appearance.browser_icon = SelectedBrowserIcon();
     const std::string interface_font =
         WindowPrefs().GetString(kInterfaceFontPref);
@@ -2537,34 +2537,6 @@ void BrowserAdapter::ApplyFrameMaterial(uint64_t generation) {
   }
 }
 
-void BrowserAdapter::UpdateAgentSurface() {
-  if (closed_ || !backdrop_) {
-    return;
-  }
-  gfx::RectF hole;
-  const auto client = agent_surface_.width > 0 && agent_surface_.height > 0
-                          ? ReadNativeClientOrigin(view_->GetWidget())
-                          : std::nullopt;
-  if (client) {
-    // Module coordinates are DIPs from the native client origin.
-    const auto view = view_->GetBoundsInScreen().origin();
-    hole = gfx::RectF(agent_surface_.x + client->x() - view.x(),
-                      agent_surface_.y + client->y() - view.y(),
-                      agent_surface_.width, agent_surface_.height);
-  }
-  const bool had_hole = backdrop_->has_hole();
-  if (!backdrop_->SetHole(hole, agent_surface_radius_)) {
-    return;
-  }
-  if (had_hole != backdrop_->has_hole()) {
-    UpdateFrameMaterial();
-  }
-  if (page_corner_overlays_) {
-    page_corner_overlays_->BackdropChanged();
-  }
-  view_->SchedulePaint();
-}
-
 void BrowserAdapter::UpdatePageCornerOverlays() {
   if (closed_) {
     return;
@@ -2663,48 +2635,7 @@ KrBrowser BrowserAdapter::MakeBrowser() {
   dialogs_ = std::make_unique<BrowserDialogs>(*this);
   BrowserDialogs::Bind(host);
   NativeFindBar::Bind(host);
-  if (!agent_panel_) {
-    agent_panel_ = std::make_unique<AgentPanel>(*browser_, session_);
-  }
-  host.agent_panel_visibility_changed = [](void *self, bool visible) noexcept {
-    auto &owner = *static_cast<BrowserAdapter *>(self);
-    if (owner.agent_panel_) {
-      owner.agent_panel_->SetVisible(visible);
-    }
-  };
-  host.set_agent_chat_bounds = [](void *self, KrRect bounds) noexcept {
-    auto &owner = *static_cast<BrowserAdapter *>(self);
-    if (owner.agent_panel_) {
-      owner.agent_panel_->SetBounds(bounds);
-    }
-  };
-  host.agent_command = [](void *self, const KrAgentCommand *command) noexcept {
-    auto &owner = *static_cast<BrowserAdapter *>(self);
-    return owner.agent_panel_ ? owner.agent_panel_->Command(command)
-                              : KR_ERR_UNSUPPORTED;
-  };
-  host.agent_request_response = [](void *self, KrAgentRecordId id,
-                                   uint32_t decision) noexcept {
-    auto &owner = *static_cast<BrowserAdapter *>(self);
-    return owner.agent_panel_ ? owner.agent_panel_->Respond(id, decision)
-                              : KR_ERR_UNSUPPORTED;
-  };
-  host.agent_site_flags = [](void *self, KrStr site) noexcept {
-    auto &owner = *static_cast<BrowserAdapter *>(self);
-    return owner.agent_panel_ ? owner.agent_panel_->SiteFlags(site) : 0u;
-  };
-  host.set_agent_surface = [](void *self, KrRect bounds,
-                              float radius) noexcept {
-    auto &owner = *static_cast<BrowserAdapter *>(self);
-    const bool valid = std::isfinite(bounds.x) && std::isfinite(bounds.y) &&
-                       std::isfinite(bounds.width) &&
-                       std::isfinite(bounds.height) && bounds.width > 0 &&
-                       bounds.height > 0 && std::isfinite(radius) &&
-                       radius >= 0;
-    owner.agent_surface_ = valid ? bounds : KrRect{};
-    owner.agent_surface_radius_ = valid ? radius : 0;
-    owner.UpdateAgentSurface();
-  };
+  BindAgent(host);
   if (!sidebar_) {
     library_favicons_ =
         std::make_unique<LibraryFavicons>(*browser_->GetProfile(), images_);
@@ -2823,11 +2754,10 @@ KrBrowser BrowserAdapter::MakeBrowser() {
           }
           const bool regular_profile =
               owner->browser_->GetProfile()->IsRegularProfile();
-          const bool agent_enabled =
-              regular_profile && krypton_agent::IsProductionAgentEnabled();
           value.interface_font = Borrow(interface_font);
-          if (WriteAppearancePrefs(owner->WindowPrefs(), &value,
-                                   agent_enabled) &&
+          if (WriteAppearancePrefs(
+                  owner->WindowPrefs(), &value,
+                  owner->agent_panel_ && owner->agent_panel_->has_own_tab()) &&
               regular_profile &&
               KR_HAS_FIELD(&value, KrAppearancePrefs, browser_icon)) {
             SetBrowserIcon(value.browser_icon);
@@ -3057,29 +2987,6 @@ KrBrowser BrowserAdapter::MakeBrowser() {
     if (owner.agent_panel_) {
       owner.agent_panel_->SetDark(dark);
     }
-  };
-  host.open_agent_chat = [](void *self) noexcept {
-    auto &owner = *static_cast<BrowserAdapter *>(self);
-    if (!owner.browser_->GetProfile()->IsRegularProfile() ||
-        !krypton_agent::IsProductionAgentEnabled()) {
-      return false;
-    }
-    return owner.session_.Defer(base::BindOnce(
-        [](base::WeakPtr<BrowserAdapter> owner, base::OnceClosure fallback) {
-          if (!owner) {
-            return;
-          }
-          if (!krypton_agent::IsProductionAgentEnabled() ||
-              !chrome::AddSelectedTabWithURL(
-                  &*owner->browser_, GURL(krypton_agent::kAgentNewTabUrl),
-                  ui::PAGE_TRANSITION_AUTO_TOPLEVEL)) {
-            std::move(fallback).Run();
-          } else if (owner && owner->agent_panel_) {
-            owner->agent_panel_->Show();
-          }
-        },
-        owner.weak_factory_.GetWeakPtr(),
-        owner.CaptureCommand(IDC_NEW_TAB, false)));
   };
   host.move_tab = [](void *self, KrTabId tab, KrSpaceId space,
                      size_t index) noexcept {

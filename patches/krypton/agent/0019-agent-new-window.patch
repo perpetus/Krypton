@@ -1,0 +1,18 @@
+Krypton: Tell the agent about a window that its page wants to open.
+
+The browser refuses new windows from a tab that the agent controls. The
+agent's session now learns the address, and opens it as a tab of the chat
+under the same permission rules as any other address.
+
+--- a/chrome/browser/chrome_content_browser_client.cc
++++ b/chrome/browser/chrome_content_browser_client.cc
+@@ -4597,6 +4597,9 @@
+     const auto* task = service->GetActingActorTaskForWebContents(web_contents);
+     if (task &&
+         task->source_info().type == actor::TaskSourceInfo::Client::kKrypton) {
++#if BUILDFLAG(IS_WIN)
++      krypton_agent::NotifyAgentOfNewWindow(web_contents, target_url);
++#endif
+       LOG(WARNING) << "Krypton Agent denied opening a new window or tab";
+       return false;
+     }

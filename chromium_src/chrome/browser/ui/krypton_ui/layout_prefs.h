@@ -25,6 +25,9 @@ inline constexpr char kMenuMaterialPref[] =
 inline constexpr char kWindowMaterialPref[] =
     "krypton_ui.appearance.window_material";
 inline constexpr char kAppearanceFlagsPref[] = "krypton_ui.appearance.flags";
+// Whether the profile has its choice between the two new tab pages.
+inline constexpr char kNewTabPageDecidedPref[] =
+    "krypton_ui.appearance.new_tab_page_decided";
 inline constexpr char kAgentChatNewTabOverridePref[] =
     "krypton_ui.appearance.agent_chat_new_tab_overridden";
 inline constexpr char kIconPackPref[] = "krypton_ui.appearance.icon_pack";
@@ -60,6 +63,9 @@ void RegisterShortcutLocalState(PrefRegistrySimple* registry);
 void RegisterProfilePrefs(user_prefs::PrefRegistrySyncable* registry);
 void RegisterAppearanceProfilePrefs(user_prefs::PrefRegistrySyncable* registry);
 void MigrateLayoutPrefs(PrefService& prefs);
+// Profiles from before Krypton had a new tab page of its own keep the standard
+// one.
+void KeepStandardNewTabPage(PrefService& prefs, bool new_profile);
 KrLayoutPrefs ReadLayoutPrefs(const PrefService& prefs);
 void WriteLayoutPrefs(PrefService& prefs, const KrLayoutPrefs& layout);
 KrAppearancePrefs ReadAppearancePrefs(const PrefService& prefs,

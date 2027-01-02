@@ -96,7 +96,9 @@ std::optional<SyncFolder> SyncWorker::Look(const base::FilePath& folder) {
 
 uint32_t SyncWorker::Create(const base::FilePath& folder,
                             const SyncBrowser& browser) {
-  SyncJournal::Erase(journal_path_);
+  if (!SyncJournal::Erase(journal_path_)) {
+    return KS_FAILED;
+  }
   return Start(
       folder, browser,
       [](const KsApi& api, const KsHost& host, const KsSetup& setup,
@@ -104,9 +106,11 @@ uint32_t SyncWorker::Create(const base::FilePath& folder,
 }
 
 uint32_t SyncWorker::Join(const base::FilePath& folder,
-                          const std::string& recovery_key,
+                          const crypto::SecureString& recovery_key,
                           const SyncBrowser& browser) {
-  SyncJournal::Erase(journal_path_);
+  if (!SyncJournal::Erase(journal_path_)) {
+    return KS_FAILED;
+  }
   return Start(folder, browser,
                [&](const KsApi& api, const KsHost& host, const KsSetup& setup,
                    KsFailure* failure) {

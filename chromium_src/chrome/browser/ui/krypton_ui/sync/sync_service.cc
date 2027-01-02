@@ -117,7 +117,8 @@ SyncService* SyncService::ForProfile(Profile& profile) {
 
 // static
 void SyncService::Resume(Profile& profile) {
-  if (profile.GetPrefs()->GetBoolean(kSyncEnabledPref)) {
+  const PrefService& prefs = *profile.GetPrefs();
+  if (prefs.GetBoolean(kSyncEnabledPref) || prefs.GetBoolean(kSyncErasePref)) {
     ForProfile(profile);
   }
 }
@@ -150,6 +151,9 @@ SyncService::SyncService(Profile& profile)
       FROM_HERE, base::BindOnce(&HasSyncModule),
       base::BindOnce(&SyncService::ModuleFound, weak_factory_.GetWeakPtr()));
   if (!prefs.GetBoolean(kSyncEnabledPref)) {
+    if (prefs.GetBoolean(kSyncErasePref)) {
+      EraseJournal();
+    }
     return;
   }
   state_.status = KR_SYNC_ON;
@@ -249,15 +253,19 @@ void SyncService::Create(uint32_t items) {
   SetUp(Start::kCreate, items, {});
 }
 
-void SyncService::Join(uint32_t items, std::string recovery_key) {
+void SyncService::Join(uint32_t items, crypto::SecureString recovery_key) {
   SetUp(Start::kJoin, items, std::move(recovery_key));
 }
 
-void SyncService::SetUp(Start start, uint32_t items, std::string recovery_key) {
+void SyncService::SetUp(Start start,
+                        uint32_t items,
+                        crypto::SecureString recovery_key) {
   if (!CanSetUp() || (items & kAllItems) == 0) {
     return;
   }
   SetItems(items);
+  // Until it has worked, nobody needs what it writes.
+  profile_->GetPrefs()->SetBoolean(kSyncErasePref, true);
   state_.status = KR_SYNC_SETTING_UP;
   StartSession(start, std::move(recovery_key));
   Notify();
@@ -272,7 +280,7 @@ void SyncService::Open() {
   }
 }
 
-void SyncService::StartSession(Start start, std::string recovery_key) {
+void SyncService::StartSession(Start start, crypto::SecureString recovery_key) {
   CloseSession();
   has_session_ = true;
   state_.problem = KR_SYNC_NO_PROBLEM;
@@ -284,7 +292,7 @@ void SyncService::StartSession(Start start, std::string recovery_key) {
 
 void SyncService::StartWorker(
     Start start,
-    const std::string& recovery_key,
+    const crypto::SecureString& recovery_key,
     scoped_refptr<os_crypt_async::Encryptor> encryptor) {
   const auto session = session_factory_.GetWeakPtr();
   // Safe because the mirror is a member.
@@ -329,6 +337,7 @@ void SyncService::Started(Start start, uint32_t problem) {
       return;
     }
     CloseSession();
+    EraseJournal();
     state_.status = KR_SYNC_OFF;
     // Another device may have started there meanwhile.
     LookAt(state_.folder, problem);
@@ -339,8 +348,13 @@ void SyncService::Started(Start start, uint32_t problem) {
     PrefService& prefs = *profile_->GetPrefs();
     prefs.SetBoolean(kSyncEnabledPref, true);
     prefs.SetFilePath(kSyncFolderPref, state_.folder);
+    prefs.ClearPref(kSyncErasePref);
     // Without this, a crash would forget a device that the others know already.
     prefs.CommitPendingWrite();
+  } else {
+    // Opening only goes on with what this device saved. What the others wrote
+    // while it was closed comes from the folder.
+    Run();
   }
   Worked(true);
 }
@@ -369,6 +383,19 @@ void SyncService::Fail(uint32_t problem) {
   state_.status = KR_SYNC_STOPPED;
   state_.problem = problem;
   Notify();
+}
+
+void SyncService::EraseJournal() {
+  // Runs after the end of the last session.
+  runner_->PostTaskAndReplyWithResult(
+      FROM_HERE, base::BindOnce(&SyncJournal::Erase, JournalPath(*profile_)),
+      base::BindOnce(&SyncService::JournalErased, weak_factory_.GetWeakPtr()));
+}
+
+void SyncService::JournalErased(bool is_erased) {
+  if (is_erased) {
+    profile_->GetPrefs()->ClearPref(kSyncErasePref);
+  }
 }
 
 template <typename Method, typename... Args>
@@ -414,7 +441,7 @@ void SyncService::Reported(SyncReport report) {
   }
   state_.status = report.phase == KS_ON ? KR_SYNC_ON : KR_SYNC_SETTING_UP;
   state_.problem = report.problem;
-  state_.recovery_key = std::move(report.recovery_key);
+  state_.recovery_key = report.recovery_key;
   state_.devices = std::move(report.devices);
   SortDevices(state_.devices);
   needs_key_ = report.needs_key;
@@ -471,14 +498,13 @@ void SyncService::SyncNow() {
 void SyncService::TurnOff() {
   start_timer_.Stop();
   CloseSession();
-  // Runs after the end of the session above.
-  runner_->PostTask(
-      FROM_HERE, base::BindOnce(&SyncJournal::Erase, JournalPath(*profile_)));
   PrefService& prefs = *profile_->GetPrefs();
+  prefs.SetBoolean(kSyncErasePref, true);
   prefs.ClearPref(kSyncEnabledPref);
   prefs.ClearPref(kSyncFolderPref);
   prefs.ClearPref(kSyncedAtPref);
   prefs.CommitPendingWrite();
+  EraseJournal();
   state_ = State();
   state_.items =
       static_cast<uint32_t>(prefs.GetInteger(kSyncItemsPref)) & kAllItems;

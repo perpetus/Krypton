@@ -108,7 +108,10 @@ enum KrAppearanceFlags {
   /* Set by the host when this installation supports custom app icons. */
   KR_APPEARANCE_BROWSER_ICON_AVAILABLE = 1u << 12,
   /* Render shortcut labels as symbols; zero uses Windows text. */
-  KR_APPEARANCE_SHORTCUT_SYMBOLS = 1u << 13
+  KR_APPEARANCE_SHORTCUT_SYMBOLS = 1u << 13,
+  /* Bits 14 to 18 are choices of the interface that the host only keeps. */
+  /* A New Tab Page is the browser's standard one; zero shows Krypton's own. */
+  KR_APPEARANCE_STANDARD_NEW_TAB_PAGE = 1u << 19
 };
 /* Chrome icon set. Records without icon_pack mean FLUENT. */
 enum KrIconPack {

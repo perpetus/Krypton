@@ -19,6 +19,7 @@
 #include "base/unguessable_token.h"
 #include "build/build_config.h"
 #include "chrome/browser/browser_process.h"
+#include "chrome/browser/krypton_agent/helper_protocol.h"
 #include "chrome/browser/krypton_agent/launch_authorization.h"
 #include "chrome/browser/krypton_models/files.h"
 #include "components/krypton_privacy_features/privacy_features.h"
@@ -94,7 +95,7 @@ bool ValidPin(const ComponentPin& pin) {
               : url.SchemeIs("https") && !url.has_username() &&
                     !url.has_password()) &&
          pin.size > 0 && pin.size <= kMaximumSize && IsSha256(pin.sha256) &&
-         pin.protocol == 1 && pin.launcher_size > 0 &&
+         pin.protocol == kHelperProtocol && pin.launcher_size > 0 &&
          pin.launcher_size <= kMaximumLauncherSize &&
          IsSha256(pin.launcher_sha256);
 }
@@ -113,7 +114,7 @@ std::optional<ComponentPin> ParseDevelopmentPin(std::string_view value) {
                    .url = {},
                    .size = 0,
                    .sha256 = fields[2],
-                   .protocol = 1,
+                   .protocol = kHelperProtocol,
                    .launcher_size = 0,
                    .launcher_sha256 = fields[4],
                    .unsigned_development = true};
@@ -174,8 +175,7 @@ bool IsProductionAgentEnabled() {
   using krypton::privacy::Id;
   const auto* prefs =
       g_browser_process ? g_browser_process->local_state() : nullptr;
-  return prefs && krypton::privacy::IsStartupEnabled(Id::kAiAgent) &&
-         krypton::privacy::IsEnabled(*prefs, Id::kAiAgent);
+  return prefs && krypton::privacy::IsEnabled(*prefs, Id::kAiAgent);
 #else
   return false;  // See launch_authorization.h.
 #endif

@@ -2,7 +2,6 @@
 #define CHROME_BROWSER_KRYPTON_AGENT_HISTORY_PREFS_H_
 
 class PrefRegistrySimple;
-class PrefService;
 
 namespace krypton_agent {
 
@@ -12,12 +11,6 @@ inline constexpr char kArchiveAfterDays[] =
 inline constexpr char kDeleteAfterDays[] =
     "krypton.agent.history.delete_after_days";
 inline constexpr char kProviderConsents[] = "krypton.agent.provider_consents";
-inline constexpr char kNavigationPermission[] =
-    "krypton.agent.navigation_permission";
-
-enum class NavigationPermission { kAsk = 1, kAllow = 2, kBlock = 3 };
-
-NavigationPermission GetNavigationPermission(const PrefService& prefs);
 
 void RegisterHistoryPrefs(PrefRegistrySimple* registry);
 

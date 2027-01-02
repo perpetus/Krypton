@@ -4,10 +4,14 @@
 #include <utility>
 
 #include "base/supports_user_data.h"
+#include "chrome/browser/krypton_agent/browser_page_dialog.h"
 #include "content/public/browser/navigation_handle.h"
 #include "content/public/browser/navigation_throttle.h"
 #include "content/public/browser/navigation_throttle_registry.h"
+#include "content/public/browser/render_frame_host.h"
+#include "content/public/browser/weak_document_ptr.h"
 #include "content/public/browser/web_contents.h"
+#include "url/gurl.h"
 
 namespace krypton_agent {
 namespace {
@@ -37,49 +41,101 @@ class HiddenResearchThrottle final : public content::NavigationThrottle {
 
 class PromptGate final : public base::SupportsUserData::Data {
  public:
-  PromptGate(
-      base::RepeatingCallback<bool()> pause,
-      base::RepeatingCallback<bool(content::NavigationHandle&, bool)> navigate)
-      : pause(std::move(pause)), navigate(std::move(navigate)) {}
+  explicit PromptGate(AgentTabGate gate) : gate(std::move(gate)) {}
 
-  const base::RepeatingCallback<bool()> pause;
-  const base::RepeatingCallback<bool(content::NavigationHandle&, bool)>
-      navigate;
+  const AgentTabGate gate;
+  content::WeakDocumentPtr file_picker_document;
 };
+
+PromptGate* GetPromptGate(content::WebContents* contents) {
+  return contents
+             ? static_cast<PromptGate*>(contents->GetUserData(&kPromptGate))
+             : nullptr;
+}
+
+// The answer can unbind the gate, so the callbacks run from a copy.
+AgentTabGate CopyGate(content::WebContents* contents) {
+  const auto* gate = GetPromptGate(contents);
+  return gate ? gate->gate : AgentTabGate();
+}
 
 }  // namespace
 
+AgentTabGate::AgentTabGate() = default;
+AgentTabGate::AgentTabGate(
+    base::RepeatingCallback<bool()> pause,
+    base::RepeatingCallback<bool(content::NavigationHandle&, bool)> navigate,
+    base::RepeatingCallback<void(const GURL&)> open_window,
+    base::RepeatingCallback<bool()> page_dialog)
+    : pause(std::move(pause)),
+      navigate(std::move(navigate)),
+      open_window(std::move(open_window)),
+      page_dialog(std::move(page_dialog)) {}
+AgentTabGate::AgentTabGate(const AgentTabGate&) = default;
+AgentTabGate::~AgentTabGate() = default;
+
 bool PauseForBrowserPrompt(content::WebContents* contents) {
-  if (!contents) {
-    return false;
-  }
-  auto* gate = static_cast<PromptGate*>(contents->GetUserData(&kPromptGate));
-  const auto callback = gate ? gate->pause : base::RepeatingCallback<bool()>();
-  return callback && callback.Run();
+  const auto gate = CopyGate(contents);
+  return gate.pause && gate.pause.Run();
 }
 
-bool BindBrowserPromptGate(
-    content::WebContents& contents,
-    base::RepeatingCallback<bool()> pause,
-    base::RepeatingCallback<bool(content::NavigationHandle&, bool)> navigate) {
+bool ArmAgentFilePicker(content::RenderFrameHost& frame) {
+  auto* contents = content::WebContents::FromRenderFrameHost(&frame);
+  auto* gate = GetPromptGate(contents);
+  if (!gate || contents->GetPrimaryMainFrame() != &frame) {
+    return false;
+  }
+  gate->file_picker_document = frame.GetWeakDocumentPtr();
+  return true;
+}
+
+void DisarmAgentFilePicker(content::WebContents* contents) {
+  if (auto* gate = GetPromptGate(contents)) {
+    gate->file_picker_document = {};
+  }
+}
+
+bool ConsumeAgentFilePicker(content::RenderFrameHost& frame) {
+  auto* contents = content::WebContents::FromRenderFrameHost(&frame);
+  auto* gate = GetPromptGate(contents);
+  if (!gate || contents->GetPrimaryMainFrame() != &frame ||
+      gate->file_picker_document.AsRenderFrameHostIfValid() != &frame) {
+    return false;
+  }
+  gate->file_picker_document = {};
+  return true;
+}
+
+bool NotifyAgentOfPageDialog(content::WebContents& contents) {
+  const auto gate = CopyGate(&contents);
+  return gate.page_dialog && gate.page_dialog.Run();
+}
+
+void NotifyAgentOfNewWindow(content::WebContents* contents,
+                            const GURL& address) {
+  if (const auto gate = CopyGate(contents); gate.open_window) {
+    gate.open_window.Run(address);
+  }
+}
+
+bool BindBrowserPromptGate(content::WebContents& contents, AgentTabGate gate) {
   if (contents.GetUserData(&kPromptGate)) {
     return false;
   }
-  contents.SetUserData(
-      &kPromptGate,
-      std::make_unique<PromptGate>(std::move(pause), std::move(navigate)));
+  contents.SetUserData(&kPromptGate,
+                       std::make_unique<PromptGate>(std::move(gate)));
   return true;
 }
 
 bool AllowAgentNavigation(content::NavigationHandle& navigation,
                           bool redirected) {
-  auto* gate = static_cast<PromptGate*>(
-      navigation.GetWebContents()->GetUserData(&kPromptGate));
-  return gate && gate->navigate.Run(navigation, redirected);
+  const auto gate = CopyGate(navigation.GetWebContents());
+  return gate.navigate && gate.navigate.Run(navigation, redirected);
 }
 
 void UnbindBrowserPromptGate(content::WebContents& contents) {
   contents.RemoveUserData(&kPromptGate);
+  DismissAgentPageDialog(contents);
 }
 
 void MarkHiddenResearch(content::WebContents& contents) {

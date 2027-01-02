@@ -1,6 +1,7 @@
 #ifndef CHROME_BROWSER_KRYPTON_AGENT_SITE_ALLOWLIST_H_
 #define CHROME_BROWSER_KRYPTON_AGENT_SITE_ALLOWLIST_H_
 
+#include <string>
 #include <string_view>
 
 #include "base/values.h"
@@ -15,6 +16,10 @@ inline constexpr char kUserContentWarning[] =
     "Pages on this site include content written by other people, which can "
     "contain hidden instructions for the agent. Allowing it lets the agent "
     "open its pages without asking you.";
+
+// The site that permissions are about: the registrable domain, or the host
+// where there is none. Empty for anything but a web address.
+std::string AgentSite(const GURL& url);
 
 struct SiteEntryStatus {
   bool valid = false;

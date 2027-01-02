@@ -2,10 +2,19 @@ import("//pdf/features.gni")
 
 source_set("history_prefs") {
   sources = [
+    "choice_prefs.cc",
+    "choice_prefs.h",
     "history_prefs.cc",
     "history_prefs.h",
+    "permission_level.cc",
+    "permission_level.h",
+    "programs/program_prefs.cc",
+    "programs/program_prefs.h",
   ]
-  deps = [ "//components/prefs" ]
+  deps = [
+    "//base",
+    "//components/prefs",
+  ]
 }
 
 source_set("history_space") {
@@ -34,6 +43,8 @@ source_set("isolated_network") {
 
 source_set("prompt_gate") {
   sources = [
+    "browser_page_dialog.cc",
+    "browser_page_dialog.h",
     "browser_prompt_gate.cc",
     "browser_prompt_gate.h",
   ]
@@ -49,34 +60,97 @@ source_set("krypton_agent") {
     ":prompt_gate",
   ]
   sources = [
+    "act_batch.cc",
+    "action_failures.cc",
+    "action_failures.h",
     "agent_component.cc",
     "agent_component.h",
     "agent_session.cc",
     "agent_session.h",
+    "agent_session_internal.h",
     "agent_tools.cc",
     "agent_tools.h",
     "chat/chat_card.cc",
     "chat/chat_card.h",
+    "chat/chat_look.h",
+    "chat/render_libraries.cc",
+    "chat/render_libraries.h",
+    "chat/render_source.cc",
+    "chat/render_source.h",
     "confirmation_gate.cc",
     "confirmation_gate.h",
+    "chat_records.cc",
+    "chat_records.h",
+    "chat_store.cc",
+    "chat_store.h",
+    "help_topics.cc",
+    "help_topics.h",
+    "helper_protocol.cc",
+    "helper_protocol.h",
     "history_index.cc",
     "history_index.h",
     "history_maintenance.cc",
     "history_maintenance.h",
     "launch_authorization.h",
+    "html_picture_refs.cc",
+    "html_picture_refs.h",
+    "local_page_translation.cc",
+    "local_page_translation.h",
     "organization.cc",
     "organization.h",
+    "organization_changes.cc",
+    "organization_plan.cc",
+    "page_keys.cc",
+    "page_keys.h",
+    "page_outline_text.cc",
+    "page_outline_text.h",
+    "page_picture.cc",
+    "page_picture.h",
     "page_reader.cc",
     "page_reader.h",
     "panel_connection.cc",
     "panel_connection.h",
+    "picture_records.cc",
+    "picture_records.h",
+    "picture_fetch.cc",
+    "picture_fetch.h",
     "privacy_filter.cc",
     "privacy_filter.h",
+    "programs/program_answer.h",
+    "programs/program_identity.h",
+    "programs/program_session.cc",
+    "programs/program_session.h",
     "provider_identity.h",
+    "question.cc",
+    "question.h",
+    "ready_forms.cc",
+    "ready_forms.h",
     "research_load.cc",
     "research_load.h",
-    "saved_transcript_reader.cc",
-    "saved_transcript_reader.h",
+    "session_actor.cc",
+    "session_calls.cc",
+    "session_calls.h",
+    "session_chat.cc",
+    "session_dispatch.cc",
+    "session_helper.cc",
+    "session_history_access.cc",
+    "session_options.cc",
+    "session_options.h",
+    "session_organization.cc",
+    "session_page_actions.cc",
+    "session_page_dialogs.cc",
+    "session_picture_loads.cc",
+    "session_questions.cc",
+    "session_reading.cc",
+    "session_ready_forms.cc",
+    "session_research.cc",
+    "session_research_pages.cc",
+    "session_research_pdf.cc",
+    "session_save_pdf.cc",
+    "session_state.cc",
+    "session_tab_context.cc",
+    "session_visuals.cc",
+    "session_work_tabs.cc",
     "sidecar_process.h",
     "site_allowlist.cc",
     "site_allowlist.h",
@@ -84,9 +158,23 @@ source_set("krypton_agent") {
     "skill_import_picker.h",
     "source_records.cc",
     "source_records.h",
+    "step_rules.cc",
+    "step_rules.h",
+    "suggested_prompt.cc",
+    "suggested_prompt.h",
+    "tab_ids.cc",
+    "tab_ids.h",
+    "tool_arguments.cc",
+    "tool_arguments.h",
     "tool_pipe.h",
+    "tool_labels.cc",
+    "tool_labels.h",
+    "tool_requests.cc",
+    "tool_requests.h",
     "ui_state_manager.cc",
     "ui_state_manager.h",
+    "work_tab.cc",
+    "work_tab.h",
   ]
 
   deps = [
@@ -100,12 +188,14 @@ source_set("krypton_agent") {
     "//chrome/browser:browser_process",
     "//chrome/browser/actor",
     "//chrome/browser/actor/ui",
+    "//chrome/browser/history",
     "//chrome/browser/krypton_models:files",
     "//chrome/browser/krypton_privacy_features",
     "//chrome/browser/page_content_annotations:screenshot_service",
     "//chrome/browser/profiles:profile",
     "//chrome/browser/profiles:profile_manager",
     "//chrome/browser/search_engines",
+    "//chrome/browser/ui:browser_commands",
     "//chrome/browser/ui/browser_window",
     "//chrome/browser/ui/krypton_ui:document_store",
     "//chrome/browser/ui/krypton_ui:native_headers",
@@ -118,6 +208,7 @@ source_set("krypton_agent") {
     "//chrome/common:actor_webui_mojom",
     "//components/actor/core",
     "//components/favicon/content",
+    "//components/history/core/browser",
     "//components/javascript_dialogs",
     "//components/krypton_privacy_features",
     "//components/optimization_guide/content/browser",
@@ -130,20 +221,25 @@ source_set("krypton_agent") {
     "//components/search_engines",
     "//components/sessions:session_id",
     "//components/tabs:public",
+    "//components/translate/core/browser",
     "//content/public/browser",
     "//crypto",
     "//mojo/public/cpp/bindings",
     "//net",
     "//pdf:buildflags",
+    "//printing/buildflags",
     "//services/network/public/cpp",
+    "//services/data_decoder/public/cpp",
     "//services/network/public/mojom",
     "//skia",
     "//third_party/blink/public/common",
     "//third_party/blink/public/mojom:mojom_platform_headers",
     "//third_party/icu",
+    "//third_party/re2",
     "//third_party/zlib/google:compression_utils",
     "//ui/gfx/codec",
     "//ui/gfx/geometry",
+    "//ui/base",
     "//ui/shell_dialogs",
     "//ui/views",
     "//ui/views/controls/webview",
@@ -155,14 +251,30 @@ source_set("krypton_agent") {
   # unavailable.
   if (is_win) {
     sources += [
+      "codex_runtime.cc",
+      "codex_runtime.h",
       "launch_authorization.cc",
+      "programs/program_door.cc",
+      "programs/program_door.h",
+      "programs/program_identity.cc",
+      "programs/program_login.cc",
+      "programs/program_login.h",
+      "programs/program_setup.cc",
+      "programs/program_setup.h",
+      "programs/program_start.cc",
+      "programs/program_start.h",
+      "programs/programs.cc",
+      "programs/programs.h",
       "sidecar_process.cc",
       "tool_pipe.cc",
     ]
     deps += [ "//sandbox/win:sandbox" ]
+    data_deps = [ ":krypton_connect" ]
     libs = [
       "advapi32.lib",
+      "crypt32.lib",
       "userenv.lib",
+      "wintrust.lib",
     ]
   } else {
     sources += [ "agent_start_unavailable.cc" ]
@@ -176,6 +288,20 @@ source_set("krypton_agent") {
 }
 
 if (is_win) {
+  # What the user's own agent programs run to reach the browser. It only passes
+  # messages on.
+  executable("krypton_connect") {
+    output_name = "krypton-connect"
+    sources = [
+      "programs/connect/browser_link.cc",
+      "programs/connect/browser_link.h",
+      "programs/connect/connect_main.cc",
+      "programs/connect/tool_server.cc",
+      "programs/connect/tool_server.h",
+    ]
+    deps = [ "//base" ]
+  }
+
   executable("krypton_agent_launcher") {
     output_name = "krypton-agent-launcher"
     sources = [ "agent_launcher.cc" ]

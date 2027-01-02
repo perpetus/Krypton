@@ -3,8 +3,26 @@
 import gzip
 import hashlib
 import json
+import re
 import sys
 from pathlib import Path
+
+# A library is addressed without its version, so that an update can't break a
+# drawing that was saved with the old one.
+LIBRARY = re.compile(rb"(?:kit/1|[.])/(lib/[\w.@-]+/[\w./-]*)")
+
+
+def check_libraries(assets):
+    """Every library that the kit and its guides name has to be there."""
+    for name, data in assets.items():
+        if name.startswith("lib/"):
+            continue
+        for match in LIBRARY.finditer(data):
+            path = match.group(1).decode()
+            found = path in assets if not path.endswith("/") else any(
+                asset.startswith(path) for asset in assets)
+            if not found:
+                raise ValueError(f"{name} names {path}, which isn't in the kit")
 
 
 def main():
@@ -17,14 +35,11 @@ def main():
     for relative_path, expected in manifest.items():
         package, filename = relative_path.split("/")
         directory = vendor_root / package
-        version = next(line.removeprefix("Version: ") for line in
-                       (directory / "README.chromium").read_text(
-                           encoding="utf-8").splitlines()
-                       if line.startswith("Version: "))
         data = (directory / filename).read_bytes()
         if hashlib.sha256(data).hexdigest() != expected:
             raise ValueError(f"Wrong render kit digest for {relative_path}")
-        assets[f"lib/{package}@{version}/{filename}"] = data
+        assets[f"lib/{package}/{filename}"] = data
+    check_libraries(assets)
     lines = [
         "#include <cstdint>\n#include <string_view>\n",
         '#include "base/containers/span.h"\n',

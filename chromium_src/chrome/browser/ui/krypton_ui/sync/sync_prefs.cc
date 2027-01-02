@@ -17,6 +17,7 @@ void RegisterSyncPrefs(user_prefs::PrefRegistrySyncable& registry) {
       kSyncItemsPref, KR_SYNC_SETTINGS | KR_SYNC_SPACES | KR_SYNC_ESSENTIALS);
   registry.RegisterTimePref(kSyncedAtPref, base::Time(),
                             PrefRegistry::LOSSY_PREF);
+  registry.RegisterBooleanPref(kSyncErasePref, false);
   registry.RegisterStringPref(kSyncRevisionPref, "1");
   registry.RegisterStringPref(kSyncAppliedPref, "0");
 }

@@ -1,0 +1,10 @@
+#ifndef CHROME_BROWSER_KRYPTON_AGENT_LOCAL_PAGE_TRANSLATION_H_
+#define CHROME_BROWSER_KRYPTON_AGENT_LOCAL_PAGE_TRANSLATION_H_
+
+namespace krypton_agent {
+
+bool CanTranslateLocally();
+
+}  // namespace krypton_agent
+
+#endif  // CHROME_BROWSER_KRYPTON_AGENT_LOCAL_PAGE_TRANSLATION_H_

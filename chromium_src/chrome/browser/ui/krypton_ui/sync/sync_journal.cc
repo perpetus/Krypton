@@ -12,6 +12,7 @@
 #include "base/strings/strcat.h"
 #include "base/strings/string_view_util.h"
 #include "components/os_crypt/async/common/encryptor.h"
+#include "crypto/secure_util.h"
 #include "third_party/leveldatabase/env_chromium.h"
 #include "third_party/leveldatabase/leveldb_chrome.h"
 #include "third_party/leveldatabase/src/include/leveldb/db.h"
@@ -61,10 +62,10 @@ std::unique_ptr<SyncJournal> SyncJournal::Open(
 }
 
 // static
-void SyncJournal::Erase(const base::FilePath& path) {
-  if (!leveldb_chrome::DeleteDB(path, DatabaseOptions()).ok()) {
-    LOG(ERROR) << "Cannot erase the sync journal";
-  }
+bool SyncJournal::Erase(const base::FilePath& path) {
+  const bool erased = leveldb_chrome::DeleteDB(path, DatabaseOptions()).ok();
+  LOG_IF(ERROR, !erased) << "Cannot erase the sync journal";
+  return erased;
 }
 
 SyncJournal::SyncJournal(std::unique_ptr<leveldb::DB> database,
@@ -83,16 +84,17 @@ std::optional<std::vector<SyncRecord>> SyncJournal::Read() const {
     const std::string_view key = View(row->key());
     const std::string_view value = View(row->value());
     if (key.starts_with(kPlain)) {
-      records.push_back(
-          {std::string(key.substr(kPlain.size())), std::string(value), false});
+      records.push_back({std::string(key.substr(kPlain.size())),
+                         crypto::SecureString(value), false});
     } else if (key.starts_with(kSecret)) {
       auto secret = encryptor_->DecryptData(base::as_byte_span(value));
       if (!secret) {
         LOG(ERROR) << "Cannot decrypt the sync journal";
         return std::nullopt;
       }
-      records.push_back(
-          {std::string(key.substr(kSecret.size())), std::move(*secret), true});
+      records.push_back({std::string(key.substr(kSecret.size())),
+                         crypto::SecureString(*secret), true});
+      crypto::SecureZeroBuffer(base::as_writable_byte_span(*secret));
     }
   }
   if (!row->status().ok()) {
@@ -111,10 +113,12 @@ bool SyncJournal::Write(base::span<const SyncRecord> puts,
   }
   for (const SyncRecord& record : puts) {
     if (!record.is_secret) {
-      batch.Put(base::StrCat({kPlain, record.key}), record.value);
+      batch.Put(base::StrCat({kPlain, record.key}), Slice(record.value));
       continue;
     }
-    const auto encrypted = encryptor_->EncryptString(record.value);
+    std::string secret(record.value);
+    const auto encrypted = encryptor_->EncryptString(secret);
+    crypto::SecureZeroBuffer(base::as_writable_byte_span(secret));
     if (!encrypted) {
       LOG(ERROR) << "Cannot encrypt the sync journal";
       return false;
